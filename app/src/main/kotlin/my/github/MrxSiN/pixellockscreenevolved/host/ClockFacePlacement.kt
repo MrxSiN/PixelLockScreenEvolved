@@ -143,7 +143,7 @@ internal class ClockFacePlacement(
         }
         if (abs(view.translationY - moved) >= SETTLED_PX) view.translationY = moved
         // The preview lays the face out at the lock screen's own size, unscaled, in its parent's pixels.
-        fitAcrossScreen(view, 0f, view.scaleX, layout.rotation(), parent.width.toFloat())
+        fitAcrossScreen(view, 0f, view.scaleX, layout.rotation(), parent.width.toFloat(), aodHeight = 0f)
         // The preview lays the face out in its parent's pixels, unscaled.
         fitIfChanged(view, 1f)
     }
@@ -252,15 +252,19 @@ internal class ClockFacePlacement(
         // keeps the top it had when that scale was taken about its top, as it was before faces turned.
         val fitShift = -(1f - view.scaleY) * view.height / 2
         var pinned = fitShift + AodClockMotion.placementCorrection(awakePin - fitShift, doze)
+        val floor = LockScreenFloor.of(view)
         if (doze > 0f) {
             // SystemUI's always-on place is made for its own clock; a taller face would reach down to the
-            // fingerprint sensor there, so it is lifted to stand above the lock screen's floor.
-            val bottom = drawn.bottom + (pinned - view.translationY) * sceneScale
-            val floor = LockScreenFloor.of(view)
-            if (bottom > floor) pinned -= (bottom - floor) / sceneScale
+            // fingerprint sensor there, so it is lifted to stand above the lock screen's floor. Burn-in
+            // protection shifts that place every minute, so the top is then held under the awake clock's top:
+            // lifted past it, the face ran off the top of the screen.
+            val shift = (pinned - view.translationY) * sceneScale
+            if (drawn.bottom + shift > floor) pinned -= (drawn.bottom + shift - floor) / sceneScale
+            val top = drawn.top + (pinned - view.translationY) * sceneScale
+            if (top < largeClockTop) pinned += (largeClockTop - top) / sceneScale
         }
         if (abs(view.translationY - pinned) >= SETTLED_PX) view.translationY = pinned
-        fitAcrossScreen(view, doze, scale, turned, view.rootView.width.toFloat())
+        fitAcrossScreen(view, doze, scale, turned, view.rootView.width.toFloat(), floor - largeClockTop)
         // Against the scale the face rests at awake ([restingScale]), asleep too: a setting changed in Wallpaper &
         // style is then fitted while the display dozes, not 0.4 s after the next wake, where it showed as the clock
         // jumping to a new size. Only on the lock screen itself: SystemUI also draws its faces into the picker's
@@ -281,7 +285,7 @@ internal class ClockFacePlacement(
      * Measured before every draw, so it follows the doze and a turn without a step; upright and awake
      * the face fits, and it is left at its own size.
      */
-    private fun fitAcrossScreen(view: View, doze: Float, scale: Float, turned: Float, screenWidth: Float) {
+    private fun fitAcrossScreen(view: View, doze: Float, scale: Float, turned: Float, screenWidth: Float, aodHeight: Float) {
         val room = screenWidth - 2 * EdgeToEdgeClockFace.EDGE_DP * view.resources.displayMetrics.density
         if (room <= 0f || view.scaleX <= 0f) return
         val naturalWidth = view.width * scale / view.scaleX
@@ -289,7 +293,10 @@ internal class ClockFacePlacement(
         val dozeFit = if (onDrawnScale != null && doze > 0f && naturalWidth > room) room / naturalWidth else 1f
         val turnedWidth = ClockRotation.extentWidth(naturalWidth, naturalHeight, turned)
         val turnFit = if (turned != 0f && turnedWidth > room) room / turnedWidth else 1f
-        val fit = minOf(dozeFit, turnFit)
+        // On the always-on display the face must fit between the awake clock's top and the floor, or the
+        // top or bottom margin pin above would push it off the screen.
+        val heightFit = if (doze > 0f && aodHeight > 0f && naturalHeight > aodHeight) 1f - (1f - aodHeight / naturalHeight) * doze else 1f
+        val fit = minOf(dozeFit, turnFit, heightFit)
         if (abs(view.scaleX - fit) < SCALE_SETTLED) return
         centrePivot(view)
         view.scaleX = fit
