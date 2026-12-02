@@ -2,6 +2,7 @@ package my.github.MrxSiN.pixellockscreenevolved.host
 
 import android.content.ContentResolver
 import android.database.ContentObserver
+import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
@@ -37,8 +38,8 @@ internal open class SecureIntSetting(private val key: String, private val defaul
     }
 }
 
-/** An on/off secure setting, off until turned on. */
-internal open class SecureSwitch(key: String) : SecureIntSetting(key, OFF) {
+/** An on/off secure setting, off until turned on, or on until turned off where [onByDefault]. */
+internal open class SecureSwitch(key: String, onByDefault: Boolean = false) : SecureIntSetting(key, if (onByDefault) ON else OFF) {
 
     fun isOn(resolver: ContentResolver): Boolean = get(resolver) == ON
 
@@ -51,4 +52,23 @@ internal open class SecureSwitch(key: String) : SecureIntSetting(key, OFF) {
         const val ON = 1
         const val OFF = 0
     }
+}
+
+/**
+ * Calls [onChange] on the main thread now and whenever a secure setting whose name starts with one of [prefixes]
+ * changes, until the returned handle is closed: one observer for a whole family of settings, where one each would
+ * register (and wake) many.
+ */
+internal fun observeSecureSettings(resolver: ContentResolver, prefixes: Array<String>, onChange: () -> Unit): AutoCloseable {
+    val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
+        override fun onChange(selfChange: Boolean, uri: Uri?) {
+            // Code a hot reload replaced would still act on what it hears, beside the code that replaced it.
+            if (BeforeEachDraw.retired) return resolver.unregisterContentObserver(this)
+            val name = uri?.lastPathSegment
+            if (name == null || prefixes.any(name::startsWith)) onChange()
+        }
+    }
+    resolver.registerContentObserver(Settings.Secure.CONTENT_URI, true, observer)
+    onChange()
+    return AutoCloseable { resolver.unregisterContentObserver(observer) }
 }

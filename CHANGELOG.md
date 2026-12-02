@@ -1,5 +1,53 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- **Music visualizer** on the lock icon (Wallpaper & style → Lock screen):
+  Bars, Wave or Halo around SystemUI's own icon while media plays, in the
+  wallpaper's accent, white or its colours, with size, sensitivity and
+  smoothing sliders. Fingerprint and face unlock pulse, ripple and shake it;
+  the always-on display shows a still ring and captures nothing. Circular or
+  horizontal layout, thickness and spacing, an optional minimal lock icon
+  while playing, and a live preview on the page. Settings: secure
+  `pixel_lock_screen_evolved_visualizer` and `_visualizer_layout`, `_style`,
+  `_color`, `_minimal_icon`, `_size`, `_thickness`, `_spacing`,
+  `_sensitivity`, `_smoothing`. Bars are lit capsules with peak caps over a
+  glow; Wave is a filled body with an outline and a trailing echo; the
+  circle turns with the music; the visualizer arrives by tracing the sensor's
+  circle from the top; unlocking scans, bursts or glitches. Every style now
+  follows Material 3 Expressive: flat tonal colour, pill bars, Material's wavy
+  line as a ring or as rows fading in from the sensor, flat halo rings, and
+  calm unlock steps (breathing ring, one ripple, shake).
+- **Charging effects** on the lock icon (Wallpaper & style → Lock screen):
+  Material's circular wavy progress indicator at the battery's level, filling
+  with one ripple as power arrives and draining as it leaves; one line of what
+  SystemUI's charging line does not say (watts, USB mode and negotiated speed,
+  port warnings); a still arc on the always-on display. Settings: secure
+  `pixel_lock_screen_evolved_charging_effects`, `_charging_details`,
+  `_charging_aod`.
+- Music visualizer: **On always-on display** switch (secure
+  `pixel_lock_screen_evolved_visualizer_aod`, on by default).
+- Burn-in protection for both on the always-on display: dimmer, thin strokes,
+  moved with SystemUI's icon shifts, and turned, resized or slid a little
+  each minute by a fixed walk.
+
+### Performance
+
+- Attaching the lock icon effects to the icon, which recurs as the lock
+  screen comes back, takes about 3 ms instead of 10 to 11 (one settings
+  observer instead of twelve; nothing registered while both features are
+  off). Unlock steps and icon changes no longer allocate per event. Measured
+  on a Pixel 8 Pro: [lock icon effects](docs/lock-icon-effects.md#measurements).
+
+### Fixed
+
+- The large clock could vanish from the lock screen and always-on display
+  until the clock was chosen again, after a notification came and went within
+  half a second: the size morph left a pre-draw listener behind that hid it
+  every frame.
+
 ## 0.0.9 — 2026-11-28
 
 ### Added

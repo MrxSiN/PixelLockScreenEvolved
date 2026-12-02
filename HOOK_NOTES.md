@@ -382,6 +382,74 @@ feature of that host off on the next start. An answer is written to
 `KEEP_DISABLED:<time>`; the host observes it, carries it out and clears it, and
 restoring kills the process so it starts again with the features installed.
 
+## Music visualizer on the lock icon (`CP4A.261105.040.A1`)
+
+- `keyguard.ui.view.DeviceEntryIconView` extends `FrameLayout`; public final
+  fields `bgView` (the circle), `iconView` (the glyph), `aodFpDrawable`,
+  `touchHandlingView`. The binder asks static
+  `getIconState(DeviceEntryIconView$IconType, boolean)` whenever the icon
+  changes (`IconType`: `LOCK`, `UNLOCK`, `FINGERPRINT`, `NONE`; the boolean is
+  the always-on display). The module hooks it only as a cue to search the
+  shade window (`WindowManagerGlobal.getWindowViews()`, root of type
+  `TYPE_NOTIFICATION_SHADE`) for the icon and add a child view at index 0;
+  previews SystemUI draws for the picker are skipped. The Compose scene hosts
+  the icon in an `AndroidViewHolder` the size of the icon (230 px on a Pixel 8
+  Pro), so the icon and the holder get `clipChildren = false`, put back when
+  the ring is removed.
+- Centred on the icon, not on the sensor's coordinates: SystemUI stands the
+  icon on the sensor (measured: icon centre 673,2264, 230 px; sensor
+  `SensorLocationInternal` 672,2261, radius 115) and moves it for burn-in on
+  the always-on display, which the visualizer then follows.
+- Minimal icon: the circle (`bgView`) fades through `View.setTransitionAlpha`
+  and the glyph (`iconView`) shrinks through `View.setAnimationMatrix`, two
+  properties SystemUI's binder never sets, so nothing it animates (alpha,
+  scale, translation) is overwritten; both are reset when playback stops, an
+  unlock step starts, the ring is removed or it faults.
+- Charging effects (same view, `ChargeEffects`): battery from the sticky
+  `ACTION_BATTERY_CHANGED` (`plugged` 1 AC, 2 USB, 4 wireless, 8 dock;
+  hidden extras `max_charging_current` in µA and `max_charging_voltage` in
+  µV, 0 read as 5 V as SystemUI does), live current from
+  `BatteryManager.BATTERY_PROPERTY_CURRENT_NOW` once a second only while an
+  awake lock screen shows a charge (SystemUI's own line already tells the
+  percentage and time to full, so they are not read). USB mode from the sticky hidden broadcast
+  `android.hardware.usb.action.USB_STATE` (`connected` and function flags
+  `mtp`, `ptp`, `rndis`, `ncm`, `midi`, `uvc`). SystemUI holds `MANAGE_USB`,
+  so `UsbManager.getPorts()` / `UsbPort.getStatus()` give the data and power
+  roles, `getComplianceWarnings()` and `getContaminantDetectionStatus()` (3 is
+  detected), and `UsbManager.getUsbBandwidthMbps()` the negotiated speed; all
+  read by reflection, all optional. Nothing is ever set. Tested on device with
+  `dumpsys battery unplug`, `set ac 1`, `set wireless 1` and `reset`.
+- Burn-in: SystemUI translates `DeviceEntryIconView` for burn-in on the
+  always-on display, and the ring, its child, moves with it. On top, while it
+  draws on the always-on display, the ring turns (±3.5°) and scales (±1 dp)
+  its canvas, or slides rows (±3 dp), by `AodBurnIn`'s fixed per-minute walk,
+  redrawing once at each minute's turn (`postDelayed` to the next minute).
+  Verified on device: two AOD captures across a minute boundary differ.
+- Cost when off: the ring registers one `ContentObserver` on
+  `Settings.Secure.CONTENT_URI` (descendants, filtered by name prefix) and
+  nothing else; the playback callback and display listener are registered
+  only while the visualizer or charging effects are on, and the audio service
+  is asked `isMusicActive` only while the visualizer is.
+- Measured cost (Pixel 8 Pro, CP4A.261105.040.A1, 2026-12-02): installing
+  the patch 0.5–0.8 ms; attaching the view 3.0–3.2 ms (9.7–11.2 before the
+  optimization); visualizer on, music playing, about +40 ms/s on SystemUI's
+  main thread over an idle lock screen that already draws about 124 frames a
+  second. Method and full tables: docs/lock-icon-effects.md.
+- Unlock steps: `FingerprintManager$FingerprintServiceReceiver` and
+  `FaceManager$FaceServiceReceiver` (framework binder stubs, so names hold)
+  `onAcquired(int,int)`, `onAuthenticationSucceeded(…, int, boolean)`,
+  `onAuthenticationFailed()`, `onError(int,int)` (7 and 9 are the lockouts).
+  Only SystemUI's own keyguard authentication reaches these receivers in
+  SystemUI's process; they run on binder threads.
+- Audio: SystemUI holds `RECORD_AUDIO` (system fixed) and
+  `MODIFY_AUDIO_SETTINGS`, so `Visualizer(0)` on the output mix opens there.
+  Verified on device: no privacy indicator and no recording activity while it
+  captures. Capture starts from a draw on an awake display and stops on doze
+  (`Display.getState() != STATE_ON`, heard through `DisplayListener`), on
+  pause (`AudioPlaybackCallback` then `isMusicActive`, asked again 800 ms
+  later; measured 0.8 s from pause to stop), on detach, or after 1 s without a
+  draw.
+
 ## Double tap to turn off screen
 
 Read off `CP3A.261005.005`; design and test record in

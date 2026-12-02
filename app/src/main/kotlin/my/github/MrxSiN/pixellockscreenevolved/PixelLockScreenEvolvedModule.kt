@@ -39,6 +39,7 @@ import my.github.MrxSiN.pixellockscreenevolved.host.KeyguardDepthEffect
 import my.github.MrxSiN.pixellockscreenevolved.host.KeyguardDoubleTapToSleep
 import my.github.MrxSiN.pixellockscreenevolved.host.KeyguardPreviewWallpapers
 import my.github.MrxSiN.pixellockscreenevolved.host.KeyguardSmartspacePlacement
+import my.github.MrxSiN.pixellockscreenevolved.host.LockIconVisualizer
 import my.github.MrxSiN.pixellockscreenevolved.host.LockWallpaperFeed
 import my.github.MrxSiN.pixellockscreenevolved.clock.ios.IosClockFont
 import my.github.MrxSiN.pixellockscreenevolved.host.PickerClockPatches
@@ -188,7 +189,7 @@ class PixelLockScreenEvolvedModule : XposedModule() {
         )
         // One patch failing to install never keeps the next from installing.
         val capture = HostDescriptorCapture(host, ReflectedHostTypes(loadClass), File(loaded.dataDir, HostDescriptorCapture.FILE), logger)
-        (listOf(startup, capture) + patchesFor(loaded, hooks, hooksFor, gate, logger)).forEach { patch ->
+        (listOf(startup, capture) + patchesFor(loaded, hooks, hooksFor, gate, faults, logger)).forEach { patch ->
             runCatching { patch.install(loaded.classLoader) }.onFailure { logger.warn("A patch failed to install in ${host.packageName}", it) }
         }
         // A hot reload brings in a feed no wallpaper draw reaches until the photo changes; it is handed the photo now.
@@ -200,6 +201,7 @@ class PixelLockScreenEvolvedModule : XposedModule() {
         hooks: Hooks,
         hooksFor: (Feature) -> Hooks,
         gate: FeatureGate,
+        faults: FeatureFaults,
         logger: Logger,
     ): List<HostPatch> {
         val host = loaded.host
@@ -249,6 +251,10 @@ class PixelLockScreenEvolvedModule : XposedModule() {
                     wallpaperFeed.takeIf { depth || aod },
                     aodWallpaper.takeIf { aod }?.let { gate.gate(Feature.AOD_WALLPAPER, it) },
                     gate.gate(Feature.DOUBLE_TAP_TO_SLEEP, KeyguardDoubleTapToSleep(hooksFor(Feature.DOUBLE_TAP_TO_SLEEP), logger)),
+                    gate.gate(
+                        Feature.LOCK_ICON_VISUALIZER,
+                        LockIconVisualizer(hooksFor(Feature.LOCK_ICON_VISUALIZER), { faults.record(Feature.LOCK_ICON_VISUALIZER, it) }, logger),
+                    ),
                 )
             }
             Host.PICKER -> listOf(PickerClockPatches(hooks, hooksFor, styles, gate, moduleApplicationInfo, logger, onRegistry, reloadedRegistry))

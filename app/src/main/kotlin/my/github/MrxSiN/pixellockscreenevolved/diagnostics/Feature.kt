@@ -26,6 +26,7 @@ enum class Feature(val title: String, val host: Host, val hostManagedWhenAbsent:
     DEPTH_EFFECT("Depth effect", Host.SYSTEMUI),
     AOD_WALLPAPER("Wallpaper on always-on display", Host.SYSTEMUI),
     DOUBLE_TAP_TO_SLEEP("Double tap to turn off screen", Host.SYSTEMUI),
+    LOCK_ICON_VISUALIZER("Music visualizer and charging effects on the lock icon", Host.SYSTEMUI),
     PICKER_CLOCKS("Clock styles in Wallpaper & style", Host.PICKER),
     PICKER_CLOCK_SIZE("Clock size slider", Host.PICKER),
     PICKER_CLOCK_POSITION("Clock position controls", Host.PICKER),

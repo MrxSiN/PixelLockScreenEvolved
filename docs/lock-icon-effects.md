@@ -1,0 +1,129 @@
+# Lock icon effects
+
+The music visualizer and the charging effects on SystemUI's lock icon, which
+SystemUI stands on the under-display fingerprint sensor. This page covers how
+they are drawn, where their data comes from, what they cost, and how they keep
+the icon, unlocking and the display safe. Every setting is in
+[features](features.md); `HOOK_NOTES.md` has the SystemUI
+and framework signatures.
+
+<table>
+<tr>
+<td align="center" valign="top" width="25%"><img src="screenshots/lock-visualizer-bars.jpg" width="180" alt="Bars round the sensor"><br><sub>Bars</sub></td>
+<td align="center" valign="top" width="25%"><img src="screenshots/lock-visualizer-horizontal-wave.jpg" width="180" alt="Horizontal wave"><br><sub>Horizontal wave</sub></td>
+<td align="center" valign="top" width="25%"><img src="screenshots/lock-charging.jpg" width="180" alt="Charging ring"><br><sub>Charging</sub></td>
+<td align="center" valign="top" width="25%"><img src="screenshots/aod-visualizer.jpg" width="180" alt="Visualizer on the always-on display"><br><sub>Always-on display</sub></td>
+</tr>
+</table>
+
+## One view on the icon
+
+`LockIconVisualizer` finds SystemUI's `DeviceEntryIconView` (each time
+SystemUI asks `getIconState`, which also finds it after a hot reload) and gives
+it one child, `VisualizerRing`, drawn behind the icon's circle and glyph. The
+icon's states, its touch handling for fingerprint unlock and what it tells
+TalkBack stay SystemUI's: the child takes no touches and is hidden from
+accessibility. The minimal icon fades the circle (`setTransitionAlpha`) and
+shrinks the glyph (`setAnimationMatrix`), two properties SystemUI never sets,
+and puts both back the moment a finger or a face is being checked, when
+playback stops, or when the child is removed.
+
+The child hosts two things:
+
+| | Class | Draws with |
+|---|---|---|
+| Music | `VisualizerRing` (capture, levels) | `VisualizerPainter` |
+| Charge | `ChargeEffects` (state, animations), `ChargeWatcher` (data) | `ChargePainter` |
+
+Both painters speak one Material 3 Expressive language: flat tonal colour,
+pill bars and the wavy line of Material's progress indicators (`wavyArc`,
+shared). The preview in Wallpaper & style (`PickerVisualizerPreview`) draws
+with the same `VisualizerPainter`, fed a made-up beat, so it shows what the
+lock screen will.
+
+## Data
+
+| What | From | When |
+|---|---|---|
+| The music's levels | `Visualizer` on session 0 (the output mix), FFT 128, 20 captures a second, `SpectrumBands` into 32 log-spaced bands | Only while media plays, the visualizer is on, and the view is drawn on an awake display |
+| Whether media plays | `AudioPlaybackCallback`, then `isMusicActive` (asked again 800 ms later) | Only while the visualizer is on |
+| Unlock steps | The framework's `FingerprintServiceReceiver` and `FaceServiceReceiver` (acquired, succeeded, failed, lockout) | Always; they only time an animation |
+| Charge | The sticky battery broadcast; live current once a second | Current only while an awake lock screen shows a charge |
+| USB link | The sticky `USB_STATE` broadcast; `UsbManager` port status (SystemUI holds `MANAGE_USB`) | On USB state and port changes |
+
+SystemUI already holds `RECORD_AUDIO`, so nothing new is granted. The levels
+and readings stay in SystemUI and are only drawn; nothing is written to the
+battery, the USB port or any setting. The capture shows no privacy indicator
+and no recording session (checked on device). Live USB transfer speed is not
+shown: Android has no source for it.
+
+## Not repeating SystemUI
+
+SystemUI's own charging line, on the lock screen and the always-on display,
+already says the percentage, how fast and the time to full, and the battery's
+own warnings. The line over the charging ring says only what it does not: the
+watts, the USB mode and negotiated speed, and the port's own warnings (liquid
+or debris, an unreliable cable, a charger limiting power). Battery warnings
+only tint the ring.
+
+## Power
+
+- Nothing is listened for while both features are off: one settings observer
+  for the whole family (`observeSecureSettings`), no playback callback, no
+  display listener, no battery receiver.
+- Capture starts from a draw and stops on doze, pause, detach, or a second
+  without a draw. On the always-on display nothing is captured or animated.
+- The charging ring animates only while plugged in, on an awake screen.
+- Frames are drawn without allocation; gradients are made again only when the
+  geometry they span moves by whole pixels.
+
+## Burn-in
+
+On the always-on display the drawing is thin and dimmed (about 47% white, the
+track about 14%), and moves with SystemUI's own burn-in shifts of the icon,
+being its child. On top, `AodBurnIn` turns it a few degrees and grows or
+shrinks it a pixel or two each minute (rows slide sideways instead), by a
+fixed walk that never repeats a step, so no thin line lights the same pixels
+for long. The awake lock screen is either moving or gone within seconds.
+
+## Measurements
+
+On a Pixel 8 Pro, CP4A.261105.040.A1, 2 December 2026. "Before" is the
+pre-optimization code of the lock icon view, its hooks and the charging
+reader, rebuilt from this work's own recorded edits; "after" is the code as
+shipped. Both builds carried the same temporary timing logs, since removed.
+
+### Hook installation and first attach (MEASURED, 3 hot reloads each)
+
+| | Before | After |
+|---|---|---|
+| Installing the lock icon patch (hooks) | 0.53 – 1.41 ms | 0.49 – 0.80 ms |
+| Attaching the view to the icon (observers, listeners, settings) | 9.7 – 11.2 ms | 3.0 – 3.2 ms (one first run 13.8 ms) |
+| First search for the icon, attach included | 12.2 – 13.8 ms | 5.1 – 5.4 ms (one first run 15.8 ms) |
+
+The attach runs each time the lock screen attaches the icon, so it is the
+cost that recurs; it fell to about a third.
+
+### CPU on the awake lock screen (MEASURED, 6 s windows)
+
+SystemUI's CPU, in ms of CPU per second, mean ± standard deviation. Music
+and idle were interleaved across two before and two after installs so track
+changes and heat fell on both.
+
+| | Runs | Main thread before | Main thread after | Whole process before | Whole process after |
+|---|---|---|---|---|---|
+| Music, visualizer on | 9 each | 253 ± 22 | 244 ± 15 | 737 ± 55 | 704 ± 43 |
+| Charging ring, no music | 3 each | 201 ± 9 | 200 ± 16 | 743 ± 33 | 782 ± 94 |
+| Both off | 9 each | 206 ± 16 | 203 ± 13 | 663 ± 32 | 654 ± 36 |
+
+The lock screen draws about 124 frames a second in every case (SystemUI's own
+carrier line scrolls), so the idle main thread is already busy. The
+visualizer adds about 40 ms/s to the main thread after (47 before); the steady
+state differences are within one standard deviation, so the optimizations'
+measurable gain is in attaching, not in the frame loop, which allocated
+nothing before either.
+
+### Not measured
+
+Garbage collections and allocations per unlock step were not counted; they
+went from a lambda and a list copy per step to none, by reading the code.
