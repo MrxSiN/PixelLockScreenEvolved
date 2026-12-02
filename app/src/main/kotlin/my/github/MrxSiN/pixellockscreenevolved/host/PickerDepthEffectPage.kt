@@ -53,13 +53,13 @@ internal class PickerDepthEffectPage(private val rows: PickerRows) {
                 .show()
         }
 
-        val layers = choices(context, page, LAYERS_TITLE, DepthLayers.entries, { it.title }, { it.description }) {
+        val layers = page.choices(LAYERS_TITLE, DepthLayers.entries, { it.title }, { it.description }) {
             DepthLayers.put(resolver, it)
         }
-        val occlusion = choices(context, page, OCCLUSION_TITLE, DepthOcclusion.entries, { it.title }, { it.description }) {
+        val occlusion = page.choices(OCCLUSION_TITLE, DepthOcclusion.entries, { it.title }, { it.description }) {
             DepthOcclusion.put(resolver, it)
         }
-        val subjects = choices(context, page, SUBJECTS_TITLE, DepthSubjects.entries, { it.title }, { it.description }) {
+        val subjects = page.choices(SUBJECTS_TITLE, DepthSubjects.entries, { it.title }, { it.description }) {
             DepthSubjects.put(resolver, it)
         }
 
@@ -99,36 +99,6 @@ internal class PickerDepthEffectPage(private val rows: PickerRows) {
         page.keep(DepthLayers.observe(resolver, follow))
         page.keep(DepthMotionSetting.observe(resolver, follow))
         page.show()
-    }
-
-    /** A titled group of single choices, one row each, [onChosen] hearing the one tapped. */
-    private fun <T> choices(
-        context: Context,
-        page: PickerPage,
-        title: String,
-        entries: List<T>,
-        titleOf: (T) -> String,
-        descriptionOf: (T) -> String,
-        onChosen: (T) -> Unit,
-    ): Choices<T> {
-        val group = rows.group(context)
-        val radios = entries.mapNotNull { entry ->
-            val row = rows.row(group, titleOf(entry), descriptionOf(entry)) ?: return@mapNotNull null
-            group.addView(row.view)
-            entry to rows.radioAtEnd(row, false) { onChosen(entry) }
-        }
-        rows.shape(group)
-        val heading = rows.sectionTitle(context, title)
-        page.content.addView(heading)
-        page.content.addView(group)
-        return Choices(listOf(heading, group), radios)
-    }
-
-    private class Choices<T>(private val views: List<View>, private val radios: List<Pair<T, android.widget.RadioButton>>) {
-        fun render(chosen: T, visibility: Int) {
-            views.forEach { it.visibility = visibility }
-            radios.forEach { (entry, radio) -> radio.isChecked = entry == chosen }
-        }
     }
 
     /** What the page says for one [DepthStatus], and the action it offers, if any. */

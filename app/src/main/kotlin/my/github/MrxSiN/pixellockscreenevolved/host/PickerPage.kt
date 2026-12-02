@@ -102,6 +102,34 @@ internal class PickerPage(
         }
     }
 
+    /** A titled group of single choices, one row each, [onChosen] hearing the one tapped. */
+    fun <T> choices(
+        title: String,
+        entries: List<T>,
+        titleOf: (T) -> String,
+        descriptionOf: (T) -> String,
+        onChosen: (T) -> Unit,
+    ): Choices<T> {
+        val group = rows.group(content.context)
+        val radios = entries.mapNotNull { entry ->
+            val row = rows.row(group, titleOf(entry), descriptionOf(entry)) ?: return@mapNotNull null
+            group.addView(row.view)
+            entry to rows.radioAtEnd(row, false) { onChosen(entry) }
+        }
+        rows.shape(group)
+        val heading = rows.sectionTitle(content.context, title)
+        content.addView(heading)
+        content.addView(group)
+        return Choices(listOf(heading, group), radios)
+    }
+
+    class Choices<T>(private val views: List<View>, private val radios: List<Pair<T, android.widget.RadioButton>>) {
+        fun render(chosen: T, visibility: Int) {
+            views.forEach { it.visibility = visibility }
+            radios.forEach { (entry, radio) -> radio.isChecked = entry == chosen }
+        }
+    }
+
     /** Going back, by gesture or button: previews the close as the gesture moves, and closes when it is let go. */
     private inner class BackGesture : OnBackAnimationCallback {
         override fun onBackStarted(event: BackEvent) = onBackProgressed(event)
