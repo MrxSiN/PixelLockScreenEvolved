@@ -3,7 +3,8 @@
 How Pixel Lock Screen Evolved reaches into SystemUI and Wallpaper & style, how
 it keeps working when Google moves things, and where each part lives. The
 Android 17 QPR1 lock screen has [a page of its own](android-17-qpr1.md), as
-do [the depth effect](depth-effect.md) and [clock position](clock-position.md). `HOOK_NOTES.md` records every host
+do [the depth effect](depth-effect.md), [clock position](clock-position.md) and
+[the lock icon effects](lock-icon-effects.md). `HOOK_NOTES.md` records every host
 signature the module relies on and how it was verified on a device.
 
 ## Clocks from the host's own registry

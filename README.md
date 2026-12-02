@@ -24,6 +24,8 @@
 - **Depth effect:** the photo's subject stands in front of the time, found on the device. Optionally refined by a depth map, editable with a brush, and the time comes forward when it would be hard to read. It works with Google's clocks too.
 - **Always-on display:** keep the lock screen photo, in colour, greys or sparse dots of a size you choose.
 - **Double tap** an empty space on the lock screen to turn the screen off.
+- **Music visualizer:** while media plays, the lock icon on the fingerprint sensor moves with the music, around it or across the screen, as bars, a wave or a halo, with a live preview, an optional minimal icon, and pulses, ripples and a shake for fingerprint and face unlock.
+- **Charging effects:** a Material wavy ring round the sensor filled to the battery's level, rippling faster with more power, with only what SystemUI's charging line does not say (watts, USB mode and speed, port warnings), and a still arc on the always-on display.
 - **Compatibility & diagnostics:** every host member checked on the phone before anything installs, per-feature fallbacks, and Safe Mode after repeated crashes.
 
 Every setting in detail: [features](docs/features.md).
@@ -99,6 +101,27 @@ Taken on a Pixel 8 Pro running Android 17 QPR1. Open a section to see it.
 </details>
 
 <details>
+<summary><b>🎵 Music visualizer and charging</b> · round the fingerprint sensor, in Material's language</summary>
+<br>
+
+<table>
+<tr>
+<td align="center" valign="top" width="25%"><img src="docs/screenshots/lock-visualizer-bars.jpg" width="200" alt="Bars: pill bars round the sensor"><br><sub><b>Bars</b><br>pill bars round the sensor</sub></td>
+<td align="center" valign="top" width="25%"><img src="docs/screenshots/lock-visualizer-wave.jpg" width="200" alt="Wave: Material's wavy ring"><br><sub><b>Wave</b><br>Material's wavy ring</sub></td>
+<td align="center" valign="top" width="25%"><img src="docs/screenshots/lock-visualizer-halo.jpg" width="200" alt="Halo: flat rings that swell with the bass"><br><sub><b>Halo</b><br>flat rings that swell with the bass</sub></td>
+<td align="center" valign="top" width="25%"><img src="docs/screenshots/lock-visualizer-minimal.jpg" width="200" alt="Minimal icon: the circle fades, the lock shrinks"><br><sub><b>Minimal icon</b><br>the circle fades, the lock shrinks</sub></td>
+</tr>
+<tr>
+<td align="center" valign="top" width="25%"><img src="docs/screenshots/lock-visualizer-horizontal-bars.jpg" width="200" alt="Horizontal bars: either side, fading in from the sensor"><br><sub><b>Horizontal bars</b><br>either side, fading in from the sensor</sub></td>
+<td align="center" valign="top" width="25%"><img src="docs/screenshots/lock-visualizer-horizontal-wave.jpg" width="200" alt="Horizontal wave: a ripple running outward"><br><sub><b>Horizontal wave</b><br>a ripple running outward</sub></td>
+<td align="center" valign="top" width="25%"><img src="docs/screenshots/lock-charging.jpg" width="200" alt="Charging: a wavy ring at the level, the watts over it"><br><sub><b>Charging</b><br>a wavy ring at the level, the watts over it</sub></td>
+<td align="center" valign="top" width="25%"><img src="docs/screenshots/aod-visualizer.jpg" width="200" alt="Always-on display: still, thin and dimmed"><br><sub><b>Always-on display</b><br>still, thin and dimmed</sub></td>
+</tr>
+</table>
+
+</details>
+
+<details>
 <summary><b>🌙 Always-on display</b> · the photo kept when the screen is off</summary>
 <br>
 
@@ -122,6 +145,11 @@ Taken on a Pixel 8 Pro running Android 17 QPR1. Open a section to see it.
 <td align="center" valign="top" width="25%"><img src="docs/screenshots/picker-lock-screen.png" width="200" alt="Lock screen: the module's entries"><br><sub><b>Lock screen</b><br>the module's entries</sub></td>
 <td align="center" valign="top" width="25%"><img src="docs/screenshots/page-always-on-display.png" width="200" alt="Always-on display: appearance and dot size"><br><sub><b>Always-on display</b><br>appearance and dot size</sub></td>
 <td align="center" valign="top" width="25%"><img src="docs/screenshots/page-diagnostics.png" width="200" alt="Diagnostics: every feature checked on your build"><br><sub><b>Diagnostics</b><br>every feature checked on your build</sub></td>
+</tr>
+<tr>
+<td align="center" valign="top" width="25%"><img src="docs/screenshots/page-music-visualizer.png" width="200" alt="Music visualizer: live preview, layout, style and colour"><br><sub><b>Music visualizer</b><br>live preview, layout, style and colour</sub></td>
+<td align="center" valign="top" width="25%"><img src="docs/screenshots/page-music-visualizer-2.png" width="200" alt="Tuning: size, thickness, spacing, sensitivity, smoothing"><br><sub><b>Tuning</b><br>size, thickness, spacing, sensitivity, smoothing</sub></td>
+<td align="center" valign="top" width="25%"><img src="docs/screenshots/page-charging-effects.png" width="200" alt="Charging effects: details and the always-on display"><br><sub><b>Charging effects</b><br>details and the always-on display</sub></td>
 </tr>
 </table>
 

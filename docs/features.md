@@ -200,6 +200,81 @@ gesture on itself, the module stays out of its way.
 </details>
 
 <details open>
+<summary><b>🎵 Music visualizer</b></summary>
+<br>
+
+Wallpaper & style → Lock screen → **Music visualizer**. How it is built, what it
+costs and how it was measured: [lock icon effects](lock-icon-effects.md).
+
+<table>
+<tr>
+<td align="center" valign="top" width="25%"><img src="screenshots/lock-visualizer-bars.jpg" width="180" alt="Bars"><br><sub>Bars</sub></td>
+<td align="center" valign="top" width="25%"><img src="screenshots/lock-visualizer-horizontal-wave.jpg" width="180" alt="Horizontal wave"><br><sub>Horizontal wave</sub></td>
+<td align="center" valign="top" width="25%"><img src="screenshots/page-music-visualizer.png" width="180" alt="The page, with its live preview"><br><sub>The page and its preview</sub></td>
+<td align="center" valign="top" width="25%"><img src="screenshots/aod-visualizer.jpg" width="180" alt="On the always-on display"><br><sub>Always-on display</sub></td>
+</tr>
+</table>
+
+While media plays, the visualizer grows out of the lock icon, which SystemUI
+stands on the fingerprint sensor, and moves with the music. The icon is
+SystemUI's own: its glyph still shows whether the phone is locked, TalkBack
+still reads it, and the sensor under it works as always. When playback stops
+it all sinks back into the stock icon. A live preview at the top of the page
+plays the look you choose to a made-up beat; tap it to see an unlock, touch
+and hold to see a failed one.
+
+| | |
+|---|---|
+| **Layout** | Circular, around the icon, or Horizontal, across the screen either side of it in Material 3 Expressive's style: flat pill bars, or the wavy line of its progress indicator rippling outward from the sensor. Each row fades in from the sensor and narrows at the screen's edge, the bass nearest the sensor. |
+| **Style** | In Material 3 Expressive's language, one flat tonal colour throughout. **Bars**: pill bars. **Wave**: Material's wavy line, a ring round the sensor or a line either side, rippling outward. **Halo**: flat rings or lines that reach further with the bass. |
+| **Arriving and leaving** | The music rises from the top of the sensor down both sides, or out from it along the rows; when playback stops it sinks back the same way. |
+| **Color** | Your wallpaper's accent, white, or your wallpaper's colours one into the next. |
+| **Minimal icon while playing** | The icon's circle fades and its glyph shrinks, still showing the lock state; the full icon comes back the moment a finger or a face is being checked. |
+| **Size, Thickness, Spacing, Sensitivity, Smoothing** | Five stops each: how far it reaches, how thick bars and lines are, how far apart bars stand (and so how many there are), how strongly it reacts, and how quickly it falls back. |
+| **Unlocking** | A touch on the sensor or a face being looked for makes the ring breathe, success sends one ripple out, a failure or lockout shakes it in the error colour. While one plays the music ducks out of the way. With animations removed in Accessibility, nothing shakes and nothing eases. |
+| **Always-on display** | Nothing is captured: a thin, still, dimmed outline shows that media is playing. **On always-on display** on the Music visualizer page turns it off. |
+| **Burn-in** | On the always-on display everything this module draws round the icon moves with SystemUI's own burn-in shifts of the icon, and besides turns a few degrees and grows or shrinks a pixel or two each minute (rows slide sideways instead), so no thin line lights the same pixels for long. On the awake lock screen it is always moving or gone within seconds. |
+
+The music is read from the phone's output in SystemUI, which already holds
+the permission for it; it never leaves SystemUI, and only while the lock
+screen is drawn on an awake screen. No microphone is used and no privacy dot
+shows. If the output cannot be read, or SystemUI changed what the module
+needs, the stock icon stays.
+
+</details>
+
+<details open>
+<summary><b>🔌 Charging effects</b></summary>
+<br>
+
+Wallpaper & style → Lock screen → **Charging effects**.
+
+<table>
+<tr>
+<td align="center" valign="top" width="33%"><img src="screenshots/lock-charging.jpg" width="180" alt="The charging ring"><br><sub>Charging</sub></td>
+<td align="center" valign="top" width="33%"><img src="screenshots/aod-charging.jpg" width="180" alt="On the always-on display"><br><sub>Always-on display</sub></td>
+<td align="center" valign="top" width="33%"><img src="screenshots/page-charging-effects.png" width="180" alt="The page"><br><sub>The page</sub></td>
+</tr>
+</table>
+
+The lock icon shows the charge as Material's circular wavy progress indicator,
+in the music visualizer's colour. SystemUI's own charging line, with the
+percentage, how fast and the time to full, stays as it is and is not repeated.
+
+| | |
+|---|---|
+| **Charging** | A low wave round the sensor filled from the top to the battery's level, a small gap, then the flat track the rest of the way. The wave runs faster the more power flows in, and lies flat once full or paused. |
+| **Plugging in and out** | The ring fills from nothing to the level with one ripple; unplugging drains it. One ripple when the battery is full. The same for USB-C and wireless. |
+| **One line over it** | Only what SystemUI's line does not say: the watts, and the USB mode and negotiated speed, or that the phone is powering an accessory. **Detailed information** off hides it. |
+| **Warnings** | The ring turns the error colour for heat, cold, charger voltage or a battery fault (SystemUI says which). Liquid or debris in the port, an unreliable cable or a charger limiting power, which SystemUI does not say, are written over the ring. |
+| **Always-on display** | A thin, dimmed arc at the level, without words, moved each minute for burn-in like the visualizer. **On always-on display** turns it off. |
+| **With music** | The music has the ring while it plays; the charge comes back when it stops. |
+
+Live USB transfer speed is not shown: Android has no source for it.
+
+</details>
+
+<details open>
 <summary><b>🩺 Compatibility, diagnostics and Safe Mode</b></summary>
 <br>
 
