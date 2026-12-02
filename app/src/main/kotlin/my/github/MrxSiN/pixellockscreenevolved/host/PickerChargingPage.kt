@@ -1,0 +1,68 @@
+package my.github.MrxSiN.pixellockscreenevolved.host
+
+import android.content.ContentResolver
+import android.content.Context
+
+/**
+ * Wallpaper & style's Charging effects page: the switch ([ChargingEffectsSetting]), then, while it is on, whether
+ * the line over the ring tells the watts and the USB link ([ChargingDetailsSetting]) and whether the always-on
+ * display shows the ring too ([ChargingAodSetting]). Kept to these on purpose: the look follows the music visualizer's colour.
+ */
+internal class PickerChargingPage(private val rows: PickerRows) {
+
+    /** Opens the page; [unavailable] says why SystemUI cannot take the effects now, or is null when it can. */
+    fun show(context: Context, unavailable: String?, onClosed: () -> Unit) {
+        val resolver = context.contentResolver
+        val page = PickerPage(context, rows, TITLE, onClosed)
+
+        val main = rows.group(context)
+        val switchRow = rows.row(main, SWITCH_TITLE, unavailable ?: DESCRIPTION) ?: return
+        main.addView(switchRow.view)
+        rows.shape(main)
+        page.content.addView(main)
+        val toggle = rows.switchAtEnd(switchRow, ChargingEffectsSetting.isOn(resolver)) { ChargingEffectsSetting.set(resolver, it) }
+        rows.setEnabled(switchRow, unavailable == null)
+
+        page.content.layoutTransition = android.animation.LayoutTransition()
+        val heading = rows.sectionTitle(context, SHOW_TITLE).also(page.content::addView)
+        val options = rows.group(context)
+        val details = rows.row(options, DETAILS_TITLE, DETAILS_DESCRIPTION) ?: return
+        val aod = rows.row(options, AOD_TITLE, AOD_DESCRIPTION) ?: return
+        options.addView(details.view)
+        options.addView(aod.view)
+        rows.shape(options)
+        page.content.addView(options)
+        val detailsSwitch = rows.switchAtEnd(details, ChargingDetailsSetting.isOn(resolver)) { ChargingDetailsSetting.set(resolver, it) }
+        val aodSwitch = rows.switchAtEnd(aod, ChargingAodSetting.isOn(resolver)) { ChargingAodSetting.set(resolver, it) }
+
+        fun render() {
+            val on = ChargingEffectsSetting.isOn(resolver)
+            if (toggle.isChecked != on) toggle.isChecked = on
+            ChargingDetailsSetting.isOn(resolver).let { if (detailsSwitch.isChecked != it) detailsSwitch.isChecked = it }
+            ChargingAodSetting.isOn(resolver).let { if (aodSwitch.isChecked != it) aodSwitch.isChecked = it }
+            val shown = if (on && unavailable == null) android.view.View.VISIBLE else android.view.View.GONE
+            heading.visibility = shown
+            options.visibility = shown
+        }
+        listOf(ChargingEffectsSetting, ChargingDetailsSetting, ChargingAodSetting).forEach { page.keep(it.observe(resolver, ::render)) }
+        page.show()
+    }
+
+    companion object {
+        const val TITLE = "Charging effects"
+        const val DESCRIPTION = "A wavy ring round the fingerprint sensor, filled to the battery's level"
+        private const val SWITCH_TITLE = "Show charging on the lock icon"
+        private const val SHOW_TITLE = "Show"
+        private const val DETAILS_TITLE = "Detailed information"
+        private const val DETAILS_DESCRIPTION = "Watts, and the USB mode and speed, over the ring. Your lock screen already shows the percentage and time to full"
+        private const val AOD_TITLE = "On always-on display"
+        private const val AOD_DESCRIPTION = "A thin, still arc at the battery's level"
+
+        /** What the Lock screen list says of the effects. */
+        fun summary(resolver: ContentResolver): String = when {
+            !ChargingEffectsSetting.isOn(resolver) -> "Off"
+            ChargingDetailsSetting.isOn(resolver) -> "Detailed"
+            else -> "Ring only"
+        }
+    }
+}

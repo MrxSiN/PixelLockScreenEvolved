@@ -6,6 +6,7 @@ import my.github.MrxSiN.pixellockscreenevolved.diagnostics.Feature.CLOCK_SIZE_MO
 import my.github.MrxSiN.pixellockscreenevolved.diagnostics.Feature.CLOCK_STYLES
 import my.github.MrxSiN.pixellockscreenevolved.diagnostics.Feature.DEPTH_EFFECT
 import my.github.MrxSiN.pixellockscreenevolved.diagnostics.Feature.DOUBLE_TAP_TO_SLEEP
+import my.github.MrxSiN.pixellockscreenevolved.diagnostics.Feature.LOCK_ICON_VISUALIZER
 import my.github.MrxSiN.pixellockscreenevolved.diagnostics.Feature.PICKER_CLOCKS
 import my.github.MrxSiN.pixellockscreenevolved.diagnostics.Feature.PICKER_CLOCK_POSITION
 import my.github.MrxSiN.pixellockscreenevolved.diagnostics.Feature.PICKER_CLOCK_SIZE
@@ -52,6 +53,10 @@ object HostContracts {
     private const val FINGERPRINT_MANAGER = "android.hardware.fingerprint.FingerprintManager"
     private const val FINGERPRINT_SENSOR = "android.hardware.fingerprint.FingerprintSensorPropertiesInternal"
     private const val SENSOR_LOCATION = "android.hardware.biometrics.SensorLocationInternal"
+    private const val ICON_VIEW = "$KEYGUARD.ui.view.DeviceEntryIconView"
+    private const val FINGERPRINT_RECEIVER = "$FINGERPRINT_MANAGER\$FingerprintServiceReceiver"
+    private const val USB_PORT_STATUS = "android.hardware.usb.UsbPortStatus"
+    private const val FACE_RECEIVER = "android.hardware.face.FaceManager\$FaceServiceReceiver"
 
     private const val PICKER_FRAGMENT = "com.android.wallpaper.picker.customization.ui.CustomizationPickerFragment"
     private const val SHEET_BINDER = "com.android.customization.picker.clock.ui.binder.ClockFloatingSheetBinder"
@@ -204,6 +209,31 @@ object HostContracts {
         // The first tap after it wakes again; without these that tap keeps SystemUI's falsing check.
         optional("com.android.systemui.shade.PulsingGestureListener", method("onSingleTapUp", FLOAT, FLOAT), DOUBLE_TAP_TO_SLEEP),
         optional("com.android.systemui.classifier.BrightLineFalsingManager", method("isFalseTap", INT), DOUBLE_TAP_TO_SLEEP),
+
+        // Music visualizer on the lock icon: found when SystemUI sets the icon's state, among the window's views.
+        contract(ICON_VIEW, method("getIconState", "$ICON_VIEW\$IconType", BOOLEAN), LOCK_ICON_VISUALIZER),
+        contract("android.view.WindowManagerGlobal", method("getWindowViews"), LOCK_ICON_VISUALIZER),
+        // The ring stands around the icon's circle where it can read it, around a share of the icon where not.
+        optional(ICON_VIEW, Member.Field("bgView"), LOCK_ICON_VISUALIZER),
+        // The glyph that shrinks while the icon is minimal; without it only the circle fades.
+        optional(ICON_VIEW, Member.Field("iconView"), LOCK_ICON_VISUALIZER),
+        // Unlock steps; without them the ring still plays, with no pulse, ripple or shake.
+        optional(FINGERPRINT_RECEIVER, method("onAcquired", INT, INT), LOCK_ICON_VISUALIZER),
+        optional(FINGERPRINT_RECEIVER, Member.Method("onAuthenticationSucceeded"), LOCK_ICON_VISUALIZER),
+        optional(FINGERPRINT_RECEIVER, method("onAuthenticationFailed"), LOCK_ICON_VISUALIZER),
+        optional(FINGERPRINT_RECEIVER, method("onError", INT, INT), LOCK_ICON_VISUALIZER),
+        optional(FACE_RECEIVER, method("onAcquired", INT, INT), LOCK_ICON_VISUALIZER),
+        optional(FACE_RECEIVER, Member.Method("onAuthenticationSucceeded"), LOCK_ICON_VISUALIZER),
+        optional(FACE_RECEIVER, method("onAuthenticationFailed"), LOCK_ICON_VISUALIZER),
+        optional(FACE_RECEIVER, method("onError", INT, INT), LOCK_ICON_VISUALIZER),
+        // Charging effects: the USB port's speed, roles and warnings; without them only the charge itself shows.
+        optional("android.hardware.usb.UsbManager", method("getPorts"), LOCK_ICON_VISUALIZER),
+        optional("android.hardware.usb.UsbManager", method("getUsbBandwidthMbps"), LOCK_ICON_VISUALIZER),
+        optional("android.hardware.usb.UsbPort", method("getStatus"), LOCK_ICON_VISUALIZER),
+        optional(USB_PORT_STATUS, method("isConnected"), LOCK_ICON_VISUALIZER),
+        optional(USB_PORT_STATUS, method("getComplianceWarnings"), LOCK_ICON_VISUALIZER),
+        optional(USB_PORT_STATUS, method("getContaminantDetectionStatus"), LOCK_ICON_VISUALIZER),
+        optional(USB_PORT_STATUS, method("getCurrentPowerRole"), LOCK_ICON_VISUALIZER),
     )
 
     val picker: List<HostContract> = clockPlugin(setOf(PICKER_CLOCKS, PICKER_CLOCK_SIZE, PICKER_CLOCK_POSITION)) + listOf(
