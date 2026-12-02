@@ -86,8 +86,15 @@ internal class ComposedClockSizeMorph {
 
         private val placing = ViewTreeObserver.OnPreDrawListener { apply(); true }
 
+        /**
+         * The window's observer [placing] is added to, kept to take it off again: the scene can detach [to] before
+         * the morph ends (a notification gone as soon as it came), and a detached view hands out a floating observer
+         * instead, so the listener stayed and hid [from] before every frame, the large clock missing until rebuilt.
+         */
+        private var observer: ViewTreeObserver? = null
+
         fun begin() {
-            to.view.viewTreeObserver.addOnPreDrawListener(placing)
+            observer = to.view.viewTreeObserver.also { it.addOnPreDrawListener(placing) }
             animator = MOVE.animator(
                 update = { seconds ->
                     progress = MOVE.valueAt(seconds)
@@ -135,7 +142,7 @@ internal class ComposedClockSizeMorph {
             if (running !== this) return
             running = null
             animator?.cancel()
-            to.view.viewTreeObserver.takeIf { it.isAlive }?.removeOnPreDrawListener(placing)
+            observer?.takeIf { it.isAlive }?.removeOnPreDrawListener(placing)
             time.translationX = 0f
             time.translationY = 0f
             time.scaleX = 1f
