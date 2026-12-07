@@ -31,8 +31,8 @@ import my.github.MrxSiN.pixellockscreenevolved.host.VisualizerPainter.Companion.
  * the icon keeps its touch handling, its fingerprint area and what it says to TalkBack.
  *
  * While media plays (`AudioManager.isMusicActive`, heard through the playback callback) the visualizer grows out of
- * the icon and moves with the music, read from the output mix by `Visualizer` (session 0, which SystemUI may open:
- * it holds RECORD_AUDIO). The levels stay in this process, only drawn. Where chosen ([VisualizerMinimalIcon]) the
+ * the icon and moves with the music. `Visualizer` follows the active media session when available and can fall
+ * back to the output mix. The levels stay in this process, only drawn. Where chosen ([VisualizerMinimalIcon]) the
  * icon shrinks to its glyph meanwhile, still showing whether the phone is locked: its circle fades (transition
  * alpha) and the glyph shrinks (animation matrix), two properties SystemUI never sets, so nothing it animates is
  * fought over. A touch on the sensor or a face being looked for brings the full icon back at once, with a pulse;
@@ -82,6 +82,8 @@ internal class VisualizerRing(
     private var listening = false
 
     private var capture: Visualizer? = null
+    private var playbackSession: Int? = null
+    private var useOutputMix = false
     private var captureFailed = false
     private var retryCaptureAt = 0L
     private var spectrum: SpectrumBands? = null
@@ -93,13 +95,13 @@ internal class VisualizerRing(
 
     private val playback = object : AudioManager.AudioPlaybackCallback() {
         override fun onPlaybackConfigChanged(configs: MutableList<AudioPlaybackConfiguration>) = guarded {
-            refresh()
-            // A track paused a moment ago can still count as active: asked again once it has settled.
+            refresh(configs)
+            // A pause or skip can report an intermediate player list. Query it again after the change settles.
             main.removeCallbacks(recheck)
             main.postDelayed(recheck, RECHECK_MS)
         }
     }
-    private val recheck = Runnable { guarded { refresh() } }
+    private val recheck = Runnable { guarded { refresh(settled = true) } }
 
     private val screen = object : DisplayManager.DisplayListener {
         override fun onDisplayChanged(displayId: Int) = guarded { if (displayId == display?.displayId) refresh() }
@@ -193,14 +195,24 @@ internal class VisualizerRing(
     }
 
     /** Reads what plays and how the screen stands, and stops capturing the moment it is not wanted. */
-    private fun refresh() {
+    private fun refresh(configs: List<AudioPlaybackConfiguration>? = null, settled: Boolean = false) {
         val wasPlaying = playing
         // Asked of the audio service only while the visualizer is on.
         playing = enabled && audio.isMusicActive
-        // A failed capture is tried again only for the next playback, never in a loop.
-        if (playing && !wasPlaying) captureFailed = false
+        if (playing && (!wasPlaying || configs != null || settled)) {
+            val session = VisualizerPlaybackApi.activeSession(configs ?: audio.activePlaybackConfigurations)
+            // During a skip the old player can stop before its replacement starts.
+            // Keep the current source through that gap and use the settled list if necessary.
+            if ((session != null || settled || !wasPlaying) && (session != playbackSession || !wasPlaying)) {
+                stopCapture()
+                playbackSession = session
+                useOutputMix = false
+                captureFailed = false
+                retryCaptureAt = 0
+            }
+        }
         dozing = display?.state.let { it != null && it != Display.STATE_ON }
-        if (!wanted() || dozing) stopCapture()
+        if (!wanted() || dozing || (settled && capture?.enabled == false)) stopCapture()
         charge.screen(dozing)
         invalidate()
     }
@@ -244,40 +256,48 @@ internal class VisualizerRing(
 
     private fun startCapture(now: Long) {
         var opened: Visualizer? = null
+        val session = if (useOutputMix) OUTPUT_MIX_SESSION else playbackSession ?: OUTPUT_MIX_SESSION
         try {
             // A longer window resolves kick and bass frequencies in the output mix.
             val captureSize = Visualizer.getCaptureSizeRange().last()
-            opened = Visualizer(0)
+            opened = Visualizer(session)
             if (opened.enabled) {
-                // The output-mix effect is shared, so wait for the other client to release it.
+                // An equalizer or Now Playing can already hold this effect.
                 opened.release()
-                retryCaptureAt = now + RECHECK_MS
-                postInvalidateDelayed(RECHECK_MS)
+                retryCapture(now)
                 return
             }
             check(opened.setCaptureSize(captureSize) == Visualizer.SUCCESS) { "capture size refused" }
             // Keep the difference in level between a hit and the audio around it.
             check(opened.setScalingMode(Visualizer.SCALING_MODE_AS_PLAYED) == Visualizer.SUCCESS) { "scaling mode refused" }
             check(opened.setDataCaptureListener(listener, Visualizer.getMaxCaptureRate(), false, true) == Visualizer.SUCCESS) { "listener refused" }
-            check(opened.setEnabled(true) == Visualizer.SUCCESS) { "capture refused" }
+            check(opened.setEnabled(true) == Visualizer.SUCCESS && opened.enabled) { "capture refused" }
             capture = opened
-            AndroidLogger.info("Music visualizer capturing")
+            AndroidLogger.info(if (session == OUTPUT_MIX_SESSION) "Music visualizer capturing the output mix" else "Music visualizer capturing the media session")
         } catch (error: Exception) {
-            // Busy, refused or missing: the stock icon until the next playback.
             runCatching { opened?.release() }
-            captureFailed = true
-            AndroidLogger.warn("Music visualizer could not capture the output; the lock icon stays as it is", error)
+            if (session != OUTPUT_MIX_SESSION) {
+                useOutputMix = true
+                retryCapture(now)
+                AndroidLogger.warn("Music visualizer could not capture the media session; trying the output mix", error)
+            } else {
+                captureFailed = true
+                AndroidLogger.warn("Music visualizer could not capture the output; the lock icon stays as it is", error)
+            }
         }
+    }
+
+    private fun retryCapture(now: Long) {
+        retryCaptureAt = now + RECHECK_MS
+        postInvalidateDelayed(RECHECK_MS)
     }
 
     private fun stopCapture() {
         val open = capture ?: return
         capture = null
         spectrum = null
-        runCatching {
-            open.setEnabled(false)
-            open.release()
-        }
+        runCatching { open.setEnabled(false) }
+        runCatching { open.release() }
         levels.targets.fill(0f)
         AndroidLogger.info("Music visualizer stopped capturing")
     }
@@ -394,6 +414,7 @@ internal class VisualizerRing(
         private const val ROOM = 3
         private const val WIDE_ROOM = 5
         private const val STALE_MS = 1000L
+        private const val OUTPUT_MIX_SESSION = 0
         private const val RECHECK_MS = 800L
         private const val ICON_SHARE = 0.62f
         private const val AOD_LEVEL = 0.12f

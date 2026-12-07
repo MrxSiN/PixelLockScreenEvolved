@@ -442,7 +442,11 @@ restoring kills the process so it starts again with the features installed.
   Only SystemUI's own keyguard authentication reaches these receivers in
   SystemUI's process; they run on binder threads.
 - Audio: SystemUI holds `RECORD_AUDIO` (system fixed) and
-  `MODIFY_AUDIO_SETTINGS`, so `Visualizer(0)` on the output mix opens there.
+  `MODIFY_AUDIO_ROUTING`, which exposes privileged playback configurations.
+  `VisualizerPlaybackApi` reads `AudioPlaybackConfiguration.isActive()` and
+  `getSessionId()` (framework SystemApi) to follow a single active media
+  session. With no identifiable session or when opening it fails, the
+  visualizer can use the output mix, which requires `MODIFY_AUDIO_SETTINGS`.
   Verified on device: no privacy indicator and no recording activity while it
   captures. Capture starts from a draw on an awake display and stops on doze
   (`Display.getState() != STATE_ON`, heard through `DisplayListener`), on
