@@ -106,9 +106,17 @@ internal class ChargeEffects(private val context: Context, private val invalidat
      */
     fun draw(canvas: Canvas, cx: Float, cy: Float, inner: Float, now: Long, dt: Float, music: Boolean): Boolean {
         if (!enabled) return false
+        if (music) {
+            // Music owns the icon immediately, including during a charging transition.
+            shown = 0f
+            connectAt = Moments.NEVER
+            disconnectAt = Moments.NEVER
+            doneAt = Moments.NEVER
+            return false
+        }
         val radius = painter.ringRadius(inner)
         val visible = state.plugged && (!dozing || onAod)
-        val target = if (visible && !music) 1f else 0f
+        val target = if (visible) 1f else 0f
         shown = if (dozing) target else VisualizerLevels.arrive(shown, target, dt)
         if (!dozing && !SystemMotion.isReduced) {
             val power = min(1f, state.watts / ChargePainter.FULL_POWER_W)
@@ -122,12 +130,12 @@ internal class ChargeEffects(private val context: Context, private val invalidat
         if (state.plugged) {
             val fill = if (connecting in 0f..1f) 1f - (1f - connecting).pow(3) else 1f
             painter.ring(canvas, cx, cy, radius, state, shown, fill, phase, dozing)
-            if (!music) painter.ripple(canvas, cx, cy, radius, connecting)
-        } else if (disconnecting in 0f..1f && !music) {
+            painter.ripple(canvas, cx, cy, radius, connecting)
+        } else if (disconnecting in 0f..1f) {
             painter.ring(canvas, cx, cy, radius, leaving, 1f - disconnecting, 1f - disconnecting * disconnecting, phase, false)
         }
-        if (!music) painter.ripple(canvas, cx, cy, radius, finishing)
-        if (!dozing && !music) painter.words(canvas, cx, cy - radius, line, state.warning, shown)
+        painter.ripple(canvas, cx, cy, radius, finishing)
+        if (!dozing) painter.words(canvas, cx, cy - radius, line, state.warning, shown)
 
         if (dozing) return false
         return state.plugged || shown != target || connecting in 0f..1f || disconnecting in 0f..1f || finishing in 0f..1f

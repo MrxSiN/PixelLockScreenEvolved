@@ -320,13 +320,14 @@ internal class VisualizerRing(
         val cx = width / 2f
         val cy = height / 2f
         val radius = baseRadius()
+        val musicOwnsIcon = target > 0f || presence > 0f
         val shiftedForBurnIn = dozing && (presence > 0f || charge.onAodNow)
         if (shiftedForBurnIn) burnInShift(canvas, cx, cy, radius)
         if (presence > 0f) {
             steps.apply(painter, now)
             painter.draw(canvas, cx, cy, radius, cx, levels, presence, minimal, dozing)
         }
-        val charging = charge.draw(canvas, cx, cy, radius, now, dt, music = presence > 0f)
+        val charging = charge.draw(canvas, cx, cy, radius, now, dt, music = musicOwnsIcon)
         if (shiftedForBurnIn) canvas.restore()
         val settled = presence == target && minimal == wantMinimal && capture == null && !moving && !steps.active(now) && !charging
         if (!dozing && !settled) postInvalidateOnAnimation()
