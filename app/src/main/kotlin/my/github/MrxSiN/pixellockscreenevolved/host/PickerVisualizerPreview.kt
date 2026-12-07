@@ -91,7 +91,7 @@ internal class PickerVisualizerPreview(context: Context) : View(context) {
         val cy = height / 2f
         val radius = ICON_RADIUS_DP * density
         steps.apply(painter, now)
-        painter.draw(canvas, cx, cy, radius, width / 2f - EDGE_DP * density, levels, presence, minimal * presence, dozing = false)
+        painter.draw(canvas, cx, cy, radius, width / 2f - EDGE_DP * density, levels, presence, minimal * presence)
         icon(canvas, cx, cy, radius)
         if (isShown) postInvalidateOnAnimation()
     }

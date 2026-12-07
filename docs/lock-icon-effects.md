@@ -72,7 +72,9 @@ only tint the ring.
   for the whole family (`observeSecureSettings`), no playback callback, no
   display listener, no battery receiver.
 - Capture starts from a draw and stops on doze, pause, detach, or a second
-  without a draw. On the always-on display nothing is captured or animated.
+  without a draw. On sleep and wake the ring eases between the live spectrum
+  and the still outline. Capture stops at sleep. After the transition the
+  outline redraws for state changes and the minute burn-in shifts.
 - The charging ring animates only while plugged in, on an awake screen.
 - Frames are drawn without allocation; gradients are made again only when the
   geometry they span moves by whole pixels.

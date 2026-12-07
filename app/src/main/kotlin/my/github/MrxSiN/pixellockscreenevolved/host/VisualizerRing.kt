@@ -1,7 +1,11 @@
 package my.github.MrxSiN.pixellockscreenevolved.host
 
+import android.animation.ValueAnimator
 import android.annotation.SuppressLint
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.graphics.Canvas
 import android.graphics.Matrix
 import android.hardware.display.DisplayManager
@@ -10,11 +14,13 @@ import android.media.AudioPlaybackConfiguration
 import android.media.audiofx.Visualizer
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.os.SystemClock
 import android.view.Display
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import android.view.animation.PathInterpolator
 import android.widget.FrameLayout
 
 import kotlin.math.max
@@ -40,9 +46,9 @@ import my.github.MrxSiN.pixellockscreenevolved.host.VisualizerPainter.Companion.
  * When playback stops, the setting goes off or the capture fails, it all eases back to the stock icon.
  *
  * Capture runs only while drawn on an awake screen: it starts from a draw and stops the moment the display dozes,
- * playback stops, the view leaves the window, or no draw has come for [STALE_MS]. On the always-on display nothing
- * is captured or animated: it is drawn still, thin and dimmed while media plays, where chosen ([VisualizerAodSetting]),
- * and moved once a minute for burn-in ([AodBurnIn]) on top of SystemUI's own moves of the icon.
+ * playback stops, the view leaves the window, or no draw has come for [STALE_MS]. It eases into a thin, dim outline
+ * on the always-on display where chosen ([VisualizerAodSetting]). The settled outline stays still between the
+ * minute shifts for burn-in ([AodBurnIn]), on top of SystemUI's own moves of the icon.
  *
  * The same view shows the charge ([ChargeEffects]) where chosen: the connection flowing in, the charging ring and its
  * words, completion and disconnection. The music has the ring while it plays; the charge takes it back after.
@@ -63,6 +69,7 @@ internal class VisualizerRing(
     private val resolver = context.contentResolver
     private val audio = context.getSystemService(AudioManager::class.java)
     private val displays = context.getSystemService(DisplayManager::class.java)
+    private val power = context.getSystemService(PowerManager::class.java)
     private val main = Handler(Looper.getMainLooper())
     private val closers = mutableListOf<AutoCloseable>()
     private val unclipped = mutableListOf<Triple<ViewGroup, Boolean, Boolean>>()
@@ -92,6 +99,20 @@ internal class VisualizerRing(
     private var shownMinimal = 0f
     private var lastFrame = 0L
     private var lastDrawn = 0L
+    private var awakeRadius = 0f
+    private var ambient = 0f
+    private var ambientTarget = Float.NaN
+    private val ambientAnimation = ValueAnimator().apply {
+        interpolator = PathInterpolator(0.2f, 0f, 0f, 1f)
+        addUpdateListener {
+            ambient = it.animatedValue as Float
+            invalidate()
+        }
+    }
+
+    private val interactive = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) = guarded { refresh() }
+    }
 
     private val playback = object : AudioManager.AudioPlaybackCallback() {
         override fun onPlaybackConfigChanged(configs: MutableList<AudioPlaybackConfiguration>) = guarded {
@@ -161,6 +182,9 @@ internal class VisualizerRing(
     }
 
     override fun onDetachedFromWindow() {
+        ambientAnimation.cancel()
+        ambientTarget = Float.NaN
+        awakeRadius = 0f
         stopCapture()
         closers.forEach { runCatching(it::close) }
         closers.clear()
@@ -187,9 +211,12 @@ internal class VisualizerRing(
         if (on) {
             audio.registerAudioPlaybackCallback(playback, main)
             displays.registerDisplayListener(screen, main)
+            val filter = IntentFilter(Intent.ACTION_SCREEN_ON).apply { addAction(Intent.ACTION_SCREEN_OFF) }
+            context.registerReceiver(interactive, filter, null, main, Context.RECEIVER_NOT_EXPORTED)
         } else {
             audio.unregisterAudioPlaybackCallback(playback)
             displays.unregisterDisplayListener(screen)
+            context.unregisterReceiver(interactive)
             main.removeCallbacks(recheck)
         }
     }
@@ -212,9 +239,26 @@ internal class VisualizerRing(
             }
         }
         dozing = display?.state.let { it != null && it != Display.STATE_ON }
-        if (!wanted() || dozing || (settled && capture?.enabled == false)) stopCapture()
+        val goingToSleep = !power.isInteractive
+        updateAmbient(if (goingToSleep) 1f else 0f)
+        if (!wanted() || dozing || goingToSleep || (settled && capture?.enabled == false)) stopCapture()
+        if (!dozing) removeCallbacks(minuteMove)
         charge.screen(dozing)
         invalidate()
+    }
+
+    /** Wakefulness changes can announce the transition before the display switches to or from doze. */
+    private fun updateAmbient(target: Float) {
+        if (ambientTarget.isNaN() || !wanted() || (!onAod && presence == 0f)) {
+            ambientAnimation.cancel()
+            ambient = target
+        } else if (target != ambientTarget) {
+            ambientAnimation.cancel()
+            ambientAnimation.setFloatValues(ambient, target)
+            ambientAnimation.duration = AOD_MORPH_MS
+            ambientAnimation.start()
+        }
+        ambientTarget = target
     }
 
     private fun wanted() = enabled && playing && !captureFailed
@@ -321,29 +365,37 @@ internal class VisualizerRing(
         lastDrawn = now
         val dt = VisualizerLevels.frameStep(now, lastFrame)
         lastFrame = now
-        if (wanted() && !dozing && capture == null && now >= retryCaptureAt) startCapture(now)
+        val awake = !dozing && ambientTarget == 0f
+        if (wanted() && awake && capture == null && now >= retryCaptureAt) startCapture(now)
 
-        val target = if (wanted() && (if (dozing) onAod else capture != null)) 1f else 0f
-        presence = if (dozing) target else VisualizerLevels.arrive(presence, target, dt)
-        val duck = if (dozing) 0f else steps.duck(now)
+        val showAmbient = onAod && (ambient > 0f || ambientTarget == 1f)
+        val target = if (wanted() && (showAmbient || capture != null)) 1f else 0f
+        val still = dozing && !ambientAnimation.isRunning
+        presence = if (still) target else VisualizerLevels.arrive(presence, target, dt)
+        val duck = if (awake) steps.duck(now) else 0f
         // The full icon back the moment an unlock step starts, minimal again once it is over.
         val wantMinimal = if (minimalIcon) target * (1f - duck) else 0f
-        minimal = if (dozing || duck > 0f) wantMinimal else ease(minimal, wantMinimal, dt, VisualizerPainter.MORPH_MS)
-        val moving = !dozing && levels.step(dt, smoothing, duck)
+        minimal = if (still || duck > 0f) wantMinimal else ease(minimal, wantMinimal, dt, VisualizerPainter.MORPH_MS)
+        val moving = awake && levels.step(dt, smoothing, duck)
         morphIcon(minimal * presence)
 
         val cx = width / 2f
         val cy = height / 2f
-        val radius = baseRadius()
+        val aodRadius = min(icon.width, icon.height) / 2f * ICON_SHARE
+        val badgeRadius = badge?.takeIf { !dozing && it.visibility == VISIBLE && it.width > 0 }
+            ?.let { min(it.width, it.height) / 2f * it.scaleX }
+        if (awake && badgeRadius != null && badgeRadius > 0f) awakeRadius = badgeRadius
+        val radius = badgeRadius ?: aodRadius
         val musicOwnsIcon = target > 0f || presence > 0f
-        val shiftedForBurnIn = dozing && (presence > 0f || charge.onAodNow)
-        if (shiftedForBurnIn) burnInShift(canvas, cx, cy, radius)
+        val burnIn = if (musicOwnsIcon) ambient else if (dozing && charge.onAodNow) 1f else 0f
+        if (burnIn > 0f) burnInShift(canvas, cx, cy, radius, burnIn)
         if (presence > 0f) {
+            val fromRadius = if (ambient > 0f && awakeRadius > 0f) awakeRadius else radius
             steps.apply(painter, now)
-            painter.draw(canvas, cx, cy, radius, cx, levels, presence, minimal, dozing)
+            painter.draw(canvas, cx, cy, lerp(fromRadius, aodRadius, ambient), cx, levels, presence, minimal, ambient)
         }
         val charging = charge.draw(canvas, cx, cy, radius, now, dt, music = musicOwnsIcon)
-        if (shiftedForBurnIn) canvas.restore()
+        if (burnIn > 0f) canvas.restore()
         val settled = presence == target && minimal == wantMinimal && capture == null && !moving && !steps.active(now) && !charging
         if (!dozing && !settled) postInvalidateOnAnimation()
     }
@@ -353,20 +405,22 @@ internal class VisualizerRing(
      * or slid sideways for rows, and asks to be drawn again at the next minute. SystemUI's own burn-in moves of the
      * icon come on top, as this view moves with it.
      */
-    private fun burnInShift(canvas: Canvas, cx: Float, cy: Float, radius: Float) {
+    private fun burnInShift(canvas: Canvas, cx: Float, cy: Float, radius: Float, fraction: Float) {
         val nowMs = System.currentTimeMillis()
         val minutes = nowMs / AodBurnIn.MINUTE_MS
         val density = resources.displayMetrics.density
         canvas.save()
         if (presence > 0f && painter.layout == VisualizerLayout.HORIZONTAL) {
-            canvas.translate(AodBurnIn.slide(minutes) * density, 0f)
+            canvas.translate(AodBurnIn.slide(minutes) * density * fraction, 0f)
         } else {
-            canvas.rotate(AodBurnIn.turn(minutes), cx, cy)
-            val scale = 1f + AodBurnIn.grow(minutes) * density / radius.coerceAtLeast(1f)
+            canvas.rotate(AodBurnIn.turn(minutes) * fraction, cx, cy)
+            val scale = 1f + AodBurnIn.grow(minutes) * density * fraction / radius.coerceAtLeast(1f)
             canvas.scale(scale, scale, cx, cy)
         }
-        removeCallbacks(minuteMove)
-        postDelayed(minuteMove, AodBurnIn.untilNextMinute(nowMs))
+        if (dozing && fraction == 1f) {
+            removeCallbacks(minuteMove)
+            postDelayed(minuteMove, AodBurnIn.untilNextMinute(nowMs))
+        }
     }
 
     /** Fades the icon's circle and shrinks its glyph by [amount], 0 the stock icon; only what changed is written. */
@@ -383,13 +437,6 @@ internal class VisualizerRing(
                 mark.animationMatrix = shrink
             }
         }
-    }
-
-    /** The icon's circle, or a share of the icon where the circle is hidden, as on the always-on display. */
-    private fun baseRadius(): Float {
-        val circle = badge?.takeIf { it.visibility == VISIBLE && it.width > 0 && !dozing }
-        return if (circle != null) min(circle.width, circle.height) / 2f * circle.scaleX
-        else min(icon.width, icon.height) / 2f * ICON_SHARE
     }
 
     /** Calls [body], handing anything it throws to [onFault] and taking the visualizer off, so SystemUI never sees it. */
@@ -409,6 +456,7 @@ internal class VisualizerRing(
         private const val ROOM = 3
         private const val WIDE_ROOM = 5
         private const val STALE_MS = 1000L
+        private const val AOD_MORPH_MS = 380L
         private const val OUTPUT_MIX_SESSION = 0
         private const val RECHECK_MS = 800L
         private const val ICON_SHARE = 0.62f

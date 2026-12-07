@@ -84,7 +84,8 @@ internal class VisualizerPainter(context: Context) {
     private var pitch = 0f
     private var presence = 0f
     private var fade = 0f
-    private var aod = false
+    private var ambient = 0f
+    private val blendedLevels = FloatArray(BANDS)
     private var wavePhase = 0f
     private lateinit var source: FloatArray
 
@@ -101,33 +102,37 @@ internal class VisualizerPainter(context: Context) {
     /**
      * Draws around an icon centred on ([centreX], [centreY]) whose circle is [radius] across, with [halfWidth] either
      * side for the horizontal layout. [presence] is how far the visualizer has come out of the icon, [minimal] how far
-     * the icon has shrunk to its glyph. On the always-on display ([dozing]) it is drawn still, thin and white, without
-     * unlock steps.
+     * the icon has shrunk to its glyph. [ambient] blends from the live spectrum at 0 to the still, dim outline at 1.
      */
     fun draw(
         canvas: Canvas, centreX: Float, centreY: Float, radius: Float, halfWidth: Float,
-        levels: VisualizerLevels, presence: Float, minimal: Float, dozing: Boolean,
+        levels: VisualizerLevels, presence: Float, minimal: Float, ambient: Float = 0f,
     ) {
         if (presence <= 0f || radius <= 0f) return
-        source = if (dozing) AOD_LEVELS else levels.levels
+        source = when (ambient) {
+            0f -> levels.levels
+            1f -> AOD_LEVELS
+            else -> blendedLevels.apply {
+                for (b in indices) this[b] = lerp(levels.levels[b], AOD_LEVELS[b], ambient)
+            }
+        }
         cx = centreX
         cy = centreY
-        aod = dozing
+        this.ambient = ambient
         this.presence = presence
         fade = min(1f, presence * FADE_LEAD)
         val base = if (layout == VisualizerLayout.CIRCULAR) radius else lerp(radius, radius * GLYPH_SHARE, minimal)
         inner = base + GAP_DP * density
-        reach = radius * REACH[size] * if (aod) AOD_REACH else 1f
-        stroke = THICKNESS_DP[thickness] * density * if (aod) AOD_STROKE else 1f
-        val space = SPACING_DP[spacing] + if (aod) AOD_SPACING_DP else 0f
-        pitch = stroke + space * density
-        wavePhase = if (aod) 0f else levels.phase
+        reach = radius * REACH[size] * lerp(1f, AOD_REACH, ambient)
+        stroke = THICKNESS_DP[thickness] * density * lerp(1f, AOD_STROKE, ambient)
+        pitch = stroke + (SPACING_DP[spacing] + AOD_SPACING_DP * ambient) * density
+        wavePhase = levels.phase
         val edge = halfWidth - stroke
-        val span = if (aod && layout == VisualizerLayout.HORIZONTAL) min(edge, rowStart() + radius + reach) else edge
-        if (!aod) shaders(span)
+        val span = if (layout == VisualizerLayout.HORIZONTAL) lerp(edge, min(edge, rowStart() + radius + reach), ambient) else edge
+        if (ambient < 1f) shaders(span)
 
         canvas.save()
-        if (!aod && shake in 0f..1f && !SystemMotion.isReduced) {
+        if (ambient == 0f && shake in 0f..1f && !SystemMotion.isReduced) {
             canvas.translate(sin(shake * SHAKE_TURNS * 2 * PI.toFloat()) * (1f - shake) * SHAKE_DP * density, 0f)
         }
         when (layout) {
@@ -144,13 +149,12 @@ internal class VisualizerPainter(context: Context) {
                 }
             }
         }
-        if (!aod) unlockSteps(canvas, radius)
+        if (ambient == 0f) unlockSteps(canvas, radius)
         canvas.restore()
     }
 
     /** How far the music has risen at [along] the bands: the top of the circle, or the sensor, first. */
     private fun reveal(along: Float): Float {
-        if (aod) return 1f
         val t = ((presence - along * SWEEP) / (1f - SWEEP)).coerceIn(0f, 1f)
         return t * t * (3f - 2f * t)
     }
@@ -213,7 +217,7 @@ internal class VisualizerPainter(context: Context) {
     private fun rowBars(canvas: Canvas, span: Float) {
         val start = rowStart()
         val n = ((span - start) / pitch).toInt().coerceIn(MIN_SIDE_BARS, MAX_BARS / 2)
-        val tall = reach * if (aod) AOD_ROW_REACH else ROW_REACH
+        val tall = reach * lerp(ROW_REACH, AOD_ROW_REACH, ambient)
         val shortest = stroke / 2
         var j = 0
         for (side in SIDES) {
@@ -239,7 +243,7 @@ internal class VisualizerPainter(context: Context) {
     private fun rowWave(canvas: Canvas, span: Float) {
         val start = rowStart()
         val length = span - start
-        val tall = reach * if (aod) AOD_ROW_REACH else ROW_REACH
+        val tall = reach * lerp(ROW_REACH, AOD_ROW_REACH, ambient)
         val quiet = QUIET_DP * density
         val wavelength = WAVELENGTH_DP * density
         val steps = (length / (WAVE_STEP_DP * density)).toInt().coerceAtLeast(2)
@@ -296,15 +300,18 @@ internal class VisualizerPainter(context: Context) {
 
     /** Sets the paint's colour, [shader] and alpha, [share] of the visualizer's; white and still on the always-on display. */
     private fun lit(share: Float, shader: Shader?) {
-        if (aod) {
-            paint.shader = null
-            paint.color = Color.WHITE
-            paint.alpha = (AOD_ALPHA * share).toInt()
-            return
-        }
-        paint.shader = shader
-        paint.color = if (color == VisualizerColor.WHITE) Color.WHITE else accent
-        paint.alpha = (255 * fade * share).toInt()
+        paint.shader = if (ambient == 1f) null else shader
+        paint.color = if (color == VisualizerColor.WHITE) Color.WHITE else ambientInk(accent)
+        paint.alpha = (lerp(255f, AOD_ALPHA.toFloat(), ambient) * fade * share).toInt()
+    }
+
+    private fun ambientInk(color: Int): Int {
+        if (ambient == 0f) return color
+        return Color.rgb(
+            lerp(Color.red(color).toFloat(), 255f, ambient).roundToInt(),
+            lerp(Color.green(color).toFloat(), 255f, ambient).roundToInt(),
+            lerp(Color.blue(color).toFloat(), 255f, ambient).roundToInt(),
+        )
     }
 
     private fun spectrumOrNull(): Shader? = if (color == VisualizerColor.SPECTRUM) spectrum else null
@@ -319,18 +326,22 @@ internal class VisualizerPainter(context: Context) {
         key = key * 8191 + cy.roundToInt()
         key = key * 8191 + inner.roundToInt()
         key = key * 8191 + span.roundToInt()
+        key = key * 256 + (ambient * 255).roundToInt()
         if (key == shaderKey && spectrum != null) return
         shaderKey = key
-        val base = if (color == VisualizerColor.WHITE) Color.WHITE else accent
+        val firstInk = ambientInk(accent)
+        val secondInk = ambientInk(second)
+        val thirdInk = ambientInk(third)
+        val base = if (color == VisualizerColor.WHITE) Color.WHITE else firstInk
         spectrum = when (layout) {
-            VisualizerLayout.CIRCULAR -> SweepGradient(cx, cy, intArrayOf(accent, second, third, second, accent), null)
+            VisualizerLayout.CIRCULAR -> SweepGradient(cx, cy, intArrayOf(firstInk, secondInk, thirdInk, secondInk, firstInk), null)
             VisualizerLayout.HORIZONTAL -> LinearGradient(
-                cx - span, cy, cx + span, cy, intArrayOf(third, second, accent, second, third), null, Shader.TileMode.CLAMP,
+                cx - span, cy, cx + span, cy, intArrayOf(thirdInk, secondInk, firstInk, secondInk, thirdInk), null, Shader.TileMode.CLAMP,
             )
         }
         if (layout == VisualizerLayout.HORIZONTAL && span > rowStart()) {
             val solid = withAlpha(base, 1f)
-            val clear = withAlpha(base, 0f)
+            val clear = withAlpha(base, ambient)
             val near = rowStart() / span / 2
             val far = min(0.5f, (rowStart() + ROW_FADE_DP * density) / span / 2)
             val fadeIn = LinearGradient(
