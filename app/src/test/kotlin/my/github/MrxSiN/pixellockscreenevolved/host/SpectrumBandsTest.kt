@@ -60,11 +60,40 @@ class SpectrumBandsTest {
     }
 
     @Test
-    fun gainScalesAndClamps() {
-        val fft = ByteArray(size).also { it[2] = 8 }
-        val quiet = FloatArray(32).also { bands.read(fft, 0.5f, it) }[0]
-        val loud = FloatArray(32).also { bands.read(fft, 1f, it) }[0]
-        assertEquals(loud / 2, quiet, 1e-6f)
-        assertEquals(1f, FloatArray(32).also { bands.read(fft, 100f, it) }[0], 0f)
+    fun gainChangesTheResponseAndTheNoiseFloorStaysStill() {
+        val fft = ByteArray(size)
+        val out = FloatArray(32)
+        fun firstLevel(bin: Byte, gain: Float): Float {
+            fft[2] = bin
+            SpectrumBands(out.size, size, sampleRate).read(fft, gain, out)
+            return out[0]
+        }
+
+        assertEquals(0f, firstLevel(1, 2f), 0f)
+        assertTrue(firstLevel(8, 1f) > firstLevel(8, 0.5f))
+        assertEquals(1f, firstLevel(127, 100f), 0f)
+    }
+
+    @Test
+    fun kicksStandOutAtLowAndHighLevelsWithoutPinningTheBars() {
+        for ((background, kick) in listOf(5 to 12, 36 to 96)) {
+            val spectrum = SpectrumBands(count = 32, captureSize = size, samplingRateHz = sampleRate)
+            val fft = ByteArray(size)
+            val out = FloatArray(32)
+            fft[4] = background.toByte()
+            repeat(80) { spectrum.read(fft, gain = 1.1f, out = out) }
+            val resting = out.max()
+
+            fft[4] = kick.toByte()
+            spectrum.read(fft, gain = 1.1f, out = out)
+            val hit = out.max()
+            assertTrue("kick $kick over $background only rose from $resting to $hit", hit - resting > 0.4f)
+
+            repeat(80) { spectrum.read(fft, gain = 1.1f, out = out) }
+            assertTrue(out.max() < hit)
+            fft.fill(0)
+            spectrum.read(fft, gain = 1.1f, out = out)
+            assertTrue(out.all { it == 0f })
+        }
     }
 }

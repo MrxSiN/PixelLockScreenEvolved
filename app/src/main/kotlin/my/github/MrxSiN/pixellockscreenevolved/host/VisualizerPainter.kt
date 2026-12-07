@@ -210,7 +210,7 @@ internal class VisualizerPainter(context: Context) {
     private fun rowBars(canvas: Canvas, span: Float) {
         val start = rowStart()
         val n = ((span - start) / pitch).toInt().coerceIn(MIN_SIDE_BARS, MAX_BARS / 2)
-        val tall = reach * ROW_REACH
+        val tall = reach * if (aod) AOD_ROW_REACH else ROW_REACH
         val shortest = stroke / 2
         var j = 0
         for (side in SIDES) {
@@ -236,7 +236,7 @@ internal class VisualizerPainter(context: Context) {
     private fun rowWave(canvas: Canvas, span: Float) {
         val start = rowStart()
         val length = span - start
-        val tall = reach * ROW_REACH
+        val tall = reach * if (aod) AOD_ROW_REACH else ROW_REACH
         val quiet = QUIET_DP * density
         val wavelength = WAVELENGTH_DP * density
         val steps = (length / (WAVE_STEP_DP * density)).toInt().coerceAtLeast(2)
@@ -376,7 +376,8 @@ internal class VisualizerPainter(context: Context) {
         private const val FADE_LEAD = 1.6f
 
         private const val GLYPH_SHARE = 0.55f
-        private const val ROW_REACH = 0.6f
+        private const val ROW_REACH = 0.85f
+        private const val AOD_ROW_REACH = 0.6f
 
         /** How far the wavy ring swings out and in at full level, as a share of the reach: Material keeps its waves low. */
         private const val WAVE_SWING = 0.3f
@@ -390,7 +391,7 @@ internal class VisualizerPainter(context: Context) {
 
         /** A row starts this far out from the disc and comes in to full colour over the next [ROW_FADE_DP]. */
         private const val ROW_GAP_DP = 6f
-        private const val ROW_FADE_DP = 44f
+        private const val ROW_FADE_DP = 24f
         private const val WAVE_STEP_DP = 1.5f
 
         private const val PULSE_DP = 3f

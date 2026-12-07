@@ -1,7 +1,7 @@
 package my.github.MrxSiN.pixellockscreenevolved.host
 
 import kotlin.math.ceil
-import kotlin.math.ln
+import kotlin.math.exp
 import kotlin.math.max
 import kotlin.math.pow
 import kotlin.math.roundToInt
@@ -10,10 +10,13 @@ import kotlin.math.sqrt
 /**
  * Maps the output mix's FFT to [count] logarithmic bands spanning 20 Hz to 20 kHz.
  * The first two bytes are DC and Nyquist, followed by signed real and imaginary pairs.
+ * Each capture is compared with recent levels so quiet music and short hits are visible.
  */
 internal class SpectrumBands(private val count: Int, captureSize: Int, samplingRateHz: Float) {
     private val firstBins = IntArray(count)
     private val endBins = IntArray(count)
+    private val recentLevels = FloatArray(count)
+    private var reference = MIN_REFERENCE
 
     init {
         val binHz = samplingRateHz.toDouble() / captureSize
@@ -39,8 +42,9 @@ internal class SpectrumBands(private val count: Int, captureSize: Int, samplingR
         }
     }
 
-    /** Writes each band's peak in [fft] into [out], compressed and scaled by [gain]. */
+    /** Writes beat-accented band levels in [0, 1] into [out], scaled by [gain]. */
     fun read(fft: ByteArray, gain: Float, out: FloatArray) {
+        var peak = 0f
         for (b in 0 until count) {
             var peakPower = 0
             for (k in firstBins[b] until minOf(endBins[b], fft.size / 2)) {
@@ -48,18 +52,28 @@ internal class SpectrumBands(private val count: Int, captureSize: Int, samplingR
                 val im = fft[2 * k + 1].toInt()
                 peakPower = max(peakPower, re * re + im * im)
             }
-            val peak = sqrt(peakPower.toFloat()) / BYTE_FULL
             val tilt = 1f + TREBLE_LIFT * b / count
-            out[b] = (gain * tilt * ln(1f + LOG_KNEE * peak) / LN_FULL).coerceIn(0f, 1f)
+            val level = (sqrt(peakPower.toFloat()) - NOISE_FLOOR).coerceAtLeast(0f) * tilt
+            val change = level - recentLevels[b]
+            recentLevels[b] += change * BAND_FOLLOW
+            peak = max(peak, level)
+            val drive = gain * (STEADY_WEIGHT * level + HIT_WEIGHT * change.coerceAtLeast(0f)) / reference
+            out[b] = 1f - exp(-drive)
         }
+        // A kick may use the available headroom before the reference catches up to it.
+        reference += (max(MIN_REFERENCE, peak) - reference) * REFERENCE_FOLLOW
     }
 
     private companion object {
         const val LOW_HZ = 20.0
         const val HIGH_HZ = 20_000.0
-        const val BYTE_FULL = 128f
-        const val LOG_KNEE = 24f
-        val LN_FULL = ln(1f + LOG_KNEE)
+        // FFT magnitudes are in byte steps. Keep a one-step noise gate and bound the gain in quiet passages.
+        const val NOISE_FLOOR = 1f
+        const val MIN_REFERENCE = 8f
+        const val REFERENCE_FOLLOW = 0.075f
+        const val BAND_FOLLOW = 0.12f
+        const val STEADY_WEIGHT = 0.45f
+        const val HIT_WEIGHT = 2.5f
         const val TREBLE_LIFT = 1f
     }
 }
