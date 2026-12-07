@@ -101,7 +101,7 @@ internal class PickerVisualizerPage(private val rows: PickerRows) {
         private const val MINIMAL_TITLE = "Minimal icon while playing"
         private const val MINIMAL_DESCRIPTION = "The circle fades and the lock shrinks. Both come back for fingerprint and face unlock"
         private const val AOD_TITLE = "On always-on display"
-        private const val AOD_DESCRIPTION = "A still, thin visualizer while music plays. Nothing is captured"
+        private const val AOD_DESCRIPTION = "A dim, still visualizer while music plays"
         private const val TUNING_TITLE = "Tuning"
         private const val PREVIEW_HEIGHT_DP = 220f
         private const val PREVIEW_GAP_DP = 16f

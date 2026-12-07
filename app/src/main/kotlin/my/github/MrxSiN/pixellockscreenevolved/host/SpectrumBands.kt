@@ -16,6 +16,7 @@ internal class SpectrumBands(private val count: Int, captureSize: Int, samplingR
     private val firstBins = IntArray(count)
     private val endBins = IntArray(count)
     private val recentLevels = FloatArray(count)
+    private val previousLevels = FloatArray(count)
     private var reference = MIN_REFERENCE
 
     init {
@@ -54,10 +55,12 @@ internal class SpectrumBands(private val count: Int, captureSize: Int, samplingR
             }
             val tilt = 1f + TREBLE_LIFT * b / count
             val level = (sqrt(peakPower.toFloat()) - NOISE_FLOOR).coerceAtLeast(0f) * tilt
-            val change = level - recentLevels[b]
-            recentLevels[b] += change * BAND_FOLLOW
+            val onset = (level - previousLevels[b]).coerceAtLeast(0f)
+            previousLevels[b] = level
+            val aboveAverage = level - recentLevels[b]
+            recentLevels[b] += aboveAverage * BAND_FOLLOW
             peak = max(peak, level)
-            val drive = gain * (STEADY_WEIGHT * level + HIT_WEIGHT * change.coerceAtLeast(0f)) / reference
+            val drive = gain * (STEADY_WEIGHT * level + ACCENT_WEIGHT * aboveAverage.coerceAtLeast(0f) + HIT_WEIGHT * onset) / reference
             out[b] = 1f - exp(-drive)
         }
         // A kick may use the available headroom before the reference catches up to it.
@@ -73,7 +76,8 @@ internal class SpectrumBands(private val count: Int, captureSize: Int, samplingR
         const val REFERENCE_FOLLOW = 0.075f
         const val BAND_FOLLOW = 0.12f
         const val STEADY_WEIGHT = 0.45f
-        const val HIT_WEIGHT = 2.5f
+        const val ACCENT_WEIGHT = 0.5f
+        const val HIT_WEIGHT = 2f
         const val TREBLE_LIFT = 1f
     }
 }

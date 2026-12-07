@@ -33,8 +33,8 @@ class VisualizerPainterTest {
         val envelope = VisualizerLevels { false }
         val balanced = VisualizerStep.STOPS / 2
         envelope.targets[0] = 1f
-        envelope.step(dt = 16f, smoothing = balanced, duck = 0f)
-        assertTrue(envelope.levels[0] >= 0.7f)
+        envelope.step(dt = 8f, smoothing = balanced, duck = 0f)
+        assertEquals(1f, envelope.levels[0], 0f)
 
         envelope.targets[0] = 0f
         envelope.step(dt = 90f, smoothing = balanced, duck = 0f)

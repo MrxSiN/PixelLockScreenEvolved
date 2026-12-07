@@ -79,8 +79,9 @@ only tint the ring.
 
 ## Burn-in
 
-On the always-on display the drawing is thin and dimmed (about 47% white, the
-track about 14%), and moves with SystemUI's own burn-in shifts of the icon,
+On the always-on display the visualizer uses a dim, fixed outline with two
+crests. The horizontal layout stays close to the icon and the circular layout
+keeps clear of the fingerprint. The drawing moves with SystemUI's own shifts,
 being its child. On top, `AodBurnIn` turns it a few degrees and grows or
 shrinks it a pixel or two each minute (rows slide sideways instead), by a
 fixed walk that never repeats a step, so no thin line lights the same pixels

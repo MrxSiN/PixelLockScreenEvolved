@@ -89,6 +89,8 @@ class SpectrumBandsTest {
             val hit = out.max()
             assertTrue("kick $kick over $background only rose from $resting to $hit", hit - resting > 0.4f)
 
+            spectrum.read(fft, gain = 1.1f, out = out)
+            assertTrue("a held $kick should lose its onset accent on the next capture", hit - out.max() >= 0.1f)
             repeat(80) { spectrum.read(fft, gain = 1.1f, out = out) }
             assertTrue(out.max() < hit)
             fft.fill(0)

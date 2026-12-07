@@ -109,19 +109,22 @@ internal class VisualizerPainter(context: Context) {
         levels: VisualizerLevels, presence: Float, minimal: Float, dozing: Boolean,
     ) {
         if (presence <= 0f || radius <= 0f) return
-        source = levels.levels
+        source = if (dozing) AOD_LEVELS else levels.levels
         cx = centreX
         cy = centreY
         aod = dozing
         this.presence = presence
         fade = min(1f, presence * FADE_LEAD)
-        inner = lerp(radius, radius * GLYPH_SHARE, minimal) + GAP_DP * density
-        reach = radius * REACH[size]
+        val base = if (layout == VisualizerLayout.CIRCULAR) radius else lerp(radius, radius * GLYPH_SHARE, minimal)
+        inner = base + GAP_DP * density
+        reach = radius * REACH[size] * if (aod) AOD_REACH else 1f
         stroke = THICKNESS_DP[thickness] * density * if (aod) AOD_STROKE else 1f
-        pitch = stroke + SPACING_DP[spacing] * density
+        val space = SPACING_DP[spacing] + if (aod) AOD_SPACING_DP else 0f
+        pitch = stroke + space * density
         wavePhase = if (aod) 0f else levels.phase
-        val span = halfWidth - stroke
-        shaders(span)
+        val edge = halfWidth - stroke
+        val span = if (aod && layout == VisualizerLayout.HORIZONTAL) min(edge, rowStart() + radius + reach) else edge
+        if (!aod) shaders(span)
 
         canvas.save()
         if (!aod && shake in 0f..1f && !SystemMotion.isReduced) {
@@ -388,6 +391,13 @@ internal class VisualizerPainter(context: Context) {
         private const val BASS_BANDS = 8
         private const val AOD_ALPHA = 120
         private const val AOD_STROKE = 0.6f
+        private const val AOD_REACH = 0.72f
+        private const val AOD_SPACING_DP = 1.75f
+
+        // Two crests taper to dots. The same still outline works in both layouts and all three styles.
+        private val AOD_LEVELS = floatArrayOf(0.60f, 0.34f, 0.12f, 0.32f, 0.18f, 0.07f, 0.02f).let { outline ->
+            FloatArray(BANDS) { band -> sample(outline, band.toFloat() / (BANDS - 1)) }
+        }
 
         /** A row starts this far out from the disc and comes in to full colour over the next [ROW_FADE_DP]. */
         private const val ROW_GAP_DP = 6f
@@ -531,7 +541,8 @@ internal class VisualizerLevels(
         val instant = reduced()
         for (b in levels.indices) {
             val goal = targets[b] * (1f - duck)
-            val next = if (instant) goal else settle(levels[b], goal, dt, if (goal > levels[b]) ATTACK_MS[smoothing] else DECAY_MS[smoothing])
+            val time = if (goal > levels[b]) ATTACK_MS[smoothing] else DECAY_MS[smoothing]
+            val next = if (instant || time == 0f) goal else settle(levels[b], goal, dt, time)
             if (next != levels[b]) moving = true
             levels[b] = next
             energy += next
@@ -540,14 +551,12 @@ internal class VisualizerLevels(
         return moving
     }
 
-    /** Holds every level at [level], still, as on the always-on display. */
-    fun hold(level: Float) = levels.fill(level)
-
     companion object {
         /** Sensitivity, one gain per stop of [VisualizerStep]. */
         val GAINS = floatArrayOf(0.6f, 0.85f, 1.1f, 1.45f, 1.9f)
-        private val ATTACK_MS = floatArrayOf(5f, 8f, 12f, 22f, 36f)
-        private val DECAY_MS = floatArrayOf(32f, 46f, 64f, 125f, 225f)
+        // At Balanced and below, a new hit reaches the display on the next frame.
+        private val ATTACK_MS = floatArrayOf(0f, 0f, 0f, 18f, 34f)
+        private val DECAY_MS = floatArrayOf(26f, 36f, 48f, 115f, 210f)
         private const val SETTLE = 0.002f
         private const val RIPPLE_REST = 4f
         private const val RIPPLE_ENERGY = 6f

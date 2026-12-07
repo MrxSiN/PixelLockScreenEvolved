@@ -329,12 +329,7 @@ internal class VisualizerRing(
         // The full icon back the moment an unlock step starts, minimal again once it is over.
         val wantMinimal = if (minimalIcon) target * (1f - duck) else 0f
         minimal = if (dozing || duck > 0f) wantMinimal else ease(minimal, wantMinimal, dt, VisualizerPainter.MORPH_MS)
-        val moving = if (dozing) {
-            levels.hold(AOD_LEVEL)
-            false
-        } else {
-            levels.step(dt, smoothing, duck)
-        }
+        val moving = !dozing && levels.step(dt, smoothing, duck)
         morphIcon(minimal * presence)
 
         val cx = width / 2f
@@ -417,7 +412,6 @@ internal class VisualizerRing(
         private const val OUTPUT_MIX_SESSION = 0
         private const val RECHECK_MS = 800L
         private const val ICON_SHARE = 0.62f
-        private const val AOD_LEVEL = 0.12f
 
         /** Every setting of the visualizer and the charge starts with one of these. */
         private val SETTING_PREFIXES = arrayOf("pixel_lock_screen_evolved_visualizer", "pixel_lock_screen_evolved_charging")
