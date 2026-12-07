@@ -195,7 +195,7 @@ internal class VisualizerPainter(context: Context) {
 
     /** Flat rings that stand further out with the bass, each fainter than the one inside it. */
     private fun ringHalo(canvas: Canvas) {
-        val bass = average(source, 0, BASS_BANDS)
+        val bass = bassPeak(source)
         for (k in 1..HALO_RINGS) {
             lit(1f / k, spectrumOrNull())
             paint.strokeWidth = stroke
@@ -259,7 +259,7 @@ internal class VisualizerPainter(context: Context) {
     /** Flat lines out from either side of the sensor that run further with the bass. */
     private fun rowHalo(canvas: Canvas, span: Float) {
         val start = rowStart()
-        val bass = average(source, 0, BASS_BANDS)
+        val bass = bassPeak(source)
         for (k in 1..HALO_RINGS) {
             lit(1f / k, rowShader)
             paint.strokeWidth = stroke
@@ -413,10 +413,10 @@ internal class VisualizerPainter(context: Context) {
         /** How much of a row stands at [along] it: all of it by the sensor, narrowing to a point at the row's end. */
         private fun taper(along: Float): Float = cos(PI.toFloat() / 2 * along).coerceAtLeast(0f).pow(TAPER)
 
-        private fun average(levels: FloatArray, from: Int, until: Int): Float {
-            var sum = 0f
-            for (b in from until until) sum += levels[b]
-            return sum / (until - from)
+        private fun bassPeak(levels: FloatArray): Float {
+            var peak = 0f
+            for (b in 0 until BASS_BANDS) peak = max(peak, levels[b])
+            return peak
         }
 
         fun withAlpha(color: Int, alpha: Float): Int = (color and 0xFFFFFF) or ((alpha * 255).roundToInt().coerceIn(0, 255) shl 24)
@@ -545,8 +545,8 @@ internal class VisualizerLevels(
     companion object {
         /** Sensitivity, one gain per stop of [VisualizerStep]. */
         val GAINS = floatArrayOf(0.6f, 0.85f, 1.1f, 1.45f, 1.9f)
-        private val ATTACK_MS = floatArrayOf(12f, 20f, 35f, 55f, 80f)
-        private val DECAY_MS = floatArrayOf(50f, 90f, 150f, 240f, 380f)
+        private val ATTACK_MS = floatArrayOf(5f, 8f, 12f, 22f, 36f)
+        private val DECAY_MS = floatArrayOf(32f, 46f, 64f, 125f, 225f)
         private const val SETTLE = 0.002f
         private const val RIPPLE_REST = 4f
         private const val RIPPLE_ENERGY = 6f

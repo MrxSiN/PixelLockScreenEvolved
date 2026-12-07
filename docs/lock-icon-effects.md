@@ -45,7 +45,7 @@ lock screen will.
 
 | What | From | When |
 |---|---|---|
-| The music's levels | `Visualizer` on session 0 (the output mix), FFT 128, 20 captures a second, `SpectrumBands` into 32 log-spaced bands | Only while media plays, the visualizer is on, and the view is drawn on an awake display |
+| The music's levels | `Visualizer` on session 0 (the output mix), largest supported FFT window at the platform's capture rate, `SpectrumBands` into 32 log-spaced bands from 20 Hz to 20 kHz | Only while media plays, the visualizer is on, and the view is drawn on an awake display |
 | Whether media plays | `AudioPlaybackCallback`, then `isMusicActive` (asked again 800 ms later) | Only while the visualizer is on |
 | Unlock steps | The framework's `FingerprintServiceReceiver` and `FaceServiceReceiver` (acquired, succeeded, failed, lockout) | Always; they only time an animation |
 | Charge | The sticky battery broadcast; live current once a second | Current only while an awake lock screen shows a charge |

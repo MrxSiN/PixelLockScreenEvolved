@@ -1,54 +1,62 @@
 package my.github.MrxSiN.pixellockscreenevolved.host
 
+import kotlin.math.ceil
 import kotlin.math.ln
 import kotlin.math.max
 import kotlin.math.pow
+import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
 /**
- * Turns one FFT capture of `android.media.audiofx.Visualizer` into [count] levels from 0 to 1.
- *
- * The capture holds the real parts of DC and Nyquist in its first two bytes, then a signed real and
- * imaginary byte for each of bins 1 to [bins] - 1. Bins are spread over the bands logarithmically, as
- * the ear hears pitch, so the bass is not one band of [count]; each band takes its loudest bin, on a
- * log scale, raised toward the treble, which carries less energy than it sounds. Nothing is allocated
- * per capture: [read] runs 20 times a second while music plays on the lock screen.
+ * Maps the output mix's FFT to [count] logarithmic bands spanning 20 Hz to 20 kHz.
+ * The first two bytes are DC and Nyquist, followed by signed real and imaginary pairs.
  */
-internal class SpectrumBands(val count: Int, private val bins: Int) {
-
-    /** Band b reads bins edges[b] until edges[b + 1]. */
-    private val edges = IntArray(count + 1)
+internal class SpectrumBands(private val count: Int, captureSize: Int, samplingRateHz: Float) {
+    private val firstBins = IntArray(count)
+    private val endBins = IntArray(count)
 
     init {
-        require(count in 1 until bins) { "$count bands need more than $bins bins" }
-        edges[0] = 1
-        for (b in 1..count) {
-            val spread = bins.toDouble().pow(b.toDouble() / count).toInt()
-            edges[b] = max(edges[b - 1] + 1, spread).coerceAtMost(bins - (count - b))
+        val binHz = samplingRateHz.toDouble() / captureSize
+        val lastBin = minOf(captureSize / 2 - 1, (HIGH_HZ / binHz).toInt())
+        val ratio = HIGH_HZ / LOW_HZ
+        if (lastBin >= 1) {
+            for (b in 0 until count) {
+                val low = LOW_HZ * ratio.pow(b.toDouble() / count)
+                if (low >= samplingRateHz / 2) break
+                val high = LOW_HZ * ratio.pow((b + 1).toDouble() / count)
+                val first = ceil(low / binHz).toInt().coerceAtLeast(1)
+                val end = if (b == count - 1) lastBin + 1 else minOf(ceil(high / binHz).toInt(), lastBin + 1)
+                if (first < end) {
+                    firstBins[b] = first
+                    endBins[b] = end
+                } else {
+                    // A band narrower than one bin uses the closest available frequency.
+                    val nearest = (sqrt(low * high) / binHz).roundToInt().coerceIn(1, lastBin)
+                    firstBins[b] = nearest
+                    endBins[b] = nearest + 1
+                }
+            }
         }
-        edges[count] = bins
     }
 
-    /** Writes into [out] each band's level in [fft], scaled by [gain]. */
+    /** Writes each band's peak in [fft] into [out], compressed and scaled by [gain]. */
     fun read(fft: ByteArray, gain: Float, out: FloatArray) {
         for (b in 0 until count) {
-            var loudest = 0f
-            for (k in edges[b] until edges[b + 1]) {
-                val i = 2 * k
-                if (i + 1 >= fft.size) break
-                val re = fft[i].toFloat()
-                val im = fft[i + 1].toFloat()
-                loudest = max(loudest, sqrt(re * re + im * im) / BYTE_FULL)
+            var peakPower = 0
+            for (k in firstBins[b] until minOf(endBins[b], fft.size / 2)) {
+                val re = fft[2 * k].toInt()
+                val im = fft[2 * k + 1].toInt()
+                peakPower = max(peakPower, re * re + im * im)
             }
+            val peak = sqrt(peakPower.toFloat()) / BYTE_FULL
             val tilt = 1f + TREBLE_LIFT * b / count
-            out[b] = (gain * tilt * ln(1f + LOG_KNEE * loudest) / LN_FULL).coerceIn(0f, 1f)
+            out[b] = (gain * tilt * ln(1f + LOG_KNEE * peak) / LN_FULL).coerceIn(0f, 1f)
         }
     }
 
-    /** The first bin of each band, and the end of the last: for tests. */
-    fun edges(): List<Int> = edges.toList()
-
     private companion object {
+        const val LOW_HZ = 20.0
+        const val HIGH_HZ = 20_000.0
         const val BYTE_FULL = 128f
         const val LOG_KNEE = 24f
         val LN_FULL = ln(1f + LOG_KNEE)

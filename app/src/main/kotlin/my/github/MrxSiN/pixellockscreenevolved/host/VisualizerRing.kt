@@ -83,6 +83,7 @@ internal class VisualizerRing(
 
     private var capture: Visualizer? = null
     private var captureFailed = false
+    private var retryCaptureAt = 0L
     private var spectrum: SpectrumBands? = null
     private var presence = 0f
     private var minimal = 0f
@@ -110,13 +111,15 @@ internal class VisualizerRing(
         override fun onWaveFormDataCapture(visualizer: Visualizer, waveform: ByteArray, samplingRate: Int) = Unit
 
         override fun onFftDataCapture(visualizer: Visualizer, fft: ByteArray, samplingRate: Int) = guarded {
+            if (visualizer !== capture) return@guarded
             if (SystemClock.uptimeMillis() - lastDrawn > STALE_MS) {
                 // Not drawn for a while: covered or gone. The next draw starts it again.
                 stopCapture()
                 invalidate()
                 return@guarded
             }
-            spectrum?.read(fft, VisualizerLevels.GAINS[sensitivity], levels.targets)
+            val bands = spectrum ?: SpectrumBands(VisualizerPainter.BANDS, fft.size, samplingRate / 1000f).also { spectrum = it }
+            bands.read(fft, VisualizerLevels.GAINS[sensitivity], levels.targets)
         }
     }
 
@@ -239,20 +242,24 @@ internal class VisualizerRing(
         (parent as? ViewGroup)?.removeView(this)
     }
 
-    private fun startCapture() {
+    private fun startCapture(now: Long) {
         var opened: Visualizer? = null
         try {
-            val range = Visualizer.getCaptureSizeRange()
-            val captureSize = CAPTURE_SIZE.coerceIn(range[0], range[1])
+            // A longer window resolves kick and bass frequencies in the output mix.
+            val captureSize = Visualizer.getCaptureSizeRange().last()
             opened = Visualizer(0)
+            if (opened.enabled) {
+                // The output-mix effect is shared, so wait for the other client to release it.
+                opened.release()
+                retryCaptureAt = now + RECHECK_MS
+                postInvalidateDelayed(RECHECK_MS)
+                return
+            }
             check(opened.setCaptureSize(captureSize) == Visualizer.SUCCESS) { "capture size refused" }
-            opened.setScalingMode(Visualizer.SCALING_MODE_NORMALIZED)
+            // Keep the difference in level between a hit and the audio around it.
+            check(opened.setScalingMode(Visualizer.SCALING_MODE_AS_PLAYED) == Visualizer.SUCCESS) { "scaling mode refused" }
             check(opened.setDataCaptureListener(listener, Visualizer.getMaxCaptureRate(), false, true) == Visualizer.SUCCESS) { "listener refused" }
             check(opened.setEnabled(true) == Visualizer.SUCCESS) { "capture refused" }
-            if (spectrumBins != captureSize / 2) {
-                spectrum = SpectrumBands(VisualizerPainter.BANDS, captureSize / 2)
-                spectrumBins = captureSize / 2
-            }
             capture = opened
             AndroidLogger.info("Music visualizer capturing")
         } catch (error: Exception) {
@@ -263,11 +270,10 @@ internal class VisualizerRing(
         }
     }
 
-    private var spectrumBins = 0
-
     private fun stopCapture() {
         val open = capture ?: return
         capture = null
+        spectrum = null
         runCatching {
             open.setEnabled(false)
             open.release()
@@ -295,7 +301,7 @@ internal class VisualizerRing(
         lastDrawn = now
         val dt = VisualizerLevels.frameStep(now, lastFrame)
         lastFrame = now
-        if (wanted() && !dozing && capture == null) startCapture()
+        if (wanted() && !dozing && capture == null && now >= retryCaptureAt) startCapture(now)
 
         val target = if (wanted() && (if (dozing) onAod else capture != null)) 1f else 0f
         presence = if (dozing) target else VisualizerLevels.arrive(presence, target, dt)
@@ -384,7 +390,6 @@ internal class VisualizerRing(
         /** Marks the visualizer on the icon, this code's or one a hot reload replaced. */
         const val TAG = "pixel_lock_screen_evolved_visualizer"
 
-        private const val CAPTURE_SIZE = 128
         private const val ROOM = 3
         private const val WIDE_ROOM = 5
         private const val STALE_MS = 1000L
