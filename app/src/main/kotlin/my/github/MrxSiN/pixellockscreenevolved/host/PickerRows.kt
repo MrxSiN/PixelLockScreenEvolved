@@ -71,7 +71,15 @@ internal class PickerRows(
      * row's own, as Android's settings mark such a row.
      */
     fun switchAtEnd(row: Row, on: Boolean, opensPage: Boolean = false, onChange: (Boolean) -> Unit): CompoundButton {
-        val toggle = pickerSwitch(row.view).apply {
+        val toggle = switch(row.view, on, onChange)
+        placeAtEnd(row, toggle)
+        if (opensPage) placePageMarks(row, toggle) else row.view.setOnClickListener { if (row.view.isEnabled) toggle.toggle() }
+        return toggle
+    }
+
+    /** The picker's switch, on where [on], coloured as the picker colours it, for [parent]; [onChange] hears it flip. */
+    fun switch(parent: ViewGroup, on: Boolean, onChange: (Boolean) -> Unit): CompoundButton {
+        val toggle = pickerSwitch(parent).apply {
             id = View.generateViewId()
             isChecked = on
         }
@@ -81,8 +89,6 @@ internal class PickerRows(
             recolour?.invoke(checked)
             onChange(checked)
         }
-        placeAtEnd(row, toggle)
-        if (opensPage) placePageMarks(row, toggle) else row.view.setOnClickListener { if (row.view.isEnabled) toggle.toggle() }
         return toggle
     }
 
@@ -98,6 +104,18 @@ internal class PickerRows(
         paintRadio(radio)
         row.view.setOnClickListener { if (row.view.isEnabled && !radio.isChecked) onChosen() }
         return radio
+    }
+
+    /** A short value at the end of [row], such as a status, in the picker's body text; colour it with [paint]. */
+    fun valueAtEnd(row: Row, value: String): TextView {
+        val text = TextView(row.view.context).apply {
+            id = View.generateViewId()
+            this.text = value
+            setTextAppearance(android.R.style.TextAppearance_DeviceDefault_Medium)
+            textAlignment = View.TEXT_ALIGNMENT_VIEW_END
+        }
+        placeAtEnd(row, text)
+        return text
     }
 
     /** A vertical group of rows spaced as the picker spaces its lists; give it rows, then call [shape]. */

@@ -5,7 +5,7 @@ import android.content.Context
 
 /**
  * Wallpaper & style's Charging effects page: the switch ([ChargingEffectsSetting]), then, while it is on, whether
- * the line over the ring tells the watts and the USB link ([ChargingDetailsSetting]) and whether the always-on
+ * the line above SystemUI's charging line tells the power, current, temperature and the USB link ([ChargingDetailsSetting]) and whether the always-on
  * display shows the ring too ([ChargingAodSetting]). Kept to these on purpose: the look follows the music visualizer's colour.
  */
 internal class PickerChargingPage(private val rows: PickerRows) {
@@ -23,15 +23,14 @@ internal class PickerChargingPage(private val rows: PickerRows) {
         val toggle = rows.switchAtEnd(switchRow, ChargingEffectsSetting.isOn(resolver)) { ChargingEffectsSetting.set(resolver, it) }
         rows.setEnabled(switchRow, unavailable == null)
 
-        page.content.layoutTransition = android.animation.LayoutTransition()
-        val heading = rows.sectionTitle(context, SHOW_TITLE).also(page.content::addView)
         val options = rows.group(context)
         val details = rows.row(options, DETAILS_TITLE, DETAILS_DESCRIPTION) ?: return
         val aod = rows.row(options, AOD_TITLE, AOD_DESCRIPTION) ?: return
         options.addView(details.view)
         options.addView(aod.view)
         rows.shape(options)
-        page.content.addView(options)
+        val section = page.section(SHOW_TITLE, options)
+        page.resetRow(TITLE, listOf(ChargingDetailsSetting, ChargingAodSetting))
         val detailsSwitch = rows.switchAtEnd(details, ChargingDetailsSetting.isOn(resolver)) { ChargingDetailsSetting.set(resolver, it) }
         val aodSwitch = rows.switchAtEnd(aod, ChargingAodSetting.isOn(resolver)) { ChargingAodSetting.set(resolver, it) }
 
@@ -41,8 +40,7 @@ internal class PickerChargingPage(private val rows: PickerRows) {
             ChargingDetailsSetting.isOn(resolver).let { if (detailsSwitch.isChecked != it) detailsSwitch.isChecked = it }
             ChargingAodSetting.isOn(resolver).let { if (aodSwitch.isChecked != it) aodSwitch.isChecked = it }
             val shown = if (on && unavailable == null) android.view.View.VISIBLE else android.view.View.GONE
-            heading.visibility = shown
-            options.visibility = shown
+            section.shown = shown == android.view.View.VISIBLE
         }
         listOf(ChargingEffectsSetting, ChargingDetailsSetting, ChargingAodSetting).forEach { page.keep(it.observe(resolver, ::render)) }
         page.show()
@@ -50,11 +48,11 @@ internal class PickerChargingPage(private val rows: PickerRows) {
 
     companion object {
         const val TITLE = "Charging effects"
-        const val DESCRIPTION = "A wavy ring round the fingerprint sensor, filled to the battery's level"
+        const val DESCRIPTION = "A wavy ring round the fingerprint sensor, filled to the battery's level and to the 80% limit or Adaptive Charging where on"
         private const val SWITCH_TITLE = "Show charging on the lock icon"
         private const val SHOW_TITLE = "Show"
         private const val DETAILS_TITLE = "Detailed information"
-        private const val DETAILS_DESCRIPTION = "Watts, and the USB mode and speed, over the ring. Your lock screen already shows the percentage and time to full"
+        private const val DETAILS_DESCRIPTION = "Power, current, temperature and the USB mode and speed, above the charging line. Your lock screen already shows the percentage and time to full"
         private const val AOD_TITLE = "On always-on display"
         private const val AOD_DESCRIPTION = "A thin, still arc at the battery's level"
 

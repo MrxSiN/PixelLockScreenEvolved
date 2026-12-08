@@ -45,6 +45,8 @@ internal class ClockFacePlacement(
     private val largeClockTop: Int,
     /** Where the large face stands awake within the band under [largeClockTop]. */
     private val layout: ClockLayout,
+    /** Whether the large face may keep its awake place on the always-on display ([IosAodLayout]). */
+    private val choosesAodPlace: Boolean = false,
 ) {
 
     /** Where the face is drawn, measured again before each draw, and the matrix that drew it there. */
@@ -69,6 +71,9 @@ internal class ClockFacePlacement(
     /** The scale the scene draws the large face at once it rests, 0 before it has; adaptive size fits against it. */
     private var restingScale = 0f
     private var steadySince = 0L
+
+    /** Whether this face has rested at a scale of its own since it was last attached, rather than one it started from. */
+    private var restedHere = false
 
     /** The top the picker preview's constraints last gave the large face, or -1 before they have. */
     private var previewTop = -1
@@ -185,6 +190,15 @@ internal class ClockFacePlacement(
             lastScale = rested
             onDrawnScale?.onScale(rested)
         }
+        // The scene attaches a face each time it swaps sizes: the scale it is drawn at there is read afresh.
+        view.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(attached: View) {
+                restedHere = false
+                lastScale = 0f
+            }
+
+            override fun onViewDetachedFromWindow(detached: View) = Unit
+        })
         if (size != FaceSize.LARGE) {
             // The small face is never pinned, but may still need the scale it is drawn at.
             if (onDrawnScale != null) BeforeEachDraw.follow(view) { reportDrawnScale(view, dozeFraction.now()) }
@@ -220,6 +234,9 @@ internal class ClockFacePlacement(
      * in the root's unscaled pixels. Measured in the window, the preview's clock
      * stood 175 px lower than on the lock screen.
      */
+    /** A face kept at its awake place on the always-on display, as the iOS clock's Top choice keeps it. */
+    private fun keepsAwakePlace() = choosesAodPlace && IosAodLayout.clock == AodClockPlace.TOP
+
     private fun pinComposedTop(view: View, doze: Float, beforeDraw: Boolean) {
         if (view.height == 0) return
         val turned = layout.rotation() * (1f - AodClockMotion.towardAodPosition(doze))
@@ -251,7 +268,14 @@ internal class ClockFacePlacement(
         // The always-on fit scales the face about its middle; at rest on the always-on display the face
         // keeps the top it had when that scale was taken about its top, as it was before faces turned.
         val fitShift = -(1f - view.scaleY) * view.height / 2
-        var pinned = fitShift + AodClockMotion.placementCorrection(awakePin - fitShift, doze)
+        var pinned = if (keepsAwakePlace()) {
+            // Kept where it stands awake, as iOS keeps its clock, walked down a few dp each minute against burn-in.
+            val drift = (AodBurnIn.slide(System.currentTimeMillis() / MILLIS_PER_MINUTE) + AodBurnIn.MAX_SLIDE_DP) *
+                view.resources.displayMetrics.density * doze / sceneScale
+            awakePin + drift
+        } else {
+            fitShift + AodClockMotion.placementCorrection(awakePin - fitShift, doze)
+        }
         val floor = LockScreenFloor.of(view)
         if (doze > 0f) {
             // SystemUI's always-on place is made for its own clock; a taller face would reach down to the
@@ -341,7 +365,12 @@ internal class ClockFacePlacement(
      * for [RESTING_NANOS], so the zoom of a wake or an unlock, slow at its end,
      * never resizes the time part way; resting, the face ignores a scale it
      * already has. (The pin runs more than once a frame, so two readings in a
-     * row could be one frame.)
+     * row could be one frame.) The first scale after the face is attached is
+     * told after [FIRST_RESTING_NANOS]: a face starts from what it or the last
+     * face of its size rested at, not always this scene's (one built while the
+     * display dozed rests before its doze is first set), and waiting the full
+     * time, it arrived with the notification's swap at the wrong size and
+     * resized itself just as the morph landed.
      */
     private fun reportRestingScale(view: View, drawnScale: Float) {
         if (onDrawnScale == null && onRoom == null && onFit == null) return
@@ -353,7 +382,8 @@ internal class ClockFacePlacement(
         if (abs(scale - lastScale) >= RESTING_SCALE_DELTA) {
             lastScale = scale
             steadySince = now
-        } else if (now - steadySince >= RESTING_NANOS) {
+        } else if (now - steadySince >= if (restedHere) RESTING_NANOS else FIRST_RESTING_NANOS) {
+            restedHere = true
             restingScale = scale
             restedScales[size] = scale
             onDrawnScale?.onScale(scale)
@@ -412,6 +442,7 @@ internal class ClockFacePlacement(
 
         /** A pin off by less than this is left alone, so rounding never keeps redrawing the face. */
         const val SETTLED_PX = 0.5f
+        const val MILLIS_PER_MINUTE = 60_000L
 
         /** A fitting scale off by less than this is left alone. */
         const val SCALE_SETTLED = 0.001f
@@ -432,6 +463,9 @@ internal class ClockFacePlacement(
 
         /** How long the drawn scale must hold before the face is fitted to it: longer than the tail of a wake's zoom. */
         const val RESTING_NANOS = 250_000_000L
+
+        /** How long the first scale a face is drawn at must hold: a few frames, past the scene's first layout of it. */
+        const val FIRST_RESTING_NANOS = 32_000_000L
     }
 }
 

@@ -16,6 +16,7 @@ import my.github.MrxSiN.pixellockscreenevolved.clock.ExpressiveClockFace
 import my.github.MrxSiN.pixellockscreenevolved.clock.FaceSize
 import my.github.MrxSiN.pixellockscreenevolved.clock.FillingClockFace
 import my.github.MrxSiN.pixellockscreenevolved.clock.ResizableClockFace
+import my.github.MrxSiN.pixellockscreenevolved.clock.TypedClockFace
 
 /**
  * One [ClockFace] presented to SystemUI as a `ClockFaceController`.
@@ -32,6 +33,8 @@ internal class ClockFaceAdapter(
     private val size: FaceSize,
     /** The stops of the style's size slider ([ClockStyle.sizeSteps]). */
     private val sizeSteps: Int,
+    /** Whether the large face's always-on place is chosen ([IosAodLayout]) rather than left to SystemUI. */
+    choosesAodPlace: Boolean,
     /** The host's own context, for whatever places the face against what SystemUI lays out around it. */
     val context: Context,
     initialTheme: Any,
@@ -54,7 +57,7 @@ internal class ClockFaceAdapter(
     /** Where the large face stands awake. */
     val clockLayout = ClockLayout(face.view, movable = size == FaceSize.LARGE)
 
-    private val placement = ClockFacePlacement(api.viewId(size), size, LockScreenInsets.largeClockTop(context), clockLayout)
+    private val placement = ClockFacePlacement(api.viewId(size), size, LockScreenInsets.largeClockTop(context), clockLayout, choosesAodPlace)
 
     /**
      * This face as the lock screen scene composes it, or null on a build whose
@@ -154,7 +157,10 @@ internal class ClockFaceAdapter(
     init {
         face.view.id = api.viewId(size)
         face.view.tag = ModuleClockFaceTag
-        ModuleClockFaces.track(face.view, size, face.drawsDate)
+        ModuleClockFaces.track(face.view, size, face.drawsDate, choosesAodPlace) { dozeFraction }
+        if (choosesAodPlace && context.packageName == SYSTEMUI_PACKAGE) IosAodLayout.follow(context)
+        (face as? TypedClockFace)?.let { ClockTypeLook.follow(context, it) }
+        if (context.packageName == SYSTEMUI_PACKAGE) AodClockLook.follow(context, this) { adapter -> adapter.face.view.post { adapter.recolor() } }
         // The rows under a small clock are spaced against SystemUI's own band for it ([LockScreenInsets]).
         if (size == FaceSize.SMALL) face.view.minimumHeight = LockScreenInsets.smallClockHeight(context)
         if (api.elements != null && context.packageName == SYSTEMUI_PACKAGE) {
@@ -338,7 +344,9 @@ internal class ClockFaceAdapter(
 
     private fun recolor() {
         val colors = api.colors(theme, context)
-        color = COLOR_EVALUATOR.evaluate(dozeFraction, colors.normal, colors.doze) as Int
+        // In SystemUI the always-on colour is the person's own ([AodClockLook]); previews keep SystemUI's.
+        val dozing = if (context.packageName == SYSTEMUI_PACKAGE) AodClockLook.dozing(colors.normal, colors.doze) else colors.doze
+        color = COLOR_EVALUATOR.evaluate(dozeFraction, colors.normal, dozing) as Int
         face.setColor(color)
     }
 
@@ -365,7 +373,7 @@ internal object ModuleClockFaceTag
 internal object ModuleClockFaces {
 
     /** A face tracked without keeping it alive. */
-    private class Tracked(view: View, var size: FaceSize, var drawsDate: Boolean) {
+    private class Tracked(view: View, var size: FaceSize, var drawsDate: Boolean, var choosesAodPlace: Boolean, var doze: () -> Float) {
         val view = WeakReference(view)
 
         /** When the view last joined a window, in attach order ([datedIn]). */
@@ -378,15 +386,21 @@ internal object ModuleClockFaces {
     // allocates an iterator each time.
     private val faces = ArrayList<Tracked>()
 
-    fun track(view: View, size: FaceSize, drawsDate: Boolean) {
+    /**
+     * Tracks [view], a face of [size]; [doze] is how far it has gone into the always-on display, 0 to 1, and
+     * [choosesAodPlace] whether its place there, and its card's, are chosen ([IosAodLayout]).
+     */
+    fun track(view: View, size: FaceSize, drawsDate: Boolean, choosesAodPlace: Boolean, doze: () -> Float) {
         synchronized(faces) {
             faces.removeAll { it.view.get() == null }
             val tracked = faces.firstOrNull { it.view.get() === view }
             if (tracked != null) {
                 tracked.size = size
                 tracked.drawsDate = drawsDate
+                tracked.choosesAodPlace = choosesAodPlace
+                tracked.doze = doze
             } else {
-                faces += Tracked(view, size, drawsDate)
+                faces += Tracked(view, size, drawsDate, choosesAodPlace, doze)
             }
         }
         view.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
@@ -422,6 +436,33 @@ internal object ModuleClockFaces {
             if (latest == null || tracked.attachedAt > latest.attachedAt) latest = tracked
         }
         latest?.view?.get()
+    }
+
+    /**
+     * How far [face] has gone into the always-on display, 0 to 1, where it is a large module face; NaN where not (a
+     * primitive, as it is read on every frame, where a `Float?` would allocate).
+     */
+    /**
+     * How far the card beside [face] has gone to the top of the always-on display, 0 to 1: as far as the face has
+     * handed its place to SystemUI there ([AodClockMotion.towardAodPosition]) where the card's place at the top is
+     * chosen beside it ([IosAodLayout.glanceAtTop]); 0 otherwise.
+     */
+    fun glanceTowardTop(face: View): Float = synchronized(faces) {
+        if (!IosAodLayout.glanceAtTop) return 0f
+        for (i in faces.indices) {
+            val tracked = faces[i]
+            if (tracked.view.get() !== face) continue
+            return if (tracked.size == FaceSize.LARGE && tracked.choosesAodPlace) AodClockMotion.towardAodPosition(tracked.doze()) else 0f
+        }
+        0f
+    }
+
+    fun largeDoze(face: View): Float = synchronized(faces) {
+        for (i in faces.indices) {
+            val tracked = faces[i]
+            if (tracked.view.get() === face) return if (tracked.size == FaceSize.LARGE) tracked.doze() else Float.NaN
+        }
+        Float.NaN
     }
 
     /**

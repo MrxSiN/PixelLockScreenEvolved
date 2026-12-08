@@ -24,7 +24,8 @@ import my.github.MrxSiN.pixellockscreenevolved.hook.HostPatch
  * them. The Position tab ([PickerPositionTab]) shows its Adaptive switch and
  * Rotation slider ([PickerPositionRows]) in the same slot, and says beside the
  * preview that the clock can be dragged and twisted ([PickerDragHint]). Either previews at once; Apply
- * stores them through [PickerClockSettings]. [PickerSizeTab] lays the slot out
+ * stores them through [PickerClockSettings]. For the iOS clock the tab also offers its font and type
+ * ([PickerClockTypeRows]), applied at once. [PickerSizeTab] lays the slot out
  * for the clock previewed and the tab open.
  */
 internal class PickerClockSliders(
@@ -89,6 +90,8 @@ internal class PickerClockSliders(
             adaptiveSize?.let { (row, _) -> addView(row) }
             addView(size.row)
         }
+        // The font and type of a clock that takes them, under its size ([PickerClockTypeRows]).
+        val type = PickerClockTypeRows(sheet, sliders, presetSlider, logger).view?.also(rows::addView)
         adaptiveSize?.let { (_, toggle) ->
             // While the clock sizes itself, the slider only says what it falls back to where no subject is found.
             fun dimSlider(adaptive: Boolean) {
@@ -108,6 +111,7 @@ internal class PickerClockSliders(
         var steps = 0
         val onStyle = { style: ClockStyle? ->
             positionTab?.isAvailable = style != null
+            type?.visibility = if (style?.isTypeable == true) View.VISIBLE else View.GONE
             // Each style has its own number of sizes; the slider is given them as its clock is previewed.
             val count = style?.sizeSteps ?: ClockStyle.DEFAULT_SIZE_STEPS
             if (count != steps) {

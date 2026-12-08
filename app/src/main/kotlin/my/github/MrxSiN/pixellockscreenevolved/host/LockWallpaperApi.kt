@@ -74,9 +74,12 @@ internal class LockWallpaperApi(classLoader: ClassLoader) {
     /** Whether an engine draws the lock screen, alone or shared with the home screen. */
     fun drawsLockScreen(engine: Any): Boolean = (wallpaperFlags.invoke(engine) as Int) and FLAG_LOCK != 0
 
+    /** The surface an engine draws its photo on. */
+    fun surface(engine: Any): SurfaceHolder? = surfaceHolder.get(engine) as SurfaceHolder?
+
     /** The width and height of the surface an engine draws its photo over. */
     fun surfaceSize(engine: Any): Pair<Int, Int>? {
-        val frame = (surfaceHolder.get(engine) as SurfaceHolder?)?.surfaceFrame ?: return null
+        val frame = surface(engine)?.surfaceFrame ?: return null
         return frame.width() to frame.height()
     }
 
@@ -88,14 +91,26 @@ internal class LockWallpaperApi(classLoader: ClassLoader) {
      * shares the home screen's photo keeps its crops with the home screen's.
      */
     fun crop(engine: Any, context: Context, width: Int, height: Int): Rect? = runCatching {
-        val which = if ((wallpaperFlags.invoke(engine) as Int) and FLAG_SYSTEM != 0) FLAG_SYSTEM else FLAG_LOCK
-        val crops = WallpaperManager::class.java
-            .getMethod("getBitmapCrops", List::class.java, Int::class.javaPrimitiveType, Boolean::class.javaPrimitiveType)
-            .invoke(WallpaperManager.getInstance(context), listOf(Point(width, height)), which, false) as List<*>?
-        crops?.firstOrNull() as Rect?
+        crop(context, if ((wallpaperFlags.invoke(engine) as Int) and FLAG_SYSTEM != 0) FLAG_SYSTEM else FLAG_LOCK, width, height)
     }.getOrNull()
 
-    private companion object {
+    companion object {
+        private val bitmapCrops by lazy(LazyThreadSafetyMode.PUBLICATION) {
+            runCatching {
+                WallpaperManager::class.java
+                    .getMethod("getBitmapCrops", List::class.java, Int::class.javaPrimitiveType, Boolean::class.javaPrimitiveType)
+            }.getOrNull()
+        }
+
+        /**
+         * The part of wallpaper [which]'s photo, as `WallpaperManager.getDrawable` gives it, shown on a screen of
+         * [width] by [height], with the room it scrolls across; null where the platform has no such crops.
+         */
+        fun crop(context: Context, which: Int, width: Int, height: Int): Rect? = runCatching {
+            val crops = bitmapCrops?.invoke(WallpaperManager.getInstance(context), listOf(Point(width, height)), which, false) as List<*>?
+            crops?.firstOrNull() as Rect?
+        }.getOrNull()
+
         /** `WallpaperManager.FLAG_SYSTEM`. */
         const val FLAG_SYSTEM = 1
 

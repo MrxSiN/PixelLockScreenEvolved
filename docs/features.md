@@ -83,10 +83,29 @@ SystemUI and Wallpaper & style load AXS66Clock from the module APK by
 default. Its `HGHT` axis draws tall figures and positions the colon, and the
 **Clock face width** slider controls the weight. Inter Display is the fallback.
 
-To use a custom font, place it in each host's files folder as
-`pixel_lock_screen_evolved_clock_font` and restart both hosts. Existing
-overrides take priority. To switch back to the bundled font, move the override
-files out of those folders and restart both hosts.
+**Your own font and type** live in the clock sheet's **Size** tab while the
+iOS clock is chosen, under the size slider (they scroll within a band, so the
+preview keeps its room):
+
+| Row | What it does |
+|---|---|
+| **Font** | Tap for **Import a font file** (the system file picker; a TTF, OTF or collection up to 32 MB that draws 0-9 and the colon), **Use the clock's own font**, or **Reset weight, shape and look**. The row names the font in use. |
+| **Weight** | The clock's own (the width slider's), or Thin 100 to Black 900 on the font's `wght` axis; a font without one keeps its weight. |
+| **Height**, **Width** | 0.7 to 1.5 times as tall, 0.7 to 1.35 times as wide as drawn. |
+| **Spacing** | Tighter or looser than the font sets the figures. |
+| **Opacity** | 30% to solid, awake; the always-on display stays as it is. |
+| **Outline** | None, Thin, Bold, or Hollow (only the line). |
+| **Gradient** | None, Fade (toward the bottom), Accent (into your theme colour) or Spectrum (across your theme's colours). Plain on the always-on display. |
+| **Alignment** | Start, Centre or End; at the screen's side it keeps the notifications' side margin. |
+
+Every change shows at once in the preview and on the lock screen. The imported
+font is copied into SystemUI and Wallpaper & style the next time each hears the
+setting, also before the phone is first unlocked.
+
+A font placed by hand in each host's files folder as
+`pixel_lock_screen_evolved_clock_font` (restart both hosts) is still used and
+left alone until a font is imported in the Size tab. To go back to the bundled
+font, move those files out and restart both hosts.
 
 ```sh
 for d in /data/user_de/0/com.android.systemui /data/user/0/com.google.android.apps.wallpaper; do
@@ -134,8 +153,12 @@ Wallpaper & style → Lock screen, at the bottom:
 | **Clock and subject**: Balanced, Readability first or Depth first | Depth effect page | How soon the time comes forward: as above; sooner, for small or thin clocks; or never, the subject always in front. |
 | **Subjects in front**: All subjects or Main subject only | Depth effect page | With several subjects in the photo, whether all stand in front or only the largest. Applied to the mask already found, without looking again. |
 | **In front of the clock**: Subject or Depth map | Depth effect page | The subject alone, or the subject refined by the photo's depth map (Depth Anything V2 Small, on the device): something as near as the subject and touching it, a railing or a hand held out, stands in front too, and sky the subject's outline took in by mistake goes back behind the clock. The subject's outline itself is kept where the subject model is sure of it. |
-| **Edit subject** | Depth effect page | Paint over the photo to add to the subject or erase from it. Kept until the subject is found again. |
-| **Tilt motion** | Depth effect page | The clock shifts a little against the photo as you tilt the phone. Off by default; the sensor runs only while the lock screen shows. |
+| **Edit subject** | Depth effect page | Paint over the photo to add to the subject or erase from it, or with **Pick** tap a whole subject to send it behind the clock or bring it back. Kept until the subject is found again. |
+| **Clock depth**: In front of everything, Behind the subject or Behind nearby things | Depth effect page | Where the clock stands among the photo's layers. Behind nearby things also puts what the depth map finds near the subject (the ground at its feet, a table before it) in front of the time; it needs **In front of the clock: Depth map**. The depth also sets how far the clock moves with the tilt. |
+| **Tilt motion** | Depth effect page, Motion | The clock shifts against the photo as you tilt the phone, side to side. Off by default; the sensor runs only while the lock screen shows. A live preview on the page moves with your phone. |
+| **Move wallpaper layers** | Depth effect page, Motion | The photo itself moves in layers as you tilt the phone, side to side and toward you: the subject most, what is near it less, the background not at all, with the background filled in where a layer moves off. Needs Tilt motion. |
+| **Motion strength** | Depth effect page, Motion | Subtle to Strongest: half to twice the standard 12 dp the clock moves. |
+| **Reset to defaults** | End of each page | Puts every option of that page back to its default after asking. The feature's own switch stays as it is. |
 
 The effect also works with Google's own clocks, and in Wallpaper & style's
 preview of a photo before you set it.
@@ -162,11 +185,24 @@ wallpapers are drawn by their own apps and have no depth effect.
 
 Wallpaper & style → Lock screen → **Always-on display**:
 
+A preview of the whole always-on display, the same card as Wallpaper &
+style's lock screen preview, stays pinned at the top of the page and eases into
+every choice below as it is made. Over the wallpaper it shows SystemUI's own
+lock screen preview, the one Wallpaper & style shows, put into doze: your clock
+as the always-on display draws it, without the shortcuts. **Normal / Low battery** beside it shows what the battery
+choice does. The picker cannot cut the subject out as SystemUI does, so with **Only
+the subject** the preview keeps a soft oval in the middle, and says so.
+
 | Setting | What it does |
 |---|---|
-| **Show lock screen wallpaper** | Keeps the lock screen photo on the always-on display, dimmed, as on iOS. It needs **Always show time and info** on, and uses more battery than a black always-on display. |
-| **Appearance**: Color, Black & white or Dots | One of three: the photo dimmed; dimmed in greys; or sparse dots on black, only the photo's subject where the depth effect found one, about 4% of pixels lit, for the least power. Each dot is lit nearly as brightly as the clock beside it, since the always-on display holds greys unsteadily. |
-| **Dot size** | With Dots: seven stops from 3 to 9 dp cells (Standard is 5 dp), with a live preview of your own wallpaper drawn by the always-on display's own shader at its real size. On the way in and out the dots grow from the photo and shrink back into it, from the middle of the screen. |
+| **Show lock screen wallpaper** | The switch at the top of the page. Keeps the lock screen photo on the always-on display, dimmed, as on iOS. It needs **Always show time and info** on, and uses more battery than a black always-on display. |
+| **Appearance** | One of five, each a tile of your own wallpaper drawn by the always-on display's own shader at its real size: **Color**, the photo blurred and dimmed (on a Pixel 10 or later, Android's own; Brightness and Only the subject then do not apply); **Black & white**, dimmed in greys; **Dots**, sparse dots on black, about 4% of pixels lit, for the least power; **Outline**, the photo's edges as thin grey lines; **Halftone**, a fine print of dots on an angled grid in the photo's own colours, the dark parts left black. Dots are lit nearly as brightly as the clock beside them, since the always-on display holds greys unsteadily. On the way in and out dots grow from the photo and shrink back into it, and lines draw themselves out of it, from the middle of the screen. |
+| **Only the subject** | Any appearance draws only what the depth effect found in front, on black; the whole photo where it found nothing. Until chosen, Dots draws only the subject and the others the whole photo, as before. |
+| **Brightness** | Seven stops, 10% to 50% of the photo's light (Standard 25%, as before). Dots and halftone spend it on their size; outline on how many edges it draws. |
+| **Dot size** | With Dots or Halftone: seven stops from 3 to 9 dp cells (Standard is 5 dp). |
+| **Clock** | The clock's colour on the always-on display, apart from the lock screen's: as SystemUI draws it there, the lock screen colour, white, or a soft tint of your theme colour, chosen from swatches. This module's clocks only. |
+| **iOS clock position** | Where the iOS clock stands on the always-on display: **Top** (the default), where it stands on the lock screen, as iOS keeps it, moved down by up to 6 dp each minute against burn-in; or **Middle**, lower down, where Android puts its own clocks. With Middle, **At a Glance beside it** puts the card under the clock, as on the lock screen, or at the top, as Pixel's own clocks show it. |
+| **When battery is low** | With Battery Saver on, or at 20% or less unplugged: keep the look, use least power (sparse dots at half the brightness, the default), or hide the wallpaper. |
 
 Going to sleep, the numerals thin along the font's weight axis rather than
 fading, so few pixels stay lit; the iOS clock stays filled, as on iOS. The
@@ -264,13 +300,28 @@ percentage, how fast and the time to full, stays as it is and is not repeated.
 | | |
 |---|---|
 | **Charging** | A low wave round the sensor filled from the top to the battery's level, a small gap, then the flat track the rest of the way. The wave runs faster the more power flows in, and lies flat once full or paused. |
+| **Battery protection** | Follows Pixel's **Charging optimization**. With **Limit to 80%**, the track ends at 80% in Material's stop indicator, a dot, and the last fifth stays in reserve as a row of small dots. Held there (or by Battery Defender), the wave lies flat, one ripple says it got there, and the stop breathes in a soft halo; no "paused" warning. While **Adaptive Charging** holds the charge until it is time to finish by your alarm, a light also runs along the reserve, the charge still to come. |
 | **Plugging in and out** | The ring fills from nothing to the level with one ripple; unplugging drains it. One ripple when the battery is full. The same for USB-C and wireless. |
-| **One line over it** | Only what SystemUI's line does not say: the watts, and the USB mode and negotiated speed, or that the phone is powering an accessory. **Detailed information** off hides it. |
-| **Warnings** | The ring turns the error colour for heat, cold, charger voltage or a battery fault (SystemUI says which). Liquid or debris in the port, an unreliable cable or a charger limiting power, which SystemUI does not say, are written over the ring. |
-| **Always-on display** | A thin, dimmed arc at the level, without words, moved each minute for burn-in like the visualizer. **On always-on display** turns it off. |
+| **One line above SystemUI's** | Only what SystemUI's line does not say: the power and current flowing in (not the charger's rating), the battery's temperature, and the USB mode and negotiated speed, or that the phone is powering an accessory. It sits just above SystemUI's own charging line at the bottom, as close as on the always-on display, in its colour, type and shadow, changes with SystemUI's fade and timing turned over (the old text drops away, the new comes down from above), and goes with it onto the always-on display. The figures are the average since they last changed and move at most every 15 seconds; anything else it says changes at once. **Detailed information** off hides it. |
+| **Warnings** | The ring turns the error colour for heat, cold, charger voltage or a battery fault (SystemUI says which). Liquid or debris in the port, an unreliable cable or a charger limiting power, which SystemUI does not say, are written in that line. |
+| **Always-on display** | A thin, dimmed arc at the level, moved each minute for burn-in like the visualizer. **On always-on display** turns it off. |
 | **With music** | The music has the ring while it plays; the charge comes back when it stops. |
 
 Live USB transfer speed is not shown: Android has no source for it.
+
+</details>
+
+<details open>
+<summary><b>👀 At a Glance with large clocks</b></summary>
+<br>
+
+Wallpaper & style → Lock screen → **At a Glance**.
+
+Beside this module's large clocks, SystemUI's At a Glance card (and anything
+Smartspacer puts in it) stacks under the clock. **Hide on lock screen** leaves
+the large clock on its own, and the notifications move up under it; **Hide on
+always-on display** does the same while the screen is off. Between the two the
+card fades with the clock. Small clocks and Google's clocks keep the card.
 
 </details>
 
@@ -282,8 +333,9 @@ Wallpaper & style → Lock screen → **Compatibility & diagnostics**.
 
 Every host class, method and field the module needs is declared up front, one
 list per feature. On startup each is looked for and the result published as a
-snapshot; the dialog shows, per feature, whether it is running, and which
-contract moved when it is not.
+snapshot; the page shows, per feature, whether it is running, and which
+contract moved when it is not, then a report to copy into a bug report and,
+while Safe Mode holds features off, a row to restore them.
 
 | | |
 |---|---|

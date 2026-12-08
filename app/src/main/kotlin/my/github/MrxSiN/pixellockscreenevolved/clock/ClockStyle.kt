@@ -41,6 +41,12 @@ interface ClockStyle {
      */
     val isWidthAdjustable: Boolean get() = false
 
+    /** Whether its faces can be set in a chosen font and type ([TypedClockFace]), as Wallpaper & style's Size tab offers. */
+    val isTypeable: Boolean get() = false
+
+    /** Whether its large face's place on the always-on display, and its At a Glance card's there, can be chosen. */
+    val choosesAodPlace: Boolean get() = false
+
     fun createFace(context: Context, size: FaceSize): ClockFace
 
     /** The small picture Wallpaper & style shows for this style in its list. */

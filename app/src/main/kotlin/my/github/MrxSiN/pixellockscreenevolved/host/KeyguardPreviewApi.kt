@@ -2,6 +2,8 @@ package my.github.MrxSiN.pixellockscreenevolved.host
 
 import android.app.WallpaperColors
 import android.content.Context
+import android.os.Bundle
+import android.os.Handler
 
 import java.lang.reflect.Method
 
@@ -30,16 +32,29 @@ internal class KeyguardPreviewApi(classLoader: ClassLoader) {
     private val rendererViewModel = rendererType.field("previewViewModel")
     private val viewModelInteractor = load("$KEYGUARD.ui.viewmodel.KeyguardPreviewViewModel", classLoader).field("interactor")
     private val interactorRepository = load("$KEYGUARD.domain.interactor.KeyguardPreviewInteractor", classLoader).field("repository")
-    private val repositoryColors = load("$KEYGUARD.data.repository.KeyguardPreviewRepository", classLoader).field("wallpaperColors")
+    private val repositoryType = load("$KEYGUARD.data.repository.KeyguardPreviewRepository", classLoader)
+    private val repositoryColors = repositoryType.field("wallpaperColors")
+    private val repositoryRequest = repositoryType.field("request")
+    private val rendererHandler = rendererType.field("mainHandler")
+    private val rendererHost = rendererType.field("host")
 
     /** The context a renderer draws its preview in. */
     fun context(renderer: Any): Context = rendererContext.get(renderer) as Context
 
     /** The colours of the wallpaper the picker shows behind a renderer's preview, or null if it named none. */
-    fun wallpaperColors(renderer: Any): WallpaperColors? {
-        val interactor = viewModelInteractor.get(rendererViewModel.get(renderer))
-        return repositoryColors.get(interactorRepository.get(interactor)) as WallpaperColors?
-    }
+    fun wallpaperColors(renderer: Any): WallpaperColors? = repositoryColors.get(repository(renderer)) as WallpaperColors?
+
+    /** The request the picker sent for a renderer's preview. */
+    fun request(renderer: Any): Bundle? = repositoryRequest.get(repository(renderer)) as Bundle?
+
+    /** The main thread's handler a renderer draws its preview on. */
+    fun handler(renderer: Any): Handler = rendererHandler.get(renderer) as Handler
+
+    /** The view a renderer's preview is drawn from, once it has one. */
+    fun hostView(renderer: Any): android.view.View? = (rendererHost.get(renderer) as android.view.SurfaceControlViewHost?)?.view
+
+    private fun repository(renderer: Any): Any? =
+        interactorRepository.get(viewModelInteractor.get(rendererViewModel.get(renderer)))
 
     private companion object {
         const val KEYGUARD = "com.android.systemui.keyguard"

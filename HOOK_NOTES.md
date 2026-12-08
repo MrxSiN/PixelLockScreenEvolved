@@ -382,6 +382,15 @@ feature of that host off on the next start. An answer is written to
 `KEEP_DISABLED:<time>`; the host observes it, carries it out and clears it, and
 restoring kills the process so it starts again with the features installed.
 
+The page (`PickerDiagnosticsPage`, 2026-12-03, was a dialog) is a `PickerPage`
+built from the picker's entry rows (`customization_option_entry_lock_screen_notifications`)
+with a `TextView` at each row's end (`PickerRows.valueAtEnd`), coloured from
+the picker's `colorPrimary`, `colorOnSurfaceVariant` and `colorError`. It
+observes every `pixel_lock_screen_evolved_snapshot_` setting and rebuilds as a
+host writes a new snapshot. Device (`CP4A.261205.008.B2`, v208): EXECUTED;
+page opened, scrolled to the probes, Copy report put the report on the
+clipboard (the system's clipboard preview showed it).
+
 ## Music visualizer on the lock icon (`CP4A.261105.040.A1`)
 
 - `keyguard.ui.view.DeviceEntryIconView` extends `FrameLayout`; public final
@@ -419,6 +428,47 @@ restoring kills the process so it starts again with the features installed.
   detected), and `UsbManager.getUsbBandwidthMbps()` the negotiated speed; all
   read by reflection, all optional. Nothing is ever set. Tested on device with
   `dumpsys battery unplug`, `set ac 1`, `set wireless 1` and `reset`.
+- Charge line (`IndicationLine`, `CP4A.261205.008.B2`): the bottom area is
+  `keyguard.ui.view.KeyguardIndicationArea`, a vertical `LinearLayout` built in
+  code (`<init>(Context)`) with two `statusbar.phone.KeyguardIndicationTextView`
+  (`<init>(Context, AttributeSet)`): `keyguard_indication_text` (gravity
+  CENTER, live region polite, `setTextAppearance(TextAppearance.Keyguard.BottomArea)`,
+  side padding) and `keyguard_indication_text_bottom` (alpha 0.8, GONE).
+  `KeyguardIndicationController.mInitialTextColorState` is the theme attribute
+  `wallpaperTextColor`; `switchIndication`'s end listener applies the style
+  `.DoubleShadow` when an indication's colour has luminance over 0.5.
+  `KeyguardIndicationAreaBinder` sets the text size in px on both lines.
+  The module adds a third such view at index 0 (tag
+  `pixel_lock_screen_evolved_indication_line`), styled the same way, and calls
+  `switchIndication(CharSequence, KeyguardIndication, <synthetic lambda>)`,
+  found by name and shape, with null indication and null callback (both
+  null-checked there: out 216 ms, in 166 ms delay + 833 ms alpha / 1000 ms
+  rise). When SystemUI rebinds a new area the line follows on the old view's
+  detach. Measured on device: awake, SystemUI shows its text in
+  `keyguard_indication_text_bottom` (min height 144 px, gravity CENTER, so the
+  text sits 44 px down) with the first line GONE; on AOD the first line (56 px)
+  shows it and the bottom one is GONE. The module's line gets a negative bottom
+  margin of the visible stock line's `totalPaddingTop - paddingTop`, so the gap
+  is 56 px top to top both ways. The line's switch is the module's own,
+  mirrored from `switchIndication` (out: alpha 216 ms `PathInterpolator(0,0,0.5,1)`,
+  Y 0 to -40 dp 1000 ms; in: Y +40 dp to 0 1000 ms, alpha after 166 ms over
+  833 ms), with `com.android.app.animation.Interpolators.EMPHASIZED` and
+  `LINEAR_OUT_SLOW_IN` read from SystemUI and the distance from dimen
+  `keyguard_indication_y_translation` (40 dp).
+- Battery protection (`CP4A.261205.008.B2`): `PowerUtils.isChargeLimitEnabledForUser`
+  is secure `charge_optimization_mode == 1`; `BatteryControllerImplGoogle.isBatteryDefenderMode`
+  is `CHARGING_STATUS == 4` and (limit off, or level >= 80);
+  `BatteryInfoBroadcast` reads `android.os.extra.CHARGING_STATUS` from
+  `ACTION_BATTERY_CHANGED`. `dumpsys battery` shows it as "Charging state"
+  (HAL `BatteryChargingState`: 1 normal, 2 too cold, 3 too hot, 4 long life,
+  5 adaptive) beside "Charging policy" (2 long life with the limit on). Adaptive
+  Charging's own stage comes from the vendor `IGoogleBattery` HAL, which the
+  module does not touch. `dumpsys battery set` cannot fake the charging state,
+  so the held and adaptive looks are desk-tested only (`ChargeArcs`,
+  `ChargeStateTest`); the 80% limit look was checked on device. Temperature from the battery broadcast's
+  `temperature` (tenths of a degree). Verified on device with `dumpsys battery set usb 1`, `set status 2`
+  and `reset`: line above "70% • Charging", white with shadow, on AOD too,
+  gone when unplugged.
 - Burn-in: SystemUI translates `DeviceEntryIconView` for burn-in on the
   always-on display, and the ring, its child, moves with it. On top, while it
   draws on the always-on display, the ring turns (±3.5°) and scales (±1 dp)
@@ -442,7 +492,11 @@ restoring kills the process so it starts again with the features installed.
   Only SystemUI's own keyguard authentication reaches these receivers in
   SystemUI's process; they run on binder threads.
 - Audio: SystemUI holds `RECORD_AUDIO` (system fixed) and
-  `MODIFY_AUDIO_SETTINGS`, so `Visualizer(0)` on the output mix opens there.
+  `MODIFY_AUDIO_ROUTING`, which exposes privileged playback configurations.
+  `VisualizerPlaybackApi` reads `AudioPlaybackConfiguration.isActive()` and
+  `getSessionId()` (framework SystemApi) to follow a single active media
+  session. With no identifiable session or when opening it fails, the
+  visualizer can use the output mix, which requires `MODIFY_AUDIO_SETTINGS`.
   Verified on device: no privacy indicator and no recording activity while it
   captures. Capture starts from a draw on an awake display and stops on doze
   (`Display.getState() != STATE_ON`, heard through `DisplayListener`), on
@@ -550,6 +604,21 @@ holding the renderer and the clock's `ClockController` proxy.
 set and differ from `WallpaperManager.getWallpaperColors(FLAG_LOCK)` (or
 `FLAG_SYSTEM`) gets no depth layer: before, the current photo's subject showed
 over the new photo's time.
+
+## Wallpaper layers on SystemUI's own surface (`CP4A.261205.008.B2`)
+
+**Move wallpaper layers** draws on the surface `ImageWallpaper$CanvasEngine`
+draws the lock screen photo on (`mSurfaceHolder`, already a contract of the
+wallpaper feed), from a thread of the module's, and only while the tilt has
+the layers away from rest; nothing of the engine is hooked or called. The
+engine draws with `Surface.lockHardwareCanvas`, or the hidden
+`lockHardwareWideColorGamutCanvas` for a wide gamut photo, which the module
+reaches by reflection on the framework's `Surface` (no host symbol) and falls
+back to sRGB without. Should both lock the surface at once, the second gets
+`IllegalStateException`: the module skips its frame; the engine, which catches
+it and logs, would skip a redraw of the photo at rest, which the next tilt
+frame draws over. Checked on the device: layers drawn and the clock's cut-out
+following them under a faked tilt, no exception in logcat.
 
 ## Depth effect model
 
@@ -693,6 +762,26 @@ black. Hooking `Resources.getBoolean(int)` to answer true for
 `config_dozeSupportsAodWallpaper` made SystemUI keep the wallpaper, blurred and
 dimmed, but gave no say over its brightness, colour or burn-in, so the module
 does not use it.
+
+Where the device supports it (`host/StockAodWallpaper.kt`, looked up by
+resource name: on a Pixel 11 Pro, `CP4A.261205.008.B2`, the override is
+`0x7f0b0028` -1 and the framework bool `0x01110179` is false in framework-res
+but overlaid true), Color is SystemUI's own and the module leaves it alone.
+With SystemUI's own on, `LightRevealScrim` stays at alpha 0.4 while dozing and
+the module's layer drawn on it showed the blur through its dots (checked on
+the 11 Pro, 2026-12-07), so SystemUI (`AodWallpaperSetting.keepStockInStep`,
+on every change of the module's settings) turns `doze_always_on_wallpaper_enabled`
+on only for Color and off for every other style; the scrim then goes dark at
+alpha 1 as on a Pixel 8 Pro. A device that never chose here reads the page's
+switch from that setting, and nothing is written until it does. Elsewhere
+Color is blurred by the module: a `RenderNode` with
+`RenderEffect.createBlurEffect` (20 dp, clamped edges) around the shader's
+fill, Color's light times 2.5, matched by eye and mean level to the 11 Pro's own.
+
+With one of Google's clocks no `ClockControllerAdapter` is tracked, so the
+layer starts its settings from the scrim's first draw and reads the doze as
+`!PowerManager.isInteractive`; the display's state is no use there, as it
+turns to `DOZE` only once the scrim has finished darkening.
 
 Instead `host/KeyguardAodWallpaper.kt` keeps a copy of the lock screen photo
 (half the screen's size, `Bitmap.Config.HARDWARE`, about 5MB) and draws after
@@ -957,7 +1046,8 @@ The November build broke three contracts that were literal names:
 calling a given framework method. When the name misses, `DexLocator` searches
 the host APK with DexKit (about 100-200 ms), caches the answer against the
 host APK and system build, and `HostSymbols` hands it to the contract check
-(reported as a fallback) and to every lookup (`hostClass`, `hostMethod`). A
+(reported as resolved, with the name it was located under; reported as a
+fallback before 2026-12-03) and to every lookup (`hostClass`, `hostMethod`). A
 fingerprint matching nothing or more than one class is left unanswered, so the
 feature stays off rather than hooking a guess. Host descriptions record what
 was found as `relocated` lines, and `HostCompatibilityTest` applies them.
@@ -1357,6 +1447,65 @@ always-on outline and the contour; those sections stay as history.
   recording that went black after an unlock swipe was the secure PIN screen
   (face not recognized), which screenrecord cannot capture.
 
+### At a Glance hidden with large clocks (2026-12-03, `CP4A.261205.008.B2`)
+
+- Secure `pixel_lock_screen_evolved_glance_hide_lock` and `_glance_hide_aod`
+  (`AtAGlanceSettings.kt`), set on the picker's At a Glance page.
+- `ComposedSmartspacePlacement.placeCard` asks `ModuleClockFaces.largeDoze`
+  for the doze fraction of the face the card stacks under (null for a small
+  face, iOS's dated one included) and mixes the two settings by it
+  (`presence`, `GlancePresenceTest`). The card's transition alpha is the morph
+  fade times that; at 0 the card is `GONE`, as the date row is, so the
+  notifications close up and `LockScreenFloor` stops keeping room for it. A
+  hot reload puts it back (`onRetired`).
+- Device (v208, Hyper large clock, a weather card in At a Glance): EXECUTED.
+  Lock screen setting on: the card went at once, the clock unchanged. Always-on
+  display setting alone: the card stayed on the lock screen and was gone on the
+  always-on display (it showed there with both off). No warning or crash in the
+  log. Both settings put back off. Not checked frame by frame: the fade during
+  the doze between a hidden and a shown state.
+
+### Pages left by a hot reload, and the advanced always-on display (same day)
+
+- A hot reload leaves the Lock screen list's rows built by the replaced code;
+  their pages are that code's, and its setting observers ended themselves the
+  first time they heard a change (`BeforeEachDraw.retired`), so the page drew
+  once and never again. Observers are now `SettingObservation`s; one a page
+  keeps (`PickerPage.keep`) is the page's to close and keeps working.
+  Device (v211 installed with the picker open, Always-on display page opened
+  from the v210 rows): EXECUTED. Wallpaper off: Color, Black & white, Dots
+  `enabled="false"`; after tapping the switch, `enabled="true"` at once.
+- `AodWallpaperPaint`'s shader gained `outline` (a Sobel filter on lightness,
+  sampled `EDGE_DP` apart, threshold from the brightness) and `halftone` (a
+  45° grid at 0.7 of the dot cell, vivid photo colour, contrast stretched so
+  dark parts stay black), `kept()` for only the subject in every style, and a
+  `brightness` uniform (`AodBrightness`, default 0.25 as the constant was).
+- `AodLook.of` decides the low-battery look; `KeyguardAodWallpaper` follows
+  `ACTION_BATTERY_CHANGED` and `ACTION_POWER_SAVE_MODE_CHANGED`.
+  `AodClockLook` recolours this module's faces' doze colour
+  (`ClockFaceAdapter.recolor`, SystemUI only).
+- Device (v213, always-on display, no key events): EXECUTED. Outline and
+  Halftone drawn over the whole photo; Dots unchosen keeps only the subject;
+  clock at 50% visibly dimmer; level faked to 15% unplugged: least power fell
+  back to sparse dots, Hide wallpaper left the clock only. Faking 15% turned
+  on the phone's automatic Battery Saver; it turned itself off at the
+  `dumpsys battery reset`. All AOD settings put back as they were.
+- Found on device and fixed: the page set the Only the subject switch to
+  follow the appearance, and that write stored the setting, making Dots'
+  default a choice for every appearance. It now writes only a real change.
+- NOT RUN: the clock's Accent colour judged by eye (the tint is pale), and
+  the on-screen look of the clock section in light theme.
+
+### Located names no longer counted as fallbacks (same day)
+
+- `ContractAnalyzer.check` now resolves a contract found through `HostSymbols`
+  (DexKit) with `alternative` set to the name found; `FALLBACK` is only a
+  declared `alternatives` entry. `ContractReport.located` counts the former.
+- Device (v209): EXECUTED. Snapshots after the hot reload: SystemUI 116
+  resolved, 1 located (`onDoubleTap(Float, Float)`); Wallpaper & style 96
+  resolved, 7 located (`ClockFloatingSheetBinder$bind$16$1` and its fields);
+  no fallback, no missing contract.
+
 ### The smartspace card cut to its content (same day)
 
 - `BcSmartspaceView` (the composed card, `bc_smartspace_view`) measures itself
@@ -1519,4 +1668,274 @@ always-on outline and the contour; those sections stay as history.
   on the Clock screen.
 - **MEASURED.** The SHA-256 digest of the source font matched the APK entry,
   both host cache files and both previous overrides.
+
+
+## Always-on display page preview (`CP4A.261205.008.B2`, 2026-12-03)
+
+> Superseded on 2026-12-07 by SystemUI's own preview, below: the picker-built
+> face showed nothing for Google's composed clocks.
+
+The page's pinned preview draws the clock the person chose, built by the
+picker's own registry and put to sleep as SystemUI does on the always-on
+display. All of it is reached through `ClockPluginApi`:
+
+  ClockController ClockRegistry.createCurrentClock(Context)
+  void ClockController.initialize(boolean isDarkTheme, float dozeFraction, float foldFraction)
+  ClockAnimations ClockFaceController.getAnimations()   ClockAnimations.doze(float)
+  ClockFaceEvents ClockFaceController.getEvents()       ClockFaceEvents.onTimeTick()
+
+`initialize` is called with as many fractions as the build's method takes.
+A missing `getAnimations`, `getEvents`, `doze` or `onTimeTick` leaves the face
+awake or its minute stale, never the page broken; with no registry or no
+`createCurrentClock` the preview draws a plain time and date instead. Google's
+faces keep their own colours there, since the AOD clock colour choice applies
+to this module's faces only; this module's faces are tinted to the chosen
+colour through a hardware layer's colour filter.
+
+- Pixel 8 Pro (v217): **EXECUTED.** The Hyper clock showed on the preview in
+  thin outline; White tinted it (255, 255, 255) and Accent (227, 225, 236) on
+  the same pixels. Settings restored after.
+
+### Where the preview's photo sits, and an optimization pass (same day)
+
+The preview first centred the whole photo, then the middle of its crop; both
+were wrong. `dumpsys wallpaper` on the device (shared wallpaper, `mWhich=3`):
+original 5984-wide photo, `mCropHint` (1955, 445 - 6611, 3481), portrait crop
+(3238, 445 - 5965, 3481). `WallpaperManager.getDrawable(FLAG_SYSTEM)` gave the
+stored crop scaled to 3442 x 2245, and `getBitmapCrops([1344 x 2992],
+FLAG_SYSTEM, false)` gave (948, 0 - 2963, 2244) in it, which matches. That
+crop is twice the screen's shape: it holds the room the home screen scrolls
+across, and the lock screen shows its left edge. The preview now places the
+crop's start at the screen's left edge, its height centred
+(`PickerAodWallpaper`, through `LockWallpaperApi.crop`).
+
+- Pixel 8 Pro (v221): **EXECUTED.** The preview put the subject in the middle
+  of the screen, as the always-on display does.
+- Not covered: the picker cannot read where the home screen is scrolled, so a
+  launcher that rests a shared wallpaper elsewhere than its start would show
+  it shifted by that much.
+
+Optimization pass over the code this session touched:
+
+- `KeyguardAodWallpaper`: the look is worked out again only after a setting,
+  the photo, the subject or the battery changes, not on every frame of the way
+  in; the screen size object is kept while the size holds.
+- `AodWallpaperPaint`: the photo's and subject's placed shaders are kept while
+  the photo, subject and placement are the same objects (two `BitmapShader`s
+  and two `Matrix`es per frame before).
+- `ComposedSmartspacePlacement`: `largeDoze` returns NaN for none instead of
+  a boxed `Float?`, and nothing is looked up while neither hide setting is on.
+- `ClockPluginApi`: the five members only the preview uses are looked up when
+  it first opens, not while hooks install. `getBitmapCrops` is looked up once.
+- Preview: the photo is decoded, cropped and scaled once, off the main thread,
+  to half the screen, and shared by the preview and the tiles; the outline is
+  built per size, not per frame; an offscreen layer only while the wallpaper
+  fades; the fallback time formatted once a minute; tiles redraw only on a
+  real change.
+- Device (v219): **EXECUTED.** The always-on display drew the wallpaper after
+  hot reload. Tests pass.
+
+## Always-on display page preview from SystemUI (`CP4A.261205.008.B2`, 2026-12-07)
+
+Wallpaper & style's lock screen preview is not drawn by the picker: its
+`lock_preview_card` stacks two `CustomizationSurfaceView`s, the wallpaper and
+SystemUI's lock screen (`workspace_surface`); the picker's own
+`clock_host_view` is empty. The picker asks SystemUI for it in
+`PreviewUtils.renderPreview`:
+
+  ContentResolver.call(content://com.android.systemui.customization/preview, "get_preview", "preview", request)
+  request: host_token (SurfaceView.getHostToken), display_id, width, height[, wallpaper_colors, ...]
+  result: surface_package (SurfaceControlViewHost.SurfacePackage), callback (Message)
+  end: callback.replyTo.send(callback)              (PreviewUtils.cleanUp)
+
+`KeyguardRemotePreviewManager$preview$preview$2` builds a
+`KeyguardPreviewRepository` that keeps the whole request in its `request`
+field. The page (`PickerAodPreviewSurface`) asks the same way and adds
+`pixel_lock_screen_evolved_aod = true`; `KeyguardAodPreview` reads it back
+from the renderer:
+
+  KeyguardPreviewRenderer.previewViewModel -> KeyguardPreviewViewModel.interactor
+    -> KeyguardPreviewInteractor.repository -> KeyguardPreviewRepository.request (Bundle)
+  KeyguardPreviewRenderer.mainHandler (Handler), .host (SurfaceControlViewHost)
+
+After `KeyguardPreviewRenderer.updateClockAppearance(ClockController,
+Resources, Continuation)` it posts, on `mainHandler`,
+`ClockController.initialize(true, 1, 0)` and `ClockAnimations.doze(1)` on both
+faces, and hides what the always-on display does not show (again on each
+global layout, since the shortcuts bind after the clock): the shortcuts by
+resource name, `start_button` and `end_button` (`LaunchableImageView`), and
+the disc behind the fingerprint icon, which is the `GradientDrawable`
+background of the unnamed 230 px `ConstraintLayout` holding
+`com.android.systemui.keyguard.ui.view.UdfpsLottieViewWrapper` (found by that
+class's simple name). The preview's tree on this build, read with a temporary
+dump: `KeyguardRootView` > that layout, the two shortcuts,
+`date_smartspace_view_large`, `date_smartspace_view`, `FlexClockViewGroup`. This module's faces take the always-on
+clock colour from `AodClockLook` as they doze, so the colour choice shows live.
+The surface sits on top (`setZOrderOnTop`, transparent), over the page's own
+always-on wallpaper drawing, which keeps every appearance, brightness and dot
+size easing as before. Where SystemUI gives no preview, a thin time and date
+stand in.
+
+Not shown: the always-on display's dashed fingerprint and its battery line;
+the preview keeps the solid fingerprint icon, and always the large clock.
+
+- Pixel 8 Pro (v222): **EXECUTED.** The page showed SystemUI's preview with
+  Google's default clock dozing (thin weight) over the Color wallpaper; before
+  it showed no clock.
+- Pixel 8 Pro (v224): **EXECUTED.** The shortcuts were gone; the disc stayed,
+  since no view by the names first guessed exists. v226 clears the layout's
+  background instead.
+- Pixel 8 Pro (v226): **EXECUTED.** Shortcuts and disc gone; the fingerprint
+  icon, the dozing clock and the date remain over the Color wallpaper
+  (`docs/screenshots/page-always-on-display.png`). Wallpaper & style's own
+  lock screen preview, which sends no marker, kept its shortcuts and awake
+  clock (seen with v222).
+
+## Clock size morph drawn over the scene's fade (`CP4A.261205.008.B2`, 2026-12-07)
+
+No new SystemUI members. Recorded on a Pixel 11 Pro with Hyper: the large clock
+vanished, about seven frames showed no clock, then the small clock slid in
+(the same the other way). The scene fades the arriving face in on its own
+Compose layer and clips it to its holder, so moving the time inside the face
+(`ComposedClockSizeMorph` before) was mostly cut away or faded out. The
+arriving face is now drawn in the window's overlay (`View.getOverlay` of the
+face's root view) through its own window matrix, in a layer of its own
+(`saveLayer`) so the depth effect's eraser still cuts the subject out of the
+time; the face itself is hidden (`transitionAlpha`) and its clipping groups
+are unclipped meanwhile. It draws itself again only once the spring has
+settled and the scene has left the face where it was the frame before (under
+0.5 px), so the hand-over draws the same pixels.
+
+The scene's own path for the arriving face, logged per frame on the 11 Pro:
+the small face's holder runs 39 → 476.5 px in about 0.33 s; the large face
+stands at 1015 px; after waking from the always-on display it runs
+702 → 1103.5 → 1015 px. The first frame after attach still has the face
+wherever it last stood (small 422.5 px, large 1103.5 px); the scene lays it
+out from the frame after.
+
+When the change is undone before the morph is done (a notification gone
+within about 0.4 s of coming), the scene does not attach the face it brings
+back: it reverses its transition, carries the arriving face back the way it
+came (39 → 134 → 39 px) and detaches it about 340 ms in, while the other face
+stays attached. Before, the morph kept drawing the leaving clock on its way
+out with the other hidden, which then popped in. The morph now takes either
+sign (the arriving face detached while the other stays attached, or carried
+back more than halfway to where the scene first laid it out, after at least
+16 dp) as the change undone and carries the time from where it was drawn back
+into the other face. Counted from the scene's second frame: from the first,
+every ordinary post read as undone.
+
+- Pixel 11 Pro (v192, Hyper), screen recordings analysed per frame
+  (`snaps`: a frame changing by more than 3 levels with stillness after it):
+  **EXECUTED.** Four post-and-clear cycles: 8 morphs, no lone jump, no
+  reversal taken. Post then clear 0.25 s later, and post then clear 0.4 s
+  later: both reversals taken, no lone jump (v185 before: two jumps of 22,
+  the clock popping in 0.4 s late). Notification arriving on the always-on
+  display, wake, clear: no gap, no reversal taken (v189 before: a false
+  reversal left 0.5 s without a clock). Swiping the notification away, and
+  the shade opened and closed over the lock screen: smooth.
+- v193 (the same without logging): unit tests pass; installed. The size
+  cycles could not be re-run on it, as a real notification held the small
+  clock: **NOT RUN.**
+- Still seen: Hyper's small clock is one line and its large clock two, so the
+  morph starts and turns back with the layout changing at once, and on the
+  way the time is stretched between the two shapes.
+
+## Clock font import and size animation fixes (`CP4A.261205.008.B2`, 2026-12-08)
+
+No new hooks. The font and type rows reuse the clock sheet's own switch row and
+sliders (`PickerSwitchRow`, `PickerClockSliders.sliderRow`). All of it is Kotlin:
+it runs inside SystemUI, Wallpaper & style and the module's APK, which neither XAX
+nor BBC can build into.
+
+- **Font transport.** Wallpaper & style cannot see the module's app (no
+  `QUERY_ALL_PACKAGES`: "Failed to find provider info for `<module>.clockfont`");
+  SystemUI can. The picker opens `ClockFontImport` with `startActivityForResult`,
+  and the result carries `FLAG_GRANT_READ_URI_PERMISSION` for the provider's URI,
+  which makes the module visible to the picker for a while. The picker reads the
+  stamp and name then and writes them to secure
+  `pixel_lock_screen_evolved_clock_type_font` / `..._font_name`. Each host copies
+  the font from `ClockFontProvider` (read-only, callers limited to the two hosts)
+  when the stamp changes. `-1` means never imported: a font placed by hand is left
+  alone.
+- **Sheet lifecycle.** The picker detaches the clock sheet while the import covers
+  it, so the rows follow the activity's lifecycle (`onActivityResumed`,
+  `onActivityDestroyed`), not the sheet's attach state.
+- **Alignment margin.** Aligned to the screen's side, the face keeps SystemUI's
+  `notification_side_paddings` dimen, read by name (0 where missing).
+- **Size jump at the end of the swap morph.** Measured with screenrecord on the
+  Pixel 8 Pro, awake. The scene draws both faces at 0.9. A face built while the
+  display dozed had already "rested" at 1.0, because its doze fraction reads 0
+  until SystemUI first sets it. So on the next swap it kept 1.0 until the new
+  scale had held 0.25 s, then re-laid out its time in one frame (text 365.8 to
+  406.5 px; drawn 255 to 282 px tall) just as the morph landed.
+  `ClockFacePlacement` now reads the scale afresh on every attach and reports the
+  first one after 32 ms; `IosTimeView` glides to a new drawn scale while on screen.
+- **Hook at the start of the morph.** When the small face arrives, the scene
+  slides its holder from about 400 px above to its place in about 0.25 s, with
+  uneven frames. The morph's spring ran on its own clock and lerped toward that
+  moving place, so the time rose toward it (up to about 100 px with notifications
+  turned back on), then fell in one frame. The move's clock now stands still
+  while the scene moves the face more than 2 dp a frame.
+- **Seen while testing, not module behaviour.** Recordings made while the display
+  dozed show the always-on display: there the stock clock also changes size in one
+  frame about 0.35 s after a notification leaves (824 to 700 px tall), as ours did
+  (216 to 185 px). Waking to the large clock, the whole column (date, time,
+  weather card) steps about 67 px in one frame after a dropped frame. It all moves
+  together, so that is SystemUI's wake motion, not the face.
+
+## iOS clock place on the always-on display (`CP4A.261205.008.B2`, 2026-12-08)
+
+No new host member. The choice is two secure settings,
+`pixel_lock_screen_evolved_aod_place_clock` (0 Top, 1 Middle) and
+`pixel_lock_screen_evolved_aod_place_glance` (0 under the clock, 1 at the top).
+The Always-on display page writes them, and `IosAodLayout` follows them in
+SystemUI. Only clocks whose style says `choosesAodPlace` (the iOS clock) read
+them. Every other clock still hands its place to SystemUI as it dozes.
+
+- **Top:** `ClockFacePlacement.pinComposedTop` keeps the awake pin through the
+  doze, where before `AodClockMotion.placementCorrection` released it. It adds
+  a burn-in walk of `AodBurnIn.slide` + `MAX_SLIDE_DP` dp (0 to 6 dp down),
+  scaled by the doze. The floor and status-bar clamps still apply.
+- **Middle, card at the top:** `ComposedSmartspacePlacement.moveUnder` blends
+  the card's wanted top from under the clock to the scene's own place
+  (`laidOutTop`) by `AodClockMotion.towardAodPosition` of the clock's doze, so
+  the card moves with the clock. On the always-on display the scene's own place
+  is the top, where stock clocks show the card.
+
+This is Kotlin: it runs inside SystemUI and the picker (reflection, views),
+which XAX cannot patch into this module, as AGENTS.md says.
+
+Evidence, Pixel 8 Pro, build 253: MEASURED by screenshots of the awake lock
+screen and the always-on display for each of the three layouts.
+
+- Top: the time stands where it does awake, with the card under it.
+- Middle with the card under: as before.
+- Middle with the card at the top: the card at the top, the clock in the middle.
+
+The Always-on display page itself was NOT RUN: the phone was locked. The
+Pixel 11 Pro was NOT RUN.
+
+### The card lagging over the clock (2026-12-09)
+
+Logged frame by frame on build 254 (Middle, card under the clock), MEASURED:
+
+- **Waking:** one frame moved the clock 130 px (bottom 1224 to 1095). The
+  card's glide took that for a leap and followed on its spring, up to 260 px
+  behind the clock.
+- **Going to sleep:** the card, taken out on the lock screen, had no height
+  in its first shown frame. The placement wrote the scene's own top (331) as
+  where it was drawn, so the next frame glided from 331 to 587 across the clock
+  (top 166, bottom 581).
+
+Fix in `ComposedSmartspacePlacement`: a leap is now counted against how far the
+clock's bottom moved that frame, so a card follows a moving clock one to one. A
+frame with no measured card records no place to glide from. The card is never
+drawn above the clock's bottom unless it is on its way to the top
+(`glanceTowardTop`).
+
+Build 256 on the Pixel 8 Pro: unit tests and static checks EXECUTED. Sleep and
+wake recordings of every layout show the clock moving smoothly. The card itself
+was NOT RUN on the phone: after midnight At a Glance had nothing to show (the
+stock clock showed only its date row), so there was no card to film.
 

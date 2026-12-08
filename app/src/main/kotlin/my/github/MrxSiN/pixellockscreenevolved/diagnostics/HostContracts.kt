@@ -56,6 +56,7 @@ object HostContracts {
     private const val ICON_VIEW = "$KEYGUARD.ui.view.DeviceEntryIconView"
     private const val FINGERPRINT_RECEIVER = "$FINGERPRINT_MANAGER\$FingerprintServiceReceiver"
     private const val USB_PORT_STATUS = "android.hardware.usb.UsbPortStatus"
+    private const val INDICATION_TEXT = "com.android.systemui.statusbar.phone.KeyguardIndicationTextView"
     private const val FACE_RECEIVER = "android.hardware.face.FaceManager\$FaceServiceReceiver"
 
     private const val PICKER_FRAGMENT = "com.android.wallpaper.picker.customization.ui.CustomizationPickerFragment"
@@ -188,6 +189,14 @@ object HostContracts {
         optional(LIGHT_REVEAL_SCRIM, Member.Field("revealGradientWidth"), AOD_WALLPAPER),
         optional(LIGHT_REVEAL_SCRIM, Member.Field("revealGradientHeight"), AOD_WALLPAPER),
         optional(LIGHT_REVEAL_SCRIM, Member.Field("gradientPaint"), AOD_WALLPAPER),
+        // The Always-on display page's preview: SystemUI's lock screen preview, put into doze.
+        optional(PREVIEW_RENDERER, Member.Method("updateClockAppearance"), AOD_WALLPAPER),
+        optional(PREVIEW_RENDERER, Member.Field("previewViewModel"), AOD_WALLPAPER),
+        optional(PREVIEW_RENDERER, Member.Field("mainHandler"), AOD_WALLPAPER),
+        optional(PREVIEW_RENDERER, Member.Field("host"), AOD_WALLPAPER),
+        optional("$KEYGUARD.ui.viewmodel.KeyguardPreviewViewModel", Member.Field("interactor"), AOD_WALLPAPER),
+        optional("$KEYGUARD.domain.interactor.KeyguardPreviewInteractor", Member.Field("repository"), AOD_WALLPAPER),
+        optional("$KEYGUARD.data.repository.KeyguardPreviewRepository", Member.Field("request"), AOD_WALLPAPER),
 
         // Double tap to turn off screen: SystemUI's own gesture, its flag set from the stock setting.
         contract(TOUCH_HANDLING, method("onDoubleClick"), DOUBLE_TAP_TO_SLEEP),
@@ -234,6 +243,12 @@ object HostContracts {
         optional(USB_PORT_STATUS, method("getComplianceWarnings"), LOCK_ICON_VISUALIZER),
         optional(USB_PORT_STATUS, method("getContaminantDetectionStatus"), LOCK_ICON_VISUALIZER),
         optional(USB_PORT_STATUS, method("getCurrentPowerRole"), LOCK_ICON_VISUALIZER),
+        // The charge's line above SystemUI's own at the bottom; without these it is left out.
+        optional("$KEYGUARD.ui.view.KeyguardIndicationArea", null, LOCK_ICON_VISUALIZER),
+        optional(INDICATION_TEXT, Member.Method("switchIndication"), LOCK_ICON_VISUALIZER),
+        // The curves it moves with, for the line's turned-over switch; without them the line rises as SystemUI's does.
+        optional("com.android.app.animation.Interpolators", Member.Field("EMPHASIZED"), LOCK_ICON_VISUALIZER),
+        optional("com.android.app.animation.Interpolators", Member.Field("LINEAR_OUT_SLOW_IN"), LOCK_ICON_VISUALIZER),
     )
 
     val picker: List<HostContract> = clockPlugin(setOf(PICKER_CLOCKS, PICKER_CLOCK_SIZE, PICKER_CLOCK_POSITION)) + listOf(

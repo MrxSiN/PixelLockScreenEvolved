@@ -201,12 +201,57 @@ edge.
 **Reprocess wallpaper** asks first while a subject is found, since it throws
 that subject and any edits away.
 
-### Tilt motion
+### Layers and depth planes
+
+The photo is three layers, nearest first: the subject (the matte above), what
+the depth map finds near it (`DepthComposite.nearLayer`: no more than 60 steps
+out of 255 behind the subject's median depth, eased in over 16 steps either
+side, less the subject; only with **In front of the clock: Depth map**), and
+the rest. **Clock depth** (`DepthClockPlane`) stands the clock among them: in
+front of everything (nothing is erased from its time), behind the subject (as
+before), or behind the near layer too, which `DepthLayer` then erases from the
+time as well. The **Pick** tool of the subject's editor takes a whole subject
+(`SubjectComponents.subjectAt`) out from in front of the clock or puts it back,
+as one edit to undo, kept with the brushed edits.
+
+### Tilt motion and the moving photo
 
 With **Tilt motion** on, `host/MotionParallax` reads the game rotation vector
-(no magnetometer) and shifts a module clock's large face up to 12 dp sideways
-against the photo, measured from how the phone has been held over the last
-couple of seconds, so only movement shows. The lean is read from where "up"
+(no magnetometer), side to side and toward the face (`forwardTilt`), measured
+from how the phone has been held over the last couple of seconds, so only
+movement shows, and follows it on a critically damped spring a frame at a time,
+so the layers glide between the sensor's readings and back to rest as the lock
+screen goes. A change smaller than 1% of the full tilt is not followed: a still
+phone reads a little noise, and each move redraws the wallpaper. Each layer
+moves by its depth (`DepthPlanes`): the background 0, the near layer 0.6, the
+clock 2, 1 or 0.3 by its plane, the subject 1.4, times **Motion strength**
+(0.5 to 2 of 12 dp). The clock moves only sideways: its height is pinned every
+frame by its position.
+
+With **Move wallpaper layers** (`DepthParallaxWallpaper`), `host/ParallaxWallpaper`
+draws SystemUI's own wallpaper surface again while the layers are away from
+rest, on a thread of its own: the photo, the background filled in where the
+layers stood (`HoleFill`, push-pull at 384 px on the long side, from what is
+surely background), then the near layer and the subject, each the photo through
+its matte, moved. Back at rest it draws the photo once as SystemUI did and
+leaves the surface alone. The photo is kept as a hardware bitmap, at most 1.25x
+the screen's long side, only while chosen. No host method is hooked for it.
+The clock's cut-out moves with the subject (`ParallaxWallpaper.drawing`).
+
+MEASURED on the Pixel 8 Pro, `CP4A.261205.008.B2`, 2026-12-08: with a
+throwaway build faking a continuous tilt, the drawing thread used 0.52 s of CPU
+over 5 s at the display's rate; with the real build on a still phone, 0 s over
+5 s, and SystemUI's main thread 120 and 108 ticks per 5 s with Tilt motion on
+against 117 and 90 off (within the usual ±10% drift). Checked on screen
+recordings of that fake tilt: the subject moves against the background, the
+time's cut-out follows it, and the filled background shows only as a soft
+sliver at the subject's moving edge. The motion under a real hand was NOT RUN
+(the phone lay on a desk).
+
+Before 2026-12-08 the shift was the clock's alone, sideways, stepped at the
+sensor's rate.
+
+The lean is read from where "up"
 points in the phone's frame (`sideTilt`); `getOrientation`'s roll, used
 before, locks up as the phone stands upright, as it is held to read the lock
 screen, so small leans swung the clock to its ends and could wrap. The shift is

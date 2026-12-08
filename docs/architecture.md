@@ -26,7 +26,7 @@ the other and nothing else is stored.
 
 ### iOS clock font loading
 
-Both hosts use `clock/ios/IosClockFont.kt`. It tries the custom font override
+Both hosts use `clock/ios/IosClockFont.kt`. It tries the custom font
 in the host's `filesDir`, then `assets/fonts/AXS66Clock.otf` from the module APK,
 then `assets/fonts/Inter.ttf`. If all three fail, the view uses the Pixel's
 Google Sans Flex Clock numerals.
@@ -37,6 +37,31 @@ name, APK size and modification time. It detects support for `HGHT` by
 measuring a zero at two axis values. `IosTimeView` uses that axis for tall
 figures when present and stretches glyphs in the view for other fonts.
 
+A font imported from the Size tab goes through the module's own app (`font/`):
+`ClockFontImport` opens the system file picker, checks the file draws the time
+and keeps it; `ClockFontProvider` serves it read-only to SystemUI and Wallpaper
+& style alone. The picker opens the import for a result, which is what lets it
+see the module's app (it lacks `QUERY_ALL_PACKAGES`), and records the font's
+stamp and name in secure settings. `host/ClockTypeLook` follows those settings
+in each host: it copies a newly stamped font into the host's own file and sets
+every face that takes a `clock.ClockType` (weight, height, width, spacing,
+opacity, outline, gradient, alignment) in it. This all runs in the hosts and the
+module's APK, so it is Kotlin: neither XAX nor BBC can build into either.
+
+### iOS clock on the always-on display
+
+A style that says `choosesAodPlace` (the iOS clock) lets its always-on place be
+chosen on the Always-on display page (`host/PickerAlwaysOnDisplayPage`). Two
+`SecureChoice` settings hold the choice, and `host/IosAodLayout` follows them in
+SystemUI. With **Top**, `ClockFacePlacement` keeps the face's awake pin through
+the doze and walks it a few dp each minute against burn-in. With **Middle**, it
+hands the place to SystemUI, as every other clock does. `ModuleClockFaces.glanceTowardTop`
+then tells `ComposedSmartspacePlacement` how far to move At a Glance from under
+the clock to the scene's own place at the top, where that is chosen. The card
+keeps to the clock's bottom frame by frame; it glides only when its place leaps
+apart from the clock, and is never drawn over it. This is Kotlin for the same
+reason: it runs inside SystemUI and Wallpaper & style.
+
 ## Surviving host updates
 
 SystemUI and Wallpaper & style are private, shrunk code that changes every
@@ -45,7 +70,7 @@ monthly build. The module never assumes a member is there.
 | Part | Where | What it does |
 |---|---|---|
 | Contracts | `diagnostics/HostContracts.kt` | Every host class, method and field each feature looks up, per host, with the alternatives it falls back to and whether the feature can do without it. |
-| Renamed symbols | `diagnostics/HostContracts.kt` (`locators`), `core/DexLocator.kt`, `diagnostics/HostSymbols.kt` | Names a build tends to change (numbered Kotlin lambdas, methods Google rewrites) carry a fingerprint: the nested class holding given fields (or exactly those fields), optionally with a method calling a given method, or the method calling a given framework method. R8 merges lambdas of one shape, so the call or the exact fields are what tell them apart. Every host class lookup goes through `hostClass`. When the name misses, DexKit finds it in the host APK once per host build and caches it; the contract check counts it as a fallback and every lookup (`hostClass`, `hostMethod`) uses it. Zero or several matches leave the feature off. |
+| Renamed symbols | `diagnostics/HostContracts.kt` (`locators`), `core/DexLocator.kt`, `diagnostics/HostSymbols.kt` | Names a build tends to change (numbered Kotlin lambdas, methods Google rewrites) carry a fingerprint: the nested class holding given fields (or exactly those fields), optionally with a method calling a given method, or the method calling a given framework method. R8 merges lambdas of one shape, so the call or the exact fields are what tell them apart. Every host class lookup goes through `hostClass`. When the name misses, DexKit finds it in the host APK once per host build and caches it; the contract check counts it as resolved, noting the name it was located under, and every lookup (`hostClass`, `hostMethod`) uses it. Zero or several matches leave the feature off. |
 | Contract check | `diagnostics/ContractAnalyzer.kt` | Looks each contract up before any patch installs, walking the class and its superclasses as the features do. It reads the host through `HostTypes`, so the same check runs on a phone and on a desk. |
 | Feature gate | `diagnostics/FeatureGate.kt` | A feature missing a required member never installs its hooks. |
 | Feature faults | `diagnostics/FeatureFaults.kt`, `hook/FeatureHooks.kt` | A feature whose hooks keep throwing is stopped alone; the rest carry on. |
@@ -99,6 +124,7 @@ clock/                         clock styles and faces; knows nothing of SystemUI
   parts/                       what every face shares: numerals, date line, digit roll, thumbnails
   styles/                      one file per design
 host/                          adapters to SystemUI and Wallpaper & style, one patch per concern
+font/                          the module app's font import and the provider the hosts read it from
 hook/                          the hooking contract, over the libxposed API
 diagnostics/                   host contracts, their check, per-feature gating and the compatibility snapshot
 safemode/                      crash-loop detection and the Safe Mode switch

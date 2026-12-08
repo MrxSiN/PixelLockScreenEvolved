@@ -14,7 +14,7 @@ import android.graphics.drawable.Drawable
  */
 internal class EditorIcon(private val glyph: Glyph, color: Int) : Drawable() {
 
-    enum class Glyph { CLOSE, UNDO, REDO, ADD, ERASE, RESTORE, FIT, CHECK, COMPARE, RESET }
+    enum class Glyph { CLOSE, UNDO, REDO, ADD, ERASE, RESTORE, PICK, FIT, CHECK, COMPARE, RESET }
 
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
@@ -48,6 +48,11 @@ internal class EditorIcon(private val glyph: Glyph, color: Int) : Drawable() {
             Glyph.RESTORE -> {
                 arcTo(RectF(4.5f, 4.5f, 19.5f, 19.5f), -60f, -290f, true)
                 moveTo(16.5f, 3.5f); lineTo(16f, 6.8f); lineTo(19.3f, 7.3f)
+            }
+            Glyph.PICK -> {
+                // A finger's tap on a subject: a dot inside a ring.
+                addCircle(12f, 12f, 8f, Path.Direction.CW)
+                addCircle(12f, 12f, 2.5f, Path.Direction.CW)
             }
             Glyph.CHECK -> {
                 moveTo(5f, 12.5f); lineTo(9.5f, 17f); lineTo(19f, 7.5f)

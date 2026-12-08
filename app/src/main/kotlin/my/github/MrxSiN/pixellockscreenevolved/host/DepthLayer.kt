@@ -67,6 +67,10 @@ internal class DepthLayer(
     private val eraser = Eraser()
 
     private var cutout: Bitmap? = null
+
+    /** What the depth map finds near the subject ([DepthComposite.nearLayer]), at the photo's segmentation size, or null. */
+    private var near: Bitmap? = null
+    private var plane = DepthClockPlane.BEHIND_SUBJECT
     private var preview: Bitmap? = null
     private var previewing = false
     private var luma: LumaGrid? = null
@@ -141,10 +145,22 @@ internal class DepthLayer(
         BeforeEachDraw.follow(faceView, action = ::place)
     }
 
-    /** Shows [cutout], the subject's matte as big as the wallpaper surface, or nothing; [luma] is its photo's. */
-    fun show(cutout: Bitmap?, luma: LumaGrid?) {
+    /**
+     * Shows [cutout], the subject's matte as big as the wallpaper surface, or nothing, and [near], what is
+     * near it, at any size; [luma] is the photo's.
+     */
+    fun show(cutout: Bitmap?, luma: LumaGrid?, near: Bitmap? = null) {
         this.cutout = cutout
         this.luma = luma
+        this.near = near
+        measured.clear()
+        faceView.invalidate()
+    }
+
+    /** Stands the clock at [plane] among the photo's layers. */
+    fun setPlane(plane: DepthClockPlane) {
+        this.plane = plane
+        measured.clear()
         faceView.invalidate()
     }
 
@@ -178,6 +194,16 @@ internal class DepthLayer(
 
     /** Draws the cut-out, through [paint], where the wallpaper's own pixels are on screen, into [canvas] in [view]'s units. */
     private fun drawSubject(canvas: Canvas, view: View, paint: Paint) {
+        drawLayer(canvas, view, paint, cutout, DepthPlanes.SUBJECT)
+        // What the depth map finds near the subject stands in front of a clock behind it too, moved at its own depth.
+        if (!previewing && plane == DepthClockPlane.BEHIND_NEAR) drawLayer(canvas, view, paint, near, DepthPlanes.NEAR)
+    }
+
+    /**
+     * Draws [layer], one of the photo's layers, through [paint], where it is on screen: where the wallpaper's own
+     * pixels are, moved by the tilt as the photo's layers are moved ([ParallaxWallpaper]) where they are.
+     */
+    private fun drawLayer(canvas: Canvas, view: View, paint: Paint, layer: Bitmap?, depth: Float) {
         if (previewing) {
             val subject = preview ?: return
             // The picker spreads the photo it previews over the whole preview, so its subject is spread the same way.
@@ -187,18 +213,24 @@ internal class DepthLayer(
             canvas.drawBitmap(subject, subjectToView, paint)
             return
         }
-        val subject = cutout ?: return
+        val subject = layer ?: return
         val screen = faceView.resources.displayMetrics
         if (screenSize.width != screen.widthPixels || screenSize.height != screen.heightPixels) {
             screenSize = WallpaperPlacement.Size(screen.widthPixels, screen.heightPixels)
         }
-        if (subjectSize.width != subject.width || subjectSize.height != subject.height) {
-            subjectSize = WallpaperPlacement.Size(subject.width, subject.height)
+        // Placed as the surface is, whatever size the layer is kept at: the near layer is kept at the photo's segmentation size.
+        val surface = cutout ?: subject
+        if (subjectSize.width != surface.width || subjectSize.height != surface.height) {
+            subjectSize = WallpaperPlacement.Size(surface.width, surface.height)
         }
         val placed = feed.place(screenSize, subjectSize)
         subjectToView.setScale(placed.width / subject.width, placed.height / subject.height)
         subjectToView.postTranslate(placed.left, placed.top)
         subjectToView.postScale(placed.scale, placed.scale, placed.pivotX, placed.pivotY)
+        if (ParallaxWallpaper.drawing) {
+            val density = screen.density
+            subjectToView.postTranslate(MotionParallax.shiftX(depth, density), MotionParallax.shiftY(depth, density))
+        }
         subjectToView.postConcat(ViewBounds.fromWindow(view, windowToView))
         canvas.drawBitmap(subject, subjectToView, paint)
     }
@@ -217,7 +249,15 @@ internal class DepthLayer(
             return
         }
         // The clock follows the tilt whichever of it and the subject is in front, but not dozing or in a preview.
-        follow(if (face.followsMotion && !previewing && face.dozeFraction == 0f) MotionParallax.offsetFor(faceView) else 0f)
+        val tilting = face.followsMotion && !previewing && face.dozeFraction == 0f && MotionParallax.ask(faceView)
+        val density = faceView.resources.displayMetrics.density
+        val depth = DepthPlanes.clock(plane)
+        follow(if (tilting) MotionParallax.shiftX(depth, density) else 0f)
+        // A clock in front of everything has nothing erased from it; it only moves.
+        if (plane == DepthClockPlane.IN_FRONT && !previewing) {
+            detach()
+            return
+        }
 
         val time = ViewBounds.inAncestor(faceView, face.depthView, timeInFace, beforeDraw = true)
         // The subject is cut from the time only where the photo is seen: none on the always-on display, where
@@ -275,7 +315,8 @@ internal class DepthLayer(
      * Shifts the clock [shift] pixels across, as the phone's tilt asks ([MotionParallax]); only a clock that
      * follows it is moved. Added to the face's own translation rather than replacing it: a face may move
      * itself as well (the iOS face centres a time wider than its room), and setting it outright undid that
-     * before every frame.
+     * before every frame. Only across: the clock's height is pinned every frame by its position
+     * ([ClockFacePlacement]), so the up and down lean moves the photo's layers alone.
      */
     private fun follow(shift: Float) {
         if (!face.followsMotion || shift == tiltShift) return

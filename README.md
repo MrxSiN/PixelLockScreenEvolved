@@ -21,11 +21,13 @@
 
 - **Eight clock styles** in Wallpaper & style → **Clock**, beside Google's own: iOS, Hyper, Headline, Poster, One, Horizon, Dot and Cinema, each with Google's Style, Color and Size tabs and its own small face.
 - **Clock width, size and position:** the iOS width cuts, a size slider for every style, adaptive size, and a Position tab to drag the clock, snap it or turn it up to 90°.
-- **Depth effect:** the photo's subject stands in front of the time, found on the device. Optionally refined by a depth map, editable with a brush, and the time comes forward when it would be hard to read. It works with Google's clocks too.
-- **Always-on display:** keep the lock screen photo, in colour, greys or sparse dots of a size you choose.
+- **Your own clock font and type:** import a TTF or OTF font for the iOS clock and set its weight, height, width, spacing, opacity, outline, gradient and alignment, all in the clock's Size tab.
+- **Depth effect:** the photo's subject stands in front of the time, found on the device. Optionally refined by a depth map, editable with a brush or by picking whole subjects, and the time comes forward when it would be hard to read. The clock can stand in front of everything, behind the subject or behind whatever is near it too. It works with Google's clocks too.
+- **2.5D parallax:** as the phone tilts, the clock and the photo's own layers (the subject, what the depth map finds near it, and the background) move at their own depths, smoothly and as strongly as you choose. The sensor runs only while the lock screen shows and the phone moves.
+- **Always-on display:** keep the lock screen photo, in colour, greys or sparse dots of a size you choose, and choose where the iOS clock stands there: at the top as on iOS, or in the middle with At a Glance under it or at the top.
 - **Double tap** an empty space on the lock screen to turn the screen off.
 - **Music visualizer:** while media plays, the lock icon on the fingerprint sensor moves with the music, around it or across the screen, as bars, a wave or a halo, with a live preview, an optional minimal icon, and pulses, ripples and a shake for fingerprint and face unlock.
-- **Charging effects:** a Material wavy ring round the sensor filled to the battery's level, rippling faster with more power, with only what SystemUI's charging line does not say (watts, USB mode and speed, port warnings), and a still arc on the always-on display.
+- **Charging effects:** a Material wavy ring round the sensor filled to the battery's level, rippling faster with more power, with only what SystemUI's charging line does not say (power, current, temperature, USB mode and speed, port warnings) in one more line just above it, in its style, and a still arc on the always-on display.
 - **Compatibility & diagnostics:** every host member checked on the phone before anything installs, per-feature fallbacks, and Safe Mode after repeated crashes.
 
 Every setting in detail: [features](docs/features.md).
@@ -114,7 +116,7 @@ Taken on a Pixel 8 Pro running Android 17 QPR1. Open a section to see it.
 <tr>
 <td align="center" valign="top" width="25%"><img src="docs/screenshots/lock-visualizer-horizontal-bars.jpg" width="200" alt="Horizontal bars: either side, fading in from the sensor"><br><sub><b>Horizontal bars</b><br>either side, fading in from the sensor</sub></td>
 <td align="center" valign="top" width="25%"><img src="docs/screenshots/lock-visualizer-horizontal-wave.jpg" width="200" alt="Horizontal wave: a ripple running outward"><br><sub><b>Horizontal wave</b><br>a ripple running outward</sub></td>
-<td align="center" valign="top" width="25%"><img src="docs/screenshots/lock-charging.jpg" width="200" alt="Charging: a wavy ring at the level, the watts over it"><br><sub><b>Charging</b><br>a wavy ring at the level, the watts over it</sub></td>
+<td align="center" valign="top" width="25%"><img src="docs/screenshots/lock-charging.jpg" width="200" alt="Charging: a wavy ring at the level, the charge details over it"><br><sub><b>Charging</b><br>a wavy ring at the level, the charge details over it</sub></td>
 <td align="center" valign="top" width="25%"><img src="docs/screenshots/aod-visualizer.jpg" width="200" alt="Always-on display: still, thin and dimmed"><br><sub><b>Always-on display</b><br>still, thin and dimmed</sub></td>
 </tr>
 </table>
@@ -143,7 +145,7 @@ Taken on a Pixel 8 Pro running Android 17 QPR1. Open a section to see it.
 <table>
 <tr>
 <td align="center" valign="top" width="25%"><img src="docs/screenshots/picker-lock-screen.png" width="200" alt="Lock screen: the module's entries"><br><sub><b>Lock screen</b><br>the module's entries</sub></td>
-<td align="center" valign="top" width="25%"><img src="docs/screenshots/page-always-on-display.png" width="200" alt="Always-on display: appearance and dot size"><br><sub><b>Always-on display</b><br>appearance and dot size</sub></td>
+<td align="center" valign="top" width="25%"><img src="docs/screenshots/page-always-on-display.png" width="200" alt="Always-on display: pinned preview and appearance tiles"><br><sub><b>Always-on display</b><br>live preview and appearances</sub></td>
 <td align="center" valign="top" width="25%"><img src="docs/screenshots/page-diagnostics.png" width="200" alt="Diagnostics: every feature checked on your build"><br><sub><b>Diagnostics</b><br>every feature checked on your build</sub></td>
 </tr>
 <tr>
@@ -168,6 +170,7 @@ Needs a Pixel on Android 17 QPR1 (API 37), and root for the framework. The modul
 
 | Build | Android | Status |
 |---|---|---|
+| `CP4A.261205.008.B2` | 17 QPR1, December 2026 | ✅ Verified; every contract checked in CI |
 | `CP4A.261105.040.A1` | 17 QPR1, November 2026 | ✅ Verified; every contract checked in CI, three renamed members found with DexKit |
 | `CP3A.261005.005` | 17 QPR1, October 2026 | ✅ Verified |
 | `CP3A.260905.009` | 17 QPR1, September 2026 | ✅ Verified |

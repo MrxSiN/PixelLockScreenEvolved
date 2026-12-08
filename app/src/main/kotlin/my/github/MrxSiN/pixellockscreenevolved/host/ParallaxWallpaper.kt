@@ -1,0 +1,229 @@
+package my.github.MrxSiN.pixellockscreenevolved.host
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffXfermode
+import android.graphics.Rect
+import android.os.Handler
+import android.os.HandlerThread
+import android.os.Looper
+
+import java.util.concurrent.atomic.AtomicBoolean
+
+import my.github.MrxSiN.pixellockscreenevolved.core.Logger
+
+/**
+ * The lock screen photo in layers that move with the phone's tilt, each at its own depth ([DepthPlanes]):
+ * the far background still, what the depth map finds near the subject a little, the subject most, and
+ * where they move off, the background filled in behind them ([DepthScene.background]).
+ *
+ * SystemUI's still wallpaper draws the photo once, on its own surface. While the layers are away from rest
+ * ([MotionParallax]) that surface is drawn again here, on a thread of its own, the photo and then each
+ * layer over it, moved; back at rest it is drawn once more as SystemUI drew it, and left alone. No host
+ * method is called or hooked for it: only the surface the engine draws on ([LockWallpaperFeed.surface]).
+ * Should SystemUI draw at the same moment, the surface is already held and this frame is skipped; the
+ * engine's own draw is only ever of the photo at rest, and the next tilt draws over it.
+ *
+ * Kept only while chosen ([DepthParallaxWallpaper]) with the tilt motion on: then the photo is held as a
+ * hardware bitmap, at most a little larger than the screen.
+ */
+internal class ParallaxWallpaper(private val feed: LockWallpaperFeed, private val logger: Logger) : LockWallpaperFeed.Listener {
+
+    private val main = Handler(Looper.getMainLooper())
+    private val render: Handler by lazy { Handler(HandlerThread(THREAD).apply { start() }.looper) }
+
+    // On the render thread.
+    private var photo: Bitmap? = null
+    private var wide = false
+    private var layers: DepthScene? = null
+    private var drawnAway = false
+    private val frame = Rect()
+
+    // On the main thread.
+    private var chosen = false
+    private var watching = false
+    private var context: Context? = null
+    private var scene: DepthScene? = null
+
+    /** The latest shift for a layer of depth 1, in surface pixels, for the render thread to take. */
+    @Volatile private var shiftX = 0f
+    @Volatile private var shiftY = 0f
+    private val posted = AtomicBoolean(false)
+
+    init {
+        MotionParallax.addFrameListener(::onFrame)
+    }
+
+    /** The photo's layers from the depth effect ([KeyguardDepthEffect.addSceneListener]); on the main thread. */
+    fun onScene(layers: DepthScene?, context: Context) {
+        this.context = context
+        watch(context)
+        scene = layers
+        render.post { this.layers = layers }
+        update()
+    }
+
+    override fun onPhoto(photo: Bitmap, surface: WallpaperPlacement.Size, key: String, context: Context) {
+        if (!chosen) return
+        take(photo, context)
+    }
+
+    /** Keeps a copy of [source], the engine's, which it may let go once this returns. */
+    private fun take(source: Bitmap, context: Context) {
+        val screen = context.resources.displayMetrics
+        val most = maxOf(screen.widthPixels, screen.heightPixels) * MOST_OVER_SCREEN
+        val scale = minOf(1f, most / maxOf(source.width, source.height))
+        val sized = if (scale < 1f) Bitmap.createScaledBitmap(source, (source.width * scale).toInt(), (source.height * scale).toInt(), true) else source
+        val kept = sized.copy(Bitmap.Config.HARDWARE, false)
+        if (sized !== source) sized.recycle()
+        if (kept == null) return logger.warn("The lock screen photo could not be kept for its layers")
+        val gamut = source.colorSpace?.isSrgb == false && context.display?.isWideColorGamut == true
+        render.post {
+            photo = kept
+            wide = gamut
+        }
+    }
+
+    private fun watch(context: Context) {
+        if (watching) return
+        watching = true
+        val resolver = context.contentResolver
+        val follow = {
+            val now = DepthParallaxWallpaper.isOn(resolver) && DepthMotionSetting.isOn(resolver)
+            if (now != chosen) {
+                chosen = now
+                if (now) readPhoto(context) else render.post { photo = null }
+                update()
+            }
+        }
+        DepthParallaxWallpaper.observe(resolver, follow)
+        DepthMotionSetting.observe(resolver, follow)
+    }
+
+    /** Reads the photo SystemUI draws now, as when the layers are chosen after it was drawn; off the main thread. */
+    private fun readPhoto(context: Context) {
+        render.post {
+            runCatching {
+                feed.photo()?.let { take(it, context) }
+            }.onFailure { logger.warn("The lock screen photo could not be read for its layers", it) }
+        }
+    }
+
+    /** Whether the layers can be drawn: chosen, with the subject found. */
+    private fun update() {
+        val ready = chosen && scene?.background != null
+        if (drawing != ready) {
+            drawing = ready
+            if (!ready) post(0f, 0f)
+        }
+    }
+
+    /** A frame of the tilt; on the main thread. */
+    private fun onFrame() {
+        if (!drawing) return
+        val surface = scene?.front ?: return
+        val metrics = context?.resources?.displayMetrics ?: return
+        val screen = WallpaperPlacement.Size(metrics.widthPixels, metrics.heightPixels)
+        val placed = feed.place(screen, WallpaperPlacement.Size(surface.width, surface.height))
+        // Screen pixels to the surface's: the window manager scales the surface to the screen, and zooms it.
+        val toSurface = surface.width / (placed.width * placed.scale)
+        val density = metrics.density
+        post(MotionParallax.shiftX(1f, density) * toSurface, MotionParallax.shiftY(1f, density) * toSurface)
+    }
+
+    private fun post(x: Float, y: Float) {
+        shiftX = x
+        shiftY = y
+        if (posted.compareAndSet(false, true)) render.post(draw)
+    }
+
+    private val draw = Runnable {
+        posted.set(false)
+        val x = shiftX
+        val y = shiftY
+        val away = x != 0f || y != 0f
+        // At rest, once it is as SystemUI drew it, the surface is left alone.
+        if (!away && !drawnAway) return@Runnable
+        runCatching { if (drawFrame(x, y)) drawnAway = away }
+            .onFailure { logger.warn("The lock screen photo could not be drawn in layers", it) }
+    }
+
+    /** Draws the photo, its layers moved by [x] and [y] times their depth; false where the surface could not be had. */
+    private fun drawFrame(x: Float, y: Float): Boolean {
+        val picture = photo ?: return false
+        val holder = feed.surface() ?: return false
+        val surface = holder.surface ?: return false
+        if (!surface.isValid) return false
+        frame.set(holder.surfaceFrame)
+        if (frame.isEmpty) return false
+        val canvas = try {
+            (if (wide) WIDE_CANVAS?.invoke(surface) as Canvas? else null) ?: surface.lockHardwareCanvas()
+        } catch (_: IllegalStateException) {
+            // SystemUI is drawing the photo itself just now.
+            return false
+        } catch (_: IllegalArgumentException) {
+            return false
+        } catch (error: java.lang.reflect.InvocationTargetException) {
+            if (error.cause is IllegalStateException) return false
+            throw error
+        }
+        try {
+            canvas.drawBitmap(picture, null, frame, PHOTO)
+            val scene = layers
+            if ((x != 0f || y != 0f) && scene != null) drawLayers(canvas, picture, scene, x, y)
+        } finally {
+            surface.unlockCanvasAndPost(canvas)
+        }
+        return true
+    }
+
+    private fun drawLayers(canvas: Canvas, picture: Bitmap, scene: DepthScene, x: Float, y: Float) {
+        val background = scene.background
+        val holes = scene.holes
+        if (background != null && holes != null) {
+            val saved = canvas.saveLayer(null, null)
+            canvas.drawBitmap(background, null, frame, PHOTO)
+            canvas.drawBitmap(holes, null, frame, KEEP)
+            canvas.restoreToCount(saved)
+        }
+        // ponytail: whole-surface layers, three a frame while tilting; bound each to its matte's box if the GPU minds.
+        scene.near?.let { drawLayer(canvas, picture, it, x * DepthPlanes.NEAR, y * DepthPlanes.NEAR) }
+        drawLayer(canvas, picture, scene.front, x * DepthPlanes.SUBJECT, y * DepthPlanes.SUBJECT)
+    }
+
+    /** The photo where [matte] says, moved by [dx] and [dy]. */
+    private fun drawLayer(canvas: Canvas, picture: Bitmap, matte: Bitmap, dx: Float, dy: Float) {
+        val saved = canvas.saveLayer(null, null)
+        canvas.translate(dx, dy)
+        canvas.drawBitmap(picture, null, frame, PHOTO)
+        canvas.drawBitmap(matte, null, frame, KEEP)
+        canvas.restoreToCount(saved)
+    }
+
+    companion object {
+        /** Whether the photo's layers are moved with the tilt, so the clock's cut-out of them is moved too ([DepthLayer]). */
+        @Volatile var drawing = false
+            private set
+
+        private const val THREAD = "PixelLockScreenEvolved.parallax"
+
+        /**
+         * `Surface.lockHardwareWideColorGamutCanvas`, hidden from apps, which SystemUI's wallpaper draws a wide
+         * gamut photo with; null where the platform has none, and the photo is drawn in sRGB.
+         */
+        private val WIDE_CANVAS by lazy(LazyThreadSafetyMode.PUBLICATION) {
+            runCatching { android.view.Surface::class.java.getMethod("lockHardwareWideColorGamutCanvas") }.getOrNull()
+        }
+
+        /** The most the photo is kept at, against the screen's long side: enough for the window manager's zoom. */
+        private const val MOST_OVER_SCREEN = 1.25f
+
+        private val PHOTO = Paint(Paint.FILTER_BITMAP_FLAG)
+
+        /** Keeps what is drawn only where a matte is. */
+        private val KEEP = Paint(Paint.FILTER_BITMAP_FLAG).apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN) }
+    }
+}

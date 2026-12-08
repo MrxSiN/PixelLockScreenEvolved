@@ -1,6 +1,5 @@
 package my.github.MrxSiN.pixellockscreenevolved.host
 
-import android.animation.LayoutTransition
 import android.content.ContentResolver
 import android.content.Context
 import android.view.View
@@ -31,8 +30,6 @@ internal class PickerVisualizerPage(private val rows: PickerRows) {
         val toggle = rows.switchAtEnd(switchRow, VisualizerSetting.isOn(resolver)) { VisualizerSetting.set(resolver, it) }
         rows.setEnabled(switchRow, unavailable == null)
 
-        // The sections below the switch come and go with it; the rest ease into place.
-        page.content.layoutTransition = LayoutTransition()
         val preview = PickerVisualizerPreview(context)
         page.content.addView(preview, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, PickerRows.dp(context, PREVIEW_HEIGHT_DP)).apply {
             topMargin = PickerRows.dp(context, PREVIEW_GAP_DP)
@@ -41,24 +38,22 @@ internal class PickerVisualizerPage(private val rows: PickerRows) {
         val styles = page.choices(STYLE_TITLE, VisualizerStyle.entries, { it.title }, { it.description }) { VisualizerStyle.put(resolver, it) }
         val colors = page.choices(COLOR_TITLE, VisualizerColor.entries, { it.title }, { it.description }) { VisualizerColor.put(resolver, it) }
 
-        val iconTitle = rows.sectionTitle(context, ICON_TITLE).also(page.content::addView)
         val iconGroup = rows.group(context)
         val minimalRow = rows.row(iconGroup, MINIMAL_TITLE, MINIMAL_DESCRIPTION) ?: return
         val aodRow = rows.row(iconGroup, AOD_TITLE, AOD_DESCRIPTION) ?: return
         iconGroup.addView(minimalRow.view)
         iconGroup.addView(aodRow.view)
         rows.shape(iconGroup)
-        page.content.addView(iconGroup)
+        val icon = page.section(ICON_TITLE, iconGroup)
         val minimalSwitch = rows.switchAtEnd(minimalRow, VisualizerMinimalIcon.isOn(resolver)) { VisualizerMinimalIcon.set(resolver, it) }
         val aodSwitch = rows.switchAtEnd(aodRow, VisualizerAodSetting.isOn(resolver)) { VisualizerAodSetting.set(resolver, it) }
 
-        val tuning = rows.sectionTitle(context, TUNING_TITLE).also(page.content::addView)
         val cards = VisualizerStep.all.map { step ->
             StepSliderCard(rows, context, step.title, step.labels, step.low, step.high, step.get(resolver)).also { card ->
                 // The name follows every stop the finger crosses; the setting, and so the preview and the lock screen, the one let go on.
                 card.slider.onStop = card::show
                 card.slider.onChosen = { step.put(resolver, it) }
-                page.content.addView(card.view, matchWidth(CARD_GAP_DP))
+                card.view.layoutParams = matchWidth(CARD_GAP_DP)
                 page.keep(step.observe(resolver) {
                     val stored = step.get(resolver)
                     if (!card.slider.isDragging && stored != card.slider.stop) {
@@ -69,6 +64,11 @@ internal class PickerVisualizerPage(private val rows: PickerRows) {
                 })
             }
         }
+        // Fine tuning is folded away at first: the look is chosen above it.
+        val tuning = page.section(TUNING_TITLE, *cards.map { it.view }.toTypedArray(), collapsed = true)
+        page.resetRow(TITLE, listOf(
+            VisualizerLayout.setting, VisualizerStyle.setting, VisualizerColor.setting, VisualizerMinimalIcon, VisualizerAodSetting,
+        ) + VisualizerStep.all.map { it.setting })
 
         fun render() {
             val on = VisualizerSetting.isOn(resolver)
@@ -80,7 +80,9 @@ internal class PickerVisualizerPage(private val rows: PickerRows) {
             layouts.render(VisualizerLayout.get(resolver), shown)
             styles.render(VisualizerStyle.get(resolver), shown)
             colors.render(VisualizerColor.get(resolver), shown)
-            (listOf(preview, iconTitle, iconGroup, tuning) + cards.map { it.view }).forEach { it.visibility = shown }
+            preview.visibility = shown
+            icon.shown = shown == View.VISIBLE
+            tuning.shown = shown == View.VISIBLE
             preview.read(resolver)
         }
         listOf(VisualizerSetting, VisualizerMinimalIcon, VisualizerAodSetting).forEach { page.keep(it.observe(resolver, ::render)) }
@@ -101,7 +103,7 @@ internal class PickerVisualizerPage(private val rows: PickerRows) {
         private const val MINIMAL_TITLE = "Minimal icon while playing"
         private const val MINIMAL_DESCRIPTION = "The circle fades and the lock shrinks. Both come back for fingerprint and face unlock"
         private const val AOD_TITLE = "On always-on display"
-        private const val AOD_DESCRIPTION = "A still, thin visualizer while music plays. Nothing is captured"
+        private const val AOD_DESCRIPTION = "A dim, still visualizer while music plays"
         private const val TUNING_TITLE = "Tuning"
         private const val PREVIEW_HEIGHT_DP = 220f
         private const val PREVIEW_GAP_DP = 16f

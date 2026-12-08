@@ -18,6 +18,8 @@ class IosClockStyle : ClockStyle {
     override val description: String = "iOS style clock with the date above the time"
     override val isResizable: Boolean = true
     override val isWidthAdjustable: Boolean = true
+    override val isTypeable: Boolean = true
+    override val choosesAodPlace: Boolean = true
 
     /** Four, from the iOS default clock to the tallest iOS 26 clock ([IosClockScale]). */
     override val sizeSteps: Int = 4

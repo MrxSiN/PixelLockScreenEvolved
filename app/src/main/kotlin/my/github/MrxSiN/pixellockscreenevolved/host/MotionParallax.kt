@@ -8,32 +8,39 @@ import android.hardware.SensorManager
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.view.Choreographer
 import android.view.View
 
 import java.lang.ref.WeakReference
+import java.util.concurrent.CopyOnWriteArrayList
 
+import kotlin.math.abs
 import kotlin.math.asin
+import kotlin.math.atan2
 
 import my.github.MrxSiN.pixellockscreenevolved.motion.SystemMotion
 
 /**
- * The clock's shift against the photo as the phone tilts, so the time seems to
- * float between the photo's subject and what is behind it.
+ * How the phone's tilt moves the lock screen's layers against each other, so the time and the photo's
+ * subject seem to stand at their own depths: the clock ([DepthLayer]) and, where chosen, the photo's own
+ * layers ([ParallaxWallpaper]), each by its depth ([DepthPlanes]) times how strong the motion is
+ * ([DepthMotionIntensity]).
  *
- * The phone's tilt from side to side is read from the game rotation vector, the
- * sensor fusion that needs no magnetometer, measured from where the phone has
- * been held lately: holding it at a slant settles back to the middle over a
- * couple of seconds, and only the movement shows. The sensor listens only while
- * a clock asks for the shift ([offsetFor]) before each frame, and stops a moment
- * after the last ask, so a dark screen or a closed lock screen costs nothing.
- * Off with the setting ([DepthMotionSetting]) or with animations off.
+ * The phone's lean, side to side and toward or away from the face, is read from the game rotation vector,
+ * the sensor fusion that needs no magnetometer, measured from where the phone has been held lately:
+ * holding it at a slant settles back to the middle over a couple of seconds, and only the movement shows.
+ * The lean is followed on a critically damped spring, a frame at a time ([Choreographer]), so the layers
+ * glide between the sensor's readings rather than step, and glide back to rest as the lock screen goes.
+ * The sensor listens only while a clock asks ([ask]) before its frames, and stops a moment after the last
+ * ask, so a dark screen or a closed lock screen costs nothing. Off with the setting ([DepthMotionSetting])
+ * or with animations off.
  */
 internal object MotionParallax : SensorEventListener {
 
-    /** The widest the clock moves either way, in dp. */
+    /** The widest the clock behind the subject moves either way at the standard strength, in dp. */
     private const val SHIFT_DP = 12f
 
-    /** The tilt, in radians, that moves the clock all the way. */
+    /** The tilt, in radians, that moves everything all the way. */
     private const val FULL_TILT = 0.35f
 
     /** How fast the middle follows how the phone is held, per second. */
@@ -42,6 +49,19 @@ internal object MotionParallax : SensorEventListener {
     /** How long after the last ask the sensor stops. */
     private const val IDLE_MS = 1_500L
 
+    /** How long after the last ask the layers still follow the tilt, before they glide back to rest. */
+    private const val FOLLOW_MS = 250L
+
+    /** How firmly the layers follow the lean: settled in about a quarter of a second, smoothing the sensor's steps. */
+    private const val STIFFNESS = 220f
+    private const val SETTLED = 0.001f
+
+    /**
+     * How far the lean must move from where the layers are before they follow, as a share of the full tilt: a
+     * phone held still reads a little noise, and each frame the layers move redraws the wallpaper.
+     */
+    private const val DEAD_BAND = 0.01f
+
     private val main = Handler(Looper.getMainLooper())
     private var sensors: SensorManager? = null
     private var listening = false
@@ -49,10 +69,27 @@ internal object MotionParallax : SensorEventListener {
     private var watching = false
     private var lastAsk = 0L
     private var lastEvent = 0L
-    private var centre = Float.NaN
-    private var tilt = 0f
+    private var lastFrame = 0L
+    private var framing = false
+    private var centreX = Float.NaN
+    private var centreY = Float.NaN
+    private var tiltX = 0f
+    private var tiltY = 0f
+    private val springX = SpringFollower(STIFFNESS)
+    private val springY = SpringFollower(STIFFNESS)
+
+    /** The lean followed now, each from -1 to 1. */
+    private var shareX = 0f
+    private var shareY = 0f
+
+    /** How strong the motion is ([DepthMotionIntensity]), and so how far a layer of depth 1 moves, in dp. */
+    private var reach = SHIFT_DP
+
     /** The clocks following the tilt, walked by index: it runs on every frame and every sensor event. */
     private val views = ArrayList<WeakReference<View>>()
+
+    /** Told on the main thread of every frame the layers move on, the last one back at rest included. */
+    private val frameListeners = CopyOnWriteArrayList<() -> Unit>()
 
     private val rotation = FloatArray(9)
 
@@ -62,12 +99,20 @@ internal object MotionParallax : SensorEventListener {
         }
     }
 
-    /** How far, in pixels, [view] is shifted now; asked before each of its frames, on the main thread. */
-    fun offsetFor(view: View): Float {
+    private val frame = Choreographer.FrameCallback { step() }
+
+    /** Whether the layers are away from rest. */
+    val moving: Boolean get() = shareX != 0f || shareY != 0f
+
+    /**
+     * Says [view], a clock, is on screen and follows the tilt, and starts the sensor if it is off; asked
+     * before each of its frames, on the main thread. False where the motion is off.
+     */
+    fun ask(view: View): Boolean {
         watch(view.context)
         if (!enabled || SystemMotion.isReduced) {
             stop()
-            return 0f
+            return false
         }
         lastAsk = SystemClock.uptimeMillis()
         if (!follows(view)) {
@@ -75,18 +120,28 @@ internal object MotionParallax : SensorEventListener {
             views += WeakReference(view)
         }
         start(view.context)
-        if (centre.isNaN()) return 0f
-        val share = ((tilt - centre) / FULL_TILT).coerceIn(-1f, 1f)
-        return -share * SHIFT_DP * view.resources.displayMetrics.density
+        return true
+    }
+
+    /** How far, in pixels at [density], a layer of [depth] ([DepthPlanes]) is moved across now. */
+    fun shiftX(depth: Float, density: Float): Float = -shareX * reach * depth * density
+
+    /** How far, in pixels at [density], a layer of [depth] is moved down now. */
+    fun shiftY(depth: Float, density: Float): Float = -shareY * reach * depth * density
+
+    fun addFrameListener(listener: () -> Unit) {
+        frameListeners += listener
     }
 
     private fun watch(context: Context) {
         if (watching) return
         watching = true
-        DepthMotionSetting.watch(context.contentResolver) { on ->
+        val resolver = context.contentResolver
+        DepthMotionSetting.watch(resolver) { on ->
             enabled = on
-            invalidateAll()
+            if (!on) stop()
         }
+        DepthMotionIntensity.observe(resolver) { reach = SHIFT_DP * DepthMotionIntensity.scale(DepthMotionIntensity.get(resolver)) }
     }
 
     private fun start(context: Context) {
@@ -94,18 +149,31 @@ internal object MotionParallax : SensorEventListener {
         val manager = sensors ?: context.getSystemService(SensorManager::class.java).also { sensors = it } ?: return
         val sensor = manager.getDefaultSensor(Sensor.TYPE_GAME_ROTATION_VECTOR) ?: return
         listening = manager.registerListener(this, sensor, SensorManager.SENSOR_DELAY_UI, main)
-        centre = Float.NaN
+        centreX = Float.NaN
+        centreY = Float.NaN
         lastEvent = 0L
         main.postDelayed(idle, IDLE_MS)
     }
 
+    /** Stops the sensor; the layers glide back to rest, or are put there at once with animations off. */
     private fun stop() {
-        if (!listening) return
-        listening = false
-        sensors?.unregisterListener(this)
-        main.removeCallbacks(idle)
-        centre = Float.NaN
-        invalidateAll()
+        if (listening) {
+            listening = false
+            sensors?.unregisterListener(this)
+            main.removeCallbacks(idle)
+            centreX = Float.NaN
+            centreY = Float.NaN
+        }
+        if (!moving) return
+        if (!enabled || SystemMotion.isReduced) {
+            springX.jumpTo(0f)
+            springY.jumpTo(0f)
+            shareX = 0f
+            shareY = 0f
+            notifyFrame()
+        } else {
+            schedule()
+        }
     }
 
     private fun follows(view: View): Boolean {
@@ -113,18 +181,61 @@ internal object MotionParallax : SensorEventListener {
         return false
     }
 
-    private fun invalidateAll() {
+    private fun schedule() {
+        if (framing) return
+        framing = true
+        lastFrame = 0L
+        Choreographer.getInstance().postFrameCallback(frame)
+    }
+
+    /** One frame of the spring toward the lean, or toward rest once no clock asks. */
+    private fun step() {
+        framing = false
+        val now = SystemClock.uptimeMillis()
+        val seconds = if (lastFrame == 0L) 1 / 60f else ((now - lastFrame) / 1000f).coerceAtMost(0.1f)
+        lastFrame = now
+        val following = following(now)
+        val targetX = if (following) targetX() else 0f
+        val targetY = if (following) targetY() else 0f
+        shareX = springX.follow(targetX, SystemMotion.scaled(seconds))
+        shareY = springY.follow(targetY, SystemMotion.scaled(seconds))
+        val settled = abs(shareX - targetX) < SETTLED && abs(shareY - targetY) < SETTLED
+        if (settled) {
+            springX.jumpTo(targetX)
+            springY.jumpTo(targetY)
+            shareX = targetX
+            shareY = targetY
+        }
+        notifyFrame()
+        if (!settled) {
+            framing = true
+            Choreographer.getInstance().postFrameCallback(frame)
+        }
+    }
+
+    private fun following(now: Long): Boolean = listening && now - lastAsk < FOLLOW_MS && !centreX.isNaN()
+
+    private fun targetX(): Float = ((tiltX - centreX) / FULL_TILT).coerceIn(-1f, 1f)
+
+    private fun targetY(): Float = ((tiltY - centreY) / FULL_TILT).coerceIn(-1f, 1f)
+
+    private fun notifyFrame() {
         for (i in views.indices) views[i].get()?.invalidate()
+        frameListeners.forEach { it() }
     }
 
     override fun onSensorChanged(event: SensorEvent) {
         SensorManager.getRotationMatrixFromVector(rotation, event.values)
-        tilt = sideTilt(rotation)
+        tiltX = sideTilt(rotation)
+        tiltY = forwardTilt(rotation)
         val now = SystemClock.uptimeMillis()
         val seconds = if (lastEvent == 0L) 0f else ((now - lastEvent) / 1000f).coerceAtMost(0.2f)
         lastEvent = now
-        centre = if (centre.isNaN()) tilt else centre + (tilt - centre) * (RECENTRE_PER_SECOND * seconds).coerceAtMost(1f)
-        invalidateAll()
+        val pull = (RECENTRE_PER_SECOND * seconds).coerceAtMost(1f)
+        centreX = if (centreX.isNaN()) tiltX else centreX + (tiltX - centreX) * pull
+        centreY = if (centreY.isNaN()) tiltY else centreY + (tiltY - centreY) * pull
+        val far = !following(now) || abs(targetX() - shareX) > DEAD_BAND || abs(targetY() - shareY) > DEAD_BAND
+        if (far || moving && !following(now)) schedule()
     }
 
     override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
@@ -138,3 +249,10 @@ internal object MotionParallax : SensorEventListener {
  * lock screen: small leans swung it to its ends, and it wrapped through ±π.
  */
 internal fun sideTilt(rotation: FloatArray): Float = asin((-rotation[6]).coerceIn(-1f, 1f))
+
+/**
+ * How far the phone leans back, its top away from the face, in radians: the angle of "up" within the
+ * screen's y and z axes, 0 held upright and π/2 flat on its back. Read as an angle rather than an arcsine,
+ * so it moves evenly through upright, where the phone is held to read the lock screen.
+ */
+internal fun forwardTilt(rotation: FloatArray): Float = atan2(rotation[8], rotation[7])

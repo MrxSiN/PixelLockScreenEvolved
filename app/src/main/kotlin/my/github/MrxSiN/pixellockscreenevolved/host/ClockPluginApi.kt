@@ -244,11 +244,34 @@ internal class ClockPluginApi private constructor(private val classLoader: Class
 
     fun clockId(settings: Any): String? = settingsClockId.invoke(settings) as String?
 
-    /** The view of a live `ClockController`'s large face, whoever provides it. */
     /** The views of a live `ClockController`'s faces, large first, whoever provides it. */
     fun faceViews(controller: Any): List<View> = listOf(controllerLargeClock, controllerSmallClock)
         .mapNotNull { face -> face.invoke(controller)?.let { faceControllerView.invoke(it) as? View } }
         .distinct()
+
+    // Only the always-on display previews use these; looked up when the first is drawn, not as hooks install.
+    private val controllerInitialize by lazy(LazyThreadSafetyMode.NONE) { controllerType.methods.firstOrNull { it.name == "initialize" } }
+    private val faceAnimations by lazy(LazyThreadSafetyMode.NONE) { method(faceControllerType, "getAnimations") }
+    private val animationsDoze by lazy(LazyThreadSafetyMode.NONE) { method(animationsType, "doze", Float::class.java) }
+
+    private fun method(type: Class<*>, name: String, vararg parameters: Class<*>): Method? =
+        runCatching { type.getMethod(name, *parameters) }.getOrNull()
+
+    /**
+     * Puts a live `ClockController`'s faces on the always-on display, dark and fully dozing, as SystemUI does there,
+     * whoever provides it.
+     */
+    fun doze(controller: Any) {
+        controllerInitialize?.let { initialize ->
+            // initialize(isDarkTheme, dozeFraction[, foldFraction]): as many fractions as this build takes.
+            val args = arrayOf<Any>(true, 1f, 0f).copyOf(initialize.parameterCount)
+            runCatching { initialize.invoke(controller, *args) }
+        }
+        listOf(controllerLargeClock, controllerSmallClock).forEach { face ->
+            val animations = face.invoke(controller)?.let { faceAnimations?.invoke(it) } ?: return@forEach
+            runCatching { animationsDoze?.invoke(animations, 1f) }
+        }
+    }
 
     /** The id a live `ClockController` reports, whoever provides it. */
     fun controllerClockId(controller: Any): String? =

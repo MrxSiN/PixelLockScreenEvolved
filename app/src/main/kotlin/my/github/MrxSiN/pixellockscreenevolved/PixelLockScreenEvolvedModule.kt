@@ -37,10 +37,12 @@ import my.github.MrxSiN.pixellockscreenevolved.host.KeyguardSmallClockBand
 import my.github.MrxSiN.pixellockscreenevolved.host.KeyguardClockSizeMotion
 import my.github.MrxSiN.pixellockscreenevolved.host.KeyguardDepthEffect
 import my.github.MrxSiN.pixellockscreenevolved.host.KeyguardDoubleTapToSleep
+import my.github.MrxSiN.pixellockscreenevolved.host.KeyguardAodPreview
 import my.github.MrxSiN.pixellockscreenevolved.host.KeyguardPreviewWallpapers
 import my.github.MrxSiN.pixellockscreenevolved.host.KeyguardSmartspacePlacement
 import my.github.MrxSiN.pixellockscreenevolved.host.LockIconVisualizer
 import my.github.MrxSiN.pixellockscreenevolved.host.LockWallpaperFeed
+import my.github.MrxSiN.pixellockscreenevolved.host.ParallaxWallpaper
 import my.github.MrxSiN.pixellockscreenevolved.clock.ios.IosClockFont
 import my.github.MrxSiN.pixellockscreenevolved.host.PickerClockPatches
 import my.github.MrxSiN.pixellockscreenevolved.host.SafeModeNotice
@@ -103,6 +105,7 @@ class PixelLockScreenEvolvedModule : XposedModule() {
     override fun onModuleLoaded(param: ModuleLoadedParam) {
         processName = param.processName
         IosClockFont.apk = moduleApplicationInfo.sourceDir
+        IosClockFont.modulePackage = moduleApplicationInfo.packageName
     }
 
     override fun onPackageReady(param: PackageReadyParam) {
@@ -140,6 +143,7 @@ class PixelLockScreenEvolvedModule : XposedModule() {
 
     override fun onHotReloaded(param: HotReloadedParam) {
         IosClockFont.apk = moduleApplicationInfo.sourceDir
+        IosClockFont.modulePackage = moduleApplicationInfo.packageName
         (param.savedInstanceState as? List<*>).orEmpty().filterIsInstance<Map<*, *>>().forEach { saved ->
             val host = Host.of(saved[KEY_HOST] as? String ?: return@forEach) ?: return@forEach
             val loaded = LoadedHost(host, saved[KEY_CLASS_LOADER] as? ClassLoader ?: return@forEach, saved[KEY_DATA_DIR] as String, (saved[KEY_APK] as? String).orEmpty().ifEmpty { (saved[KEY_APPLICATION] as? Context)?.applicationInfo?.sourceDir.orEmpty() }).apply {
@@ -223,6 +227,9 @@ class PixelLockScreenEvolvedModule : XposedModule() {
                 if (depth) {
                     wallpaperFeed.addListener(depthEffect)
                     depthEffect.addSubjectListener(aodWallpaper::onSubject)
+                    val parallax = ParallaxWallpaper(wallpaperFeed, logger)
+                    wallpaperFeed.addListener(parallax)
+                    depthEffect.addSceneListener(parallax::onScene)
                 }
                 val sizeMotion = KeyguardClockSizeMotion(hooksFor(Feature.CLOCK_SIZE_MOTION), logger)
                 val position = gate.allows(Feature.CLOCK_POSITION)
@@ -250,6 +257,7 @@ class PixelLockScreenEvolvedModule : XposedModule() {
                     KeyguardStockClockDepth(hooksFor(Feature.DEPTH_EFFECT), styles, depthEffect, logger).takeIf { depth },
                     wallpaperFeed.takeIf { depth || aod },
                     aodWallpaper.takeIf { aod }?.let { gate.gate(Feature.AOD_WALLPAPER, it) },
+                    gate.gate(Feature.AOD_WALLPAPER, KeyguardAodPreview(hooksFor(Feature.AOD_WALLPAPER), logger)),
                     gate.gate(Feature.DOUBLE_TAP_TO_SLEEP, KeyguardDoubleTapToSleep(hooksFor(Feature.DOUBLE_TAP_TO_SLEEP), logger)),
                     gate.gate(
                         Feature.LOCK_ICON_VISUALIZER,

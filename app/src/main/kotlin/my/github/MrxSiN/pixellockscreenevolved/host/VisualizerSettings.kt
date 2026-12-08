@@ -21,7 +21,7 @@ internal enum class VisualizerLayout(val value: Int, val title: String, val desc
     ;
 
     companion object {
-        private val setting = SecureIntSetting("pixel_lock_screen_evolved_visualizer_layout", CIRCULAR.value)
+        val setting = SecureIntSetting("pixel_lock_screen_evolved_visualizer_layout", CIRCULAR.value)
 
         fun get(resolver: ContentResolver): VisualizerLayout = entries.firstOrNull { it.value == setting.get(resolver) } ?: CIRCULAR
 
@@ -39,7 +39,7 @@ internal enum class VisualizerStyle(val value: Int, val title: String, val descr
     ;
 
     companion object {
-        private val setting = SecureIntSetting("pixel_lock_screen_evolved_visualizer_style", BARS.value)
+        val setting = SecureIntSetting("pixel_lock_screen_evolved_visualizer_style", BARS.value)
 
         fun get(resolver: ContentResolver): VisualizerStyle = entries.firstOrNull { it.value == setting.get(resolver) } ?: BARS
 
@@ -57,7 +57,7 @@ internal enum class VisualizerColor(val value: Int, val title: String, val descr
     ;
 
     companion object {
-        private val setting = SecureIntSetting("pixel_lock_screen_evolved_visualizer_color", WALLPAPER.value)
+        val setting = SecureIntSetting("pixel_lock_screen_evolved_visualizer_color", WALLPAPER.value)
 
         fun get(resolver: ContentResolver): VisualizerColor = entries.firstOrNull { it.value == setting.get(resolver) } ?: WALLPAPER
 
@@ -72,7 +72,7 @@ internal enum class VisualizerColor(val value: Int, val title: String, val descr
  * clamped, as anything that can write secure settings could store any number.
  */
 internal class VisualizerStep(key: String, val title: String, val labels: List<String>, val low: String, val high: String) {
-    private val setting = SecureIntSetting(key, STOPS / 2)
+    val setting = SecureIntSetting(key, STOPS / 2)
 
     fun get(resolver: ContentResolver): Int = setting.get(resolver).coerceIn(0, STOPS - 1)
 

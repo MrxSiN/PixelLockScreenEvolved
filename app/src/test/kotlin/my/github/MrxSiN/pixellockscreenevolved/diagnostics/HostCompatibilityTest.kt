@@ -59,6 +59,19 @@ class HostCompatibilityTest {
         assertEquals("Contracts not met:\n${unmet.joinToString("\n")}", emptyList<String>(), unmet)
     }
 
+    /** The newest build needs no declared fallback: its names are the contracts' own, or located at run time. */
+    @Test
+    fun theNewestRecordedBuildNeedsNoFallback() {
+        val newest = recorded.maxOf { it.build }
+        val fallbacks = recorded.filter { it.build == newest }.flatMap { described ->
+            ContractAnalyzer(described, described.relocations::relocate).analyze(HostContracts.forRuntime(described.host, described)).results
+                .filter { it.outcome == ContractOutcome.FALLBACK }
+                .map { "${described.host.title}: ${it.contract.signature.describe()} -> ${it.alternative?.describe()}" }
+        }
+
+        assertEquals("Fallbacks on $newest: ${fallbacks.joinToString()}", emptyList<String>(), fallbacks)
+    }
+
     @Test
     fun everyFeatureIsCompatibleOnEveryRecordedBuild() {
         for (described in recorded) {

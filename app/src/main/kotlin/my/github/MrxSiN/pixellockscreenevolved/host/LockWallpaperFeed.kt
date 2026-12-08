@@ -116,6 +116,19 @@ internal class LockWallpaperFeed(
     /** How much the wallpaper dims its own photo, as by battery saver or dark theme, from 0 to 1. */
     fun dim(): Float = engine.get()?.let(dimOf) ?: 0f
 
+    /** The surface the lock screen photo is drawn on, for drawing it there in layers ([ParallaxWallpaper]); any thread. */
+    fun surface(): android.view.SurfaceHolder? {
+        val owner = engine.get() ?: return null
+        return runCatching { api?.surface(owner) }.getOrNull()
+    }
+
+    /** The photo the lock screen engine draws now, read again from the wallpaper service; off the main thread. */
+    fun photo(): Bitmap? {
+        val owner = engine.get() as? WallpaperService.Engine ?: return null
+        val context = owner.displayContext ?: return null
+        return api?.photo(owner, context)
+    }
+
     /** The engine that last drew the lock screen photo, for the code replacing this one on a hot reload ([replay]). */
     val currentEngine: Any? get() = engine.get()
 

@@ -136,6 +136,7 @@ internal class ClockControllerAdapter(
         face = style.createFace(context, size),
         size = size,
         sizeSteps = style.sizeSteps,
+        choosesAodPlace = style.choosesAodPlace,
         context = context,
         initialTheme = initialTheme,
     )

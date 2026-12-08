@@ -33,6 +33,7 @@ internal class ChargeWatcher(private val context: Context, private val onChange:
     private var started = false
     private var published = false
     private var portApi: PortApi? = null
+    private var limitOn = false
 
     var state = ChargeState.UNPLUGGED
         private set
@@ -51,7 +52,11 @@ internal class ChargeWatcher(private val context: Context, private val onChange:
     private val receiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             when (intent.action) {
-                Intent.ACTION_BATTERY_CHANGED -> lastBattery = intent
+                Intent.ACTION_BATTERY_CHANGED -> {
+                    lastBattery = intent
+                    // Changing the limit changes the charging state too, so the broadcast follows it.
+                    limitOn = readLimit()
+                }
                 ACTION_USB_STATE -> {
                     usbConnected = intent.getBooleanExtra("connected", false)
                     usbFunctions = FUNCTIONS.filterTo(HashSet()) { intent.getBooleanExtra(it, false) }
@@ -78,6 +83,7 @@ internal class ChargeWatcher(private val context: Context, private val onChange:
             addAction(ACTION_USB_STATE)
             addAction(ACTION_USB_PORT_CHANGED)
         }
+        limitOn = readLimit()
         context.registerReceiver(receiver, filter, null, main, Context.RECEIVER_NOT_EXPORTED)
         publish()
     }
@@ -106,6 +112,9 @@ internal class ChargeWatcher(private val context: Context, private val onChange:
             maxVoltageUv = intent.getIntExtra(EXTRA_MAX_CHARGING_VOLTAGE, 0),
             currentUa = if (plugged != 0) battery.getIntProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW).takeIf { it != Int.MIN_VALUE } ?: 0 else 0,
             portWarning = port.warning,
+            temperatureTenths = intent.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, ChargeState.UNKNOWN),
+            chargingState = intent.getIntExtra(EXTRA_CHARGING_STATUS, ChargeState.UNKNOWN),
+            limitOn = limitOn,
         )
         val link = UsbLink(UsbLink.mode(usbConnected, usbFunctions), port.mbps, port.powerOut)
         // The first reading after start always goes out: it is how things stand.
@@ -115,6 +124,10 @@ internal class ChargeWatcher(private val context: Context, private val onChange:
         usb = link
         onChange(next, link)
     }
+
+    /** Whether Settings' Charging optimization is Limit to 80%, read as SystemUI's `PowerUtils` reads it. */
+    private fun readLimit(): Boolean =
+        android.provider.Settings.Secure.getInt(context.contentResolver, CHARGE_OPTIMIZATION_MODE, 0) == LIMIT_MODE
 
     /** What the connected port says of itself, read through `UsbManager`'s system API; nothing where it cannot be read. */
     private fun readPort(): PortReading = runCatching {
@@ -171,6 +184,13 @@ internal class ChargeWatcher(private val context: Context, private val onChange:
         /** `UsbManager.ACTION_USB_STATE` and `ACTION_USB_PORT_CHANGED`, hidden from the SDK. */
         const val ACTION_USB_STATE = "android.hardware.usb.action.USB_STATE"
         const val ACTION_USB_PORT_CHANGED = "android.hardware.usb.action.USB_PORT_CHANGED"
+
+        /** `BatteryManager.EXTRA_CHARGING_STATUS`, hidden from the SDK: the health HAL's charging state. */
+        const val EXTRA_CHARGING_STATUS = "android.os.extra.CHARGING_STATUS"
+
+        /** Settings' Charging optimization, and its Limit to 80% value. */
+        const val CHARGE_OPTIMIZATION_MODE = "charge_optimization_mode"
+        const val LIMIT_MODE = 1
 
         /** `BatteryManager.EXTRA_MAX_CHARGING_CURRENT` and `_VOLTAGE`, hidden from the SDK. */
         const val EXTRA_MAX_CHARGING_CURRENT = "max_charging_current"

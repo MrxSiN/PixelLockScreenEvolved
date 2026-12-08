@@ -36,9 +36,9 @@ SystemUI layout is replaced.
 |---|---|
 | Clock face lifecycle, large/small swap, fades, burn-in, AOD position | SystemUI's Compose lock screen scene, unchanged |
 | Awake position of the large face | `ClockFacePlacement` translates the face's inner view, the same pin that already held it under the status bar; SystemUI's movable element and its graphics layers stay in charge of everything else |
-| AOD | `AodClockMotion` releases the pin as the doze fraction rises, so the always-on display keeps SystemUI's fingerprint-aware position whatever is chosen |
+| AOD | `AodClockMotion` releases the pin as the doze fraction rises, so the always-on display keeps SystemUI's fingerprint-aware position whatever is chosen. The iOS clock's **Top** choice (`IosAodLayout`, the default for it) keeps the awake place instead, still held above the floor and walked a few dp each minute against burn-in |
 | Small clock | never moved |
-| Smartspace card | `ComposedSmartspacePlacement` already keeps it under the clock's drawn bottom, so it follows; the room it needs is kept free below the clock (`LockScreenFloor`) |
+| Smartspace card | `ComposedSmartspacePlacement` already keeps it under the clock's drawn bottom, frame by frame, so it follows and never overlaps it; the room it needs is kept free below the clock (`LockScreenFloor`). Beside the iOS clock in the middle it can go to the scene's own place at the top on the always-on display |
 | Date row | already hidden beside the large faces, which write their own date |
 | Depth effect | `DepthLayer` already reads the face's drawn place before each frame and erases from there, so it follows in the same frame; its readability rule (time in front when more than half would be hidden) still applies |
 | Clock size change | `ClockSizeMorph` measures the large face on its first pre-draw, after the pin has run, so the morph lands on the chosen anchor |

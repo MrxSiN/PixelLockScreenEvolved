@@ -19,13 +19,13 @@ class HostSymbolsTest {
     }
 
     @Test
-    fun aRenamedMethodIsMetByFallback() {
+    fun aRenamedMethodIsResolvedUnderTheNameItWasLocatedBy() {
         val relocations = Relocations(mapOf(renamed to found))
         val types = ReflectedHostTypes { name -> runCatching { Class.forName(name) }.getOrNull() }
 
         val result = ContractAnalyzer(types, relocations::relocate).analyze(listOf(HostContract(renamed, emptySet()))).results.single()
 
-        assertEquals(ContractOutcome.FALLBACK, result.outcome)
+        assertEquals(ContractOutcome.RESOLVED, result.outcome)
         assertEquals(found, result.alternative)
     }
 

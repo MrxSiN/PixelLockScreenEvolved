@@ -32,6 +32,10 @@ import android.widget.Toolbar
  *
  * [onClosed] runs once the page is gone, for whatever it opened to follow.
  */
+/** The activity [context] belongs to, however many wrappers it is inside. */
+internal fun activityOf(context: Context): Activity? =
+    generateSequence(context) { (it as? android.content.ContextWrapper)?.baseContext }.firstNotNullOfOrNull { it as? Activity }
+
 internal class PickerPage(
     context: Context,
     private val rows: PickerRows,
@@ -42,12 +46,15 @@ internal class PickerPage(
     private val dialog = Dialog(context, android.R.style.Theme_DeviceDefault_NoActionBar)
     private val closers = mutableListOf<AutoCloseable>()
     private val root: LinearLayout
+    private var bar: Toolbar? = null
     private val transition: SharedAxisTransition
     private var closing = false
 
     /** Where the page's groups go, one under the other. */
     val content: LinearLayout = LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL
+        // Sections fold away and back, and options come and go with their feature, smoothly.
+        layoutTransition = android.animation.LayoutTransition()
         val padding = runCatching {
             context.resources.getDimensionPixelSize(PickerRows.resource(context, "dimen", "customization_option_container_horizontal_padding"))
         }.getOrDefault(PickerRows.dp(context, FALLBACK_PADDING_DP))
@@ -102,12 +109,13 @@ internal class PickerPage(
         }
     }
 
-    /** A titled group of single choices, one row each, [onChosen] hearing the one tapped. */
+    /** A titled group of single choices, one row each, [onChosen] hearing the one tapped, in a section of its own ([section]). */
     fun <T> choices(
         title: String,
         entries: List<T>,
         titleOf: (T) -> String,
         descriptionOf: (T) -> String,
+        collapsed: Boolean = false,
         onChosen: (T) -> Unit,
     ): Choices<T> {
         val group = rows.group(content.context)
@@ -117,16 +125,107 @@ internal class PickerPage(
             entry to rows.radioAtEnd(row, false) { onChosen(entry) }
         }
         rows.shape(group)
-        val heading = rows.sectionTitle(content.context, title)
-        content.addView(heading)
-        content.addView(group)
-        return Choices(listOf(heading, group), radios)
+        return Choices(section(title, group, collapsed = collapsed), radios)
     }
 
-    class Choices<T>(private val views: List<View>, private val radios: List<Pair<T, android.widget.RadioButton>>) {
+    class Choices<T>(val section: Section, private val radios: List<Pair<T, android.widget.RadioButton>>) {
         fun render(chosen: T, visibility: Int) {
-            views.forEach { it.visibility = visibility }
+            section.shown = visibility == View.VISIBLE
             radios.forEach { (entry, radio) -> radio.isChecked = entry == chosen }
+        }
+    }
+
+    /**
+     * A section of the page: its [title], which folds the [body] under it away and back, as Material's
+     * expandable list headers do, with a chevron turning to say which; [collapsed] at first. Added to [content].
+     */
+    fun section(title: String, vararg body: View, collapsed: Boolean = false): Section {
+        val context = content.context
+        val label = rows.sectionTitle(context, title)
+        val chevron = android.widget.ImageView(context).apply {
+            val drawable = ChevronDrawable(context)
+            setImageDrawable(drawable)
+            rows.paint(this, "colorPrimary") { drawable.color = it }
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }
+        val heading = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.CENTER_VERTICAL
+            addView(label, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            addView(chevron, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                marginEnd = PickerRows.dp(context, CHEVRON_END_DP)
+            })
+            isClickable = true
+            isFocusable = true
+            accessibilityDelegate = object : View.AccessibilityDelegate() {
+                override fun onInitializeAccessibilityNodeInfo(host: View, info: android.view.accessibility.AccessibilityNodeInfo) {
+                    super.onInitializeAccessibilityNodeInfo(host, info)
+                    info.className = android.widget.Button::class.java.name
+                    info.isHeading = true
+                }
+            }
+        }
+        content.addView(heading)
+        body.forEach(content::addView)
+        return Section(heading, chevron, body.toList(), collapsed).also { section ->
+            heading.setOnClickListener {
+                section.collapsed = !section.collapsed
+                it.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
+            }
+        }
+    }
+
+    /**
+     * A section's heading and the views under it: shown or gone as a whole ([shown], such as while its
+     * feature is off), and its body folded away while [collapsed].
+     */
+    class Section(private val heading: View, private val chevron: View, private val body: List<View>, collapsed: Boolean) {
+        var shown = true
+            set(value) {
+                field = value
+                apply(animate = false)
+            }
+
+        var collapsed = collapsed
+            set(value) {
+                field = value
+                apply(animate = true)
+            }
+
+        init {
+            apply(animate = false)
+        }
+
+        private fun apply(animate: Boolean) {
+            heading.visibility = if (shown) View.VISIBLE else View.GONE
+            body.forEach { it.visibility = if (shown && !collapsed) View.VISIBLE else View.GONE }
+            // The chevron points to the end while folded and down while open, as Android's settings turn it.
+            val turn = if (collapsed) 0f else QUARTER_TURN * if (chevron.layoutDirection == View.LAYOUT_DIRECTION_RTL) -1 else 1
+            if (animate) chevron.animate().rotation(turn).setDuration(TURN_MS).start() else chevron.rotation = turn
+            heading.stateDescription = if (collapsed) "Collapsed" else "Expanded"
+        }
+    }
+
+    /**
+     * Ends the page with a row that puts the [settings] of its feature, named [feature], back to how they
+     * first were, once asked; the feature's own switch is not among them, so it stays as it is.
+     */
+    fun resetRow(feature: String, settings: List<SecureIntSetting>) {
+        val context = content.context
+        val group = rows.group(context)
+        val row = rows.row(group, RESET_TITLE, "Put every $feature option back to its default") ?: return
+        group.addView(row.view)
+        rows.shape(group)
+        content.addView(group, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            topMargin = PickerRows.dp(context, RESET_TOP_DP)
+        })
+        row.view.setOnClickListener {
+            android.app.AlertDialog.Builder(context)
+                .setTitle("Reset $feature?")
+                .setMessage("Every $feature option goes back to its default. Whether $feature is on stays as it is.")
+                .setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton(RESET_CONFIRM) { _, _ -> settings.forEach { it.clear(context.contentResolver) } }
+                .show()
         }
     }
 
@@ -152,8 +251,21 @@ internal class PickerPage(
         transition.close { dialog.dismiss() }
     }
 
+    /** Puts [view] at the end of the toolbar, as a page's one action; false where there is no toolbar to hold it. */
+    fun action(view: View): Boolean {
+        val toolbar = bar ?: return false
+        toolbar.addView(view, Toolbar.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, android.view.Gravity.END or android.view.Gravity.CENTER_VERTICAL).apply {
+            marginEnd = PickerRows.dp(view.context, FALLBACK_PADDING_DP)
+        })
+        return true
+    }
+
+    /** Pins [view] under the toolbar, over the scrolling [content]. */
+    fun pin(view: View) = root.addView(view, 1)
+
     /** Keeps [handle], such as a settings observer, open while the page is, and closes it with the page. */
     fun keep(handle: AutoCloseable) {
+        (handle as? SettingObservation)?.ownedByPage = true
         closers += handle
     }
 
@@ -193,6 +305,7 @@ internal class PickerPage(
             back.setOnClickListener { close() }
         }
         find<Toolbar>("toolbar")?.let { toolbar ->
+            this.bar = toolbar
             toolbar.title = title
             rows.paint(toolbar, "colorOnSurface", toolbar::setTitleTextColor)
         }
@@ -212,10 +325,12 @@ internal class PickerPage(
 
     private companion object {
         const val FALLBACK_PADDING_DP = 16f
-
-        /** The activity [context] belongs to, however many wrappers it is inside. */
-        fun activityOf(context: Context): Activity? =
-            generateSequence(context) { (it as? android.content.ContextWrapper)?.baseContext }.firstNotNullOfOrNull { it as? Activity }
+        const val CHEVRON_END_DP = 20f
+        const val QUARTER_TURN = 90f
+        const val TURN_MS = 200L
+        const val RESET_TOP_DP = 24f
+        const val RESET_TITLE = "Reset to defaults"
+        const val RESET_CONFIRM = "Reset"
         const val BOTTOM_PADDING_DP = 24f
     }
 }

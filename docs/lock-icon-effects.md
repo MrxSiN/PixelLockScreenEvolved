@@ -45,7 +45,7 @@ lock screen will.
 
 | What | From | When |
 |---|---|---|
-| The music's levels | `Visualizer` on session 0 (the output mix), FFT 128, 20 captures a second, `SpectrumBands` into 32 log-spaced bands | Only while media plays, the visualizer is on, and the view is drawn on an awake display |
+| The music's levels | `Visualizer` on the active media session when identifiable, with the output mix as fallback, largest supported FFT window at the platform's capture rate, `SpectrumBands` into 32 log-spaced bands from 20 Hz to 20 kHz with gain based on recent levels and emphasis on new peaks | Only while media plays, the visualizer is on, and the view is drawn on an awake display |
 | Whether media plays | `AudioPlaybackCallback`, then `isMusicActive` (asked again 800 ms later) | Only while the visualizer is on |
 | Unlock steps | The framework's `FingerprintServiceReceiver` and `FaceServiceReceiver` (acquired, succeeded, failed, lockout) | Always; they only time an animation |
 | Charge | The sticky battery broadcast; live current once a second | Current only while an awake lock screen shows a charge |
@@ -61,10 +61,44 @@ shown: Android has no source for it.
 
 SystemUI's own charging line, on the lock screen and the always-on display,
 already says the percentage, how fast and the time to full, and the battery's
-own warnings. The line over the charging ring says only what it does not: the
-watts, the USB mode and negotiated speed, and the port's own warnings (liquid
-or debris, an unreliable cable, a charger limiting power). Battery warnings
+own warnings. One more line, just above it, says only what it does not: the
+power flowing in now (not the charger's rating, which is not what it
+delivers), the current, the battery's temperature, the USB mode and negotiated speed, and the
+port's own warnings (liquid or debris, an unreliable cable, a charger limiting
+power). Battery warnings
 only tint the ring.
+
+That line is SystemUI's own kind of view: a third `KeyguardIndicationTextView`
+made as `KeyguardIndicationArea` makes its two (centred, live region,
+`TextAppearance.Keyguard.BottomArea`, their padding and text size, coloured
+with the theme's `wallpaperTextColor` and given the double shadow when that is
+light, as `KeyguardIndicationController` and the view do), put first in the
+area. It changes with `switchIndication`'s choreography turned over: the old
+text fades in 216 ms while dropping by `keyguard_indication_y_translation`
+over 1000 ms, the new one comes down from that far above over 1000 ms
+(SystemUI's own `Interpolators.EMPHASIZED`) and fades in over 833 ms after
+166 ms (`LINEAR_OUT_SLOW_IN`). Where those interpolators cannot be read it
+calls `switchIndication`, which rises. It moves with the area for burn-in,
+doze and unlock.
+
+## Battery protection on the ring
+
+Pixel's Charging optimization is read as SystemUI reads it: secure
+`charge_optimization_mode` 1 is Limit to 80%, and the battery broadcast's
+`android.os.extra.CHARGING_STATUS` is the health HAL's charging state (4 long
+life: held at the limit or by Battery Defender; 5 adaptive: Adaptive Charging
+waiting for the alarm). With a cap, the track ends at 80% in a stop dot and the
+rest of the ring is a reserve of small dots (`ChargeArcs`, desk-tested). Held,
+the wave lies flat, the arc dims and brightens over 4 s and a halo breathes at
+the stop; adaptive adds a light running along the reserve every 3.2 s. On the
+always-on display all of it is still. Reaching the hold sends the one ripple a
+full battery gets, and a hold is never shown as "Charging paused".
+The current is read each second; the line shows the power's and the current's average since it last
+changed and moves at most every 15 seconds (`ChargeLinePacer`), so SystemUI's
+1.2-second switch animation is not always running. On the lock screen SystemUI
+writes in its second line, two lines tall with the text centred; this line is
+pulled down by that centring (`totalPaddingTop - paddingTop`) so it stands as
+close as on the always-on display, where SystemUI uses its first line.
 
 ## Power
 
@@ -72,15 +106,18 @@ only tint the ring.
   for the whole family (`observeSecureSettings`), no playback callback, no
   display listener, no battery receiver.
 - Capture starts from a draw and stops on doze, pause, detach, or a second
-  without a draw. On the always-on display nothing is captured or animated.
+  without a draw. On sleep and wake the ring eases between the live spectrum
+  and the still outline. Capture stops at sleep. After the transition the
+  outline redraws for state changes and the minute burn-in shifts.
 - The charging ring animates only while plugged in, on an awake screen.
 - Frames are drawn without allocation; gradients are made again only when the
   geometry they span moves by whole pixels.
 
 ## Burn-in
 
-On the always-on display the drawing is thin and dimmed (about 47% white, the
-track about 14%), and moves with SystemUI's own burn-in shifts of the icon,
+On the always-on display the visualizer uses a dim, fixed outline with two
+crests. The horizontal layout stays close to the icon and the circular layout
+keeps clear of the fingerprint. The drawing moves with SystemUI's own shifts,
 being its child. On top, `AodBurnIn` turns it a few degrees and grows or
 shrinks it a pixel or two each minute (rows slide sideways instead), by a
 fixed walk that never repeats a step, so no thin line lights the same pixels

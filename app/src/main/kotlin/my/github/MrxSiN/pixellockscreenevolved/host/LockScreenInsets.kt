@@ -29,6 +29,9 @@ internal object LockScreenInsets {
     /** SystemUI's own dimension for the band its small clock is laid out in. */
     private const val SMALL_CLOCK_HEIGHT = "small_clock_height"
 
+    /** SystemUI's own dimension for the notifications' side padding. */
+    private const val SIDE_PADDING = "notification_side_paddings"
+
     /**
      * The band SystemUI lays its own small clock out in, in pixels.
      *
@@ -44,6 +47,12 @@ internal object LockScreenInsets {
      */
     fun smallClockHeight(context: Context): Int {
         val id = context.resources.getIdentifier(SMALL_CLOCK_HEIGHT, "dimen", context.packageName)
+        return if (id != 0) context.resources.getDimensionPixelSize(id) else 0
+    }
+
+    /** SystemUI's own side padding of the notifications, in pixels, which a clock aligned to an edge keeps too; 0 elsewhere. */
+    fun sideInset(context: Context): Int {
+        val id = context.resources.getIdentifier(SIDE_PADDING, "dimen", context.packageName)
         return if (id != 0) context.resources.getDimensionPixelSize(id) else 0
     }
 

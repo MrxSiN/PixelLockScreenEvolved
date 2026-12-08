@@ -65,20 +65,7 @@ internal object DepthComposite {
      */
     fun depthEdits(alpha: IntArray, depth: IntArray, width: Int, height: Int, band: Int): IntArray? {
         require(alpha.size == depth.size && alpha.size == width * height) { "mask and depth must be width × height" }
-        val histogram = IntArray(256)
-        var solid = 0
-        for (i in alpha.indices) if (alpha[i] >= SOLID) {
-            histogram[depth[i]]++
-            solid++
-        }
-        if (solid < alpha.size * LEAST_SUBJECT) return null
-        var seen = 0
-        var median = 0
-        while (median < 255) {
-            seen += histogram[median]
-            if (seen * 2 >= solid) break
-            median++
-        }
+        val median = subjectMedian(alpha, depth) ?: return null
         val addFrom = median - ADD_BEHIND
         val removeBelow = median - REMOVE_BEHIND
         val marks = IntArray(alpha.size) { UNEDITED }
@@ -112,6 +99,47 @@ internal object DepthComposite {
         keepWide(marks, ADDED, width, height, band)
         return marks
     }
+
+    /** The median depth of the subject in [alpha], or null where the subject is too small to set a depth by. */
+    private fun subjectMedian(alpha: IntArray, depth: IntArray): Int? {
+        val histogram = IntArray(256)
+        var solid = 0
+        for (i in alpha.indices) if (alpha[i] >= SOLID) {
+            histogram[depth[i]]++
+            solid++
+        }
+        if (solid < alpha.size * LEAST_SUBJECT) return null
+        var seen = 0
+        var median = 0
+        while (median < 255) {
+            seen += histogram[median]
+            if (seen * 2 >= solid) break
+            median++
+        }
+        return median
+    }
+
+    /**
+     * The photo's near layer, between the subject [front] and the far background, from [depth] (255 nearest):
+     * what is no more than [NEAR_BEHIND] steps behind the subject's median depth, eased in over
+     * [NEAR_SOFTNESS] steps either side so the depth map's soft planes part without a seam, less the subject
+     * itself; null where the subject is too small to set a depth by. The ground at the subject's feet, a
+     * table before it, a branch beside it. One value from 0 to 255 per pixel, the size of [front].
+     */
+    fun nearLayer(front: IntArray, depth: IntArray): IntArray? {
+        require(front.size == depth.size) { "subject and depth must be one size" }
+        val plane = (subjectMedian(front, depth) ?: return null) - NEAR_BEHIND
+        return IntArray(front.size) { i ->
+            val t = ((depth[i] - plane + NEAR_SOFTNESS) / (2f * NEAR_SOFTNESS)).coerceIn(0f, 1f)
+            (t * t * (3f - 2f * t) * (255 - front[i]) + 0.5f).toInt()
+        }
+    }
+
+    /** How far behind the subject's median depth, in steps out of 255, the near layer reaches. */
+    private const val NEAR_BEHIND = 60
+
+    /** Half the depth over which the near layer fades out. */
+    private const val NEAR_SOFTNESS = 16
 
     /**
      * Clears every [mark] in [marks] that no square [radius] pixels either side fits wholly inside (a

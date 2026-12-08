@@ -227,8 +227,16 @@ internal class DepthCutout(cacheDirectory: File) {
         private const val SEGMENTATION_SIDE = 1024
 
         /** [surface] scaled so its longer side is at most [SEGMENTATION_SIDE]: the size the photo is segmented at. */
-        fun segmentationSize(surface: WallpaperPlacement.Size): WallpaperPlacement.Size {
-            val scale = minOf(1f, SEGMENTATION_SIDE.toFloat() / max(surface.width, surface.height))
+        fun segmentationSize(surface: WallpaperPlacement.Size): WallpaperPlacement.Size = fit(surface, SEGMENTATION_SIDE)
+
+        /** Long side of the background filled in behind the moving layers ([HoleFill]). */
+        private const val PLATE_SIDE = 384
+
+        /** [surface] scaled so its longer side is at most [PLATE_SIDE]. */
+        fun plateSize(surface: WallpaperPlacement.Size): WallpaperPlacement.Size = fit(surface, PLATE_SIDE)
+
+        private fun fit(surface: WallpaperPlacement.Size, side: Int): WallpaperPlacement.Size {
+            val scale = minOf(1f, side.toFloat() / max(surface.width, surface.height))
             return WallpaperPlacement.Size(max(1, (surface.width * scale).roundToInt()), max(1, (surface.height * scale).roundToInt()))
         }
 

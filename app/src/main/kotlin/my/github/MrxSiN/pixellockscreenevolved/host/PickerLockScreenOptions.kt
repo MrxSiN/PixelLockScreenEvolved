@@ -26,9 +26,10 @@ import my.github.MrxSiN.pixellockscreenevolved.hook.HostPatch
  * - Music visualizer, with its switch beside it, opening its page
  *   ([PickerVisualizerPage]) for its style, colour and tuning;
  * - Charging effects, with its switch beside it, opening its page ([PickerChargingPage]);
+ * - At a Glance, saying where it is hidden, opening its page ([PickerAtAGlancePage]);
  * - Double tap to turn off screen, a switch over the stock setting
  *   ([DoubleTapToSleep]);
- * - Compatibility & diagnostics ([PickerDiagnosticsDialog]).
+ * - Compatibility & diagnostics, opening its page ([PickerDiagnosticsPage]).
  *
  * An entry SystemUI cannot take now, its internals changed or its feature
  * held off or stopped, is greyed out and says why in place of its description
@@ -43,12 +44,12 @@ import my.github.MrxSiN.pixellockscreenevolved.hook.HostPatch
  */
 internal class PickerLockScreenOptions(
     private val hooks: Hooks,
-    private val diagnostics: PickerDiagnosticsDialog,
+    private val diagnostics: PickerDiagnosticsPage,
     private val logger: Logger,
 ) : HostPatch {
 
     private val followedLists = Collections.newSetFromMap(WeakHashMap<View, Boolean>())
-    private val tags = listOf(DEPTH_TAG, AOD_TAG, VISUALIZER_TAG, CHARGING_TAG, DOUBLE_TAP_TAG, DIAGNOSTICS_TAG)
+    private val tags = listOf(DEPTH_TAG, AOD_TAG, VISUALIZER_TAG, CHARGING_TAG, GLANCE_TAG, DOUBLE_TAP_TAG, DIAGNOSTICS_TAG)
 
     override fun install(classLoader: ClassLoader) {
         val fillList = try {
@@ -93,6 +94,7 @@ internal class PickerLockScreenOptions(
         private lateinit var visualizerSwitch: android.widget.CompoundButton
         private lateinit var charging: PickerRows.Row
         private lateinit var chargingSwitch: android.widget.CompoundButton
+        private lateinit var glance: PickerRows.Row
         private lateinit var doubleTap: PickerRows.Row
         private lateinit var doubleTapSwitch: android.widget.CompoundButton
 
@@ -120,12 +122,17 @@ internal class PickerLockScreenOptions(
                 open { PickerChargingPage(rows).show(context, availability().unavailableReason(Feature.LOCK_ICON_VISUALIZER), ::refresh) }
             }
 
+            glance = append(GLANCE_TAG, PickerAtAGlancePage.TITLE, "") ?: return
+            glance.view.setOnClickListener {
+                open { PickerAtAGlancePage(rows).show(context, availability().unavailableReason(Feature.SMARTSPACE_PLACEMENT), ::refresh) }
+            }
+
             // ponytail: shown even where Google's Settings switch exists; both write the same setting.
             doubleTap = append(DOUBLE_TAP_TAG, DoubleTapToSleep.TITLE, DoubleTapToSleep.DESCRIPTION) ?: return
             doubleTapSwitch = rows.switchAtEnd(doubleTap, DoubleTapToSleep.isOn(resolver)) { DoubleTapToSleep.set(resolver, it) }
 
             val diagnosticsRow = append(DIAGNOSTICS_TAG, DIAGNOSTICS_TITLE, DIAGNOSTICS_DESCRIPTION) ?: return
-            diagnosticsRow.view.setOnClickListener { open { diagnostics.show(context) } }
+            diagnosticsRow.view.setOnClickListener { open { diagnostics.show(context, rows, ::refresh) } }
             refresh()
         }
 
@@ -138,7 +145,7 @@ internal class PickerLockScreenOptions(
             }
             depthSwitch.isChecked = DepthEffectSetting.isOn(resolver)
             features.unavailableReason(Feature.AOD_WALLPAPER).let { reason ->
-                rows.describe(aod, reason ?: PickerAlwaysOnDisplayPage.summary(resolver))
+                rows.describe(aod, reason ?: PickerAlwaysOnDisplayPage.summary(context))
                 rows.setEnabled(aod, reason == null)
             }
             features.unavailableReason(Feature.LOCK_ICON_VISUALIZER).let { reason ->
@@ -151,6 +158,10 @@ internal class PickerLockScreenOptions(
                 rows.setEnabled(charging, reason == null)
             }
             chargingSwitch.isChecked = ChargingEffectsSetting.isOn(resolver)
+            features.unavailableReason(Feature.SMARTSPACE_PLACEMENT).let { reason ->
+                rows.describe(glance, reason ?: PickerAtAGlancePage.summary(resolver))
+                rows.setEnabled(glance, reason == null)
+            }
             features.unavailableReason(Feature.DOUBLE_TAP_TO_SLEEP).let { reason ->
                 rows.describe(doubleTap, reason ?: DoubleTapToSleep.DESCRIPTION)
                 rows.setEnabled(doubleTap, reason == null)
@@ -216,9 +227,10 @@ internal class PickerLockScreenOptions(
         const val AOD_TAG = "pixel_lock_screen_evolved_always_on_display"
         const val VISUALIZER_TAG = "pixel_lock_screen_evolved_visualizer"
         const val CHARGING_TAG = "pixel_lock_screen_evolved_charging_effects"
+        const val GLANCE_TAG = "pixel_lock_screen_evolved_at_a_glance"
         const val DOUBLE_TAP_TAG = "pixel_lock_screen_evolved_double_tap_to_sleep"
         const val DIAGNOSTICS_TAG = "pixel_lock_screen_evolved_diagnostics"
-        const val DIAGNOSTICS_TITLE = "Compatibility & diagnostics"
+        const val DIAGNOSTICS_TITLE = PickerDiagnosticsPage.TITLE
         const val DIAGNOSTICS_DESCRIPTION = "Feature compatibility, hooks and Safe Mode"
     }
 }

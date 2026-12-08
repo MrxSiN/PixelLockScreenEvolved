@@ -43,6 +43,7 @@ internal class LockIconVisualizer(
     private var glyph: java.lang.reflect.Field? = null
     private var windowViews: Method? = null
     private var windowManager: Any? = null
+    private var indication: IndicationLine.Api? = null
 
     // Posted from hooks, often (a face being looked for reports many times a second): made once, not per call.
     private val adopt = Runnable { runCatching { adoptIcons() }.onFailure(onFault) }
@@ -52,6 +53,8 @@ internal class LockIconVisualizer(
         iconType = classLoader.hostClass(ICON_VIEW)
         badge = runCatching { iconType.getField("bgView") }.getOrNull()
         glyph = runCatching { iconType.getField("iconView") }.getOrNull()
+        indication = IndicationLine.Api.of(classLoader)
+        if (indication == null) logger.warn("SystemUI's indication area not found; the charge's line stays off")
         val iconState = iconType.hostMethod(
             ICON_VIEW, "getIconState",
             classLoader.hostClass("$ICON_VIEW\$IconType"), Boolean::class.javaPrimitiveType!!,
@@ -86,7 +89,7 @@ internal class LockIconVisualizer(
                 // A ring of code a hot reload replaced takes itself off as it next draws ([BeforeEachDraw.retired]).
                 children.filter { it.tag == VisualizerRing.TAG && it !is VisualizerRing }.forEach(View::invalidate)
                 if (children.none { it is VisualizerRing }) {
-                    val ring = VisualizerRing(icon.context, icon, badge?.get(icon) as? View, glyph?.get(icon) as? View, onFault)
+                    val ring = VisualizerRing(icon.context, icon, badge?.get(icon) as? View, glyph?.get(icon) as? View, indication, onFault)
                     icon.addView(ring, 0)
                     rings += ring
                     logger.info("Music visualizer put on the lock icon")

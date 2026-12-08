@@ -10,7 +10,11 @@ package my.github.MrxSiN.pixellockscreenevolved.diagnostics
  */
 class ContractAnalyzer(
     private val types: HostTypes,
-    /** A signature as this build renamed it ([HostSymbols]); found that way, a contract is met by fallback. */
+    /**
+     * A signature as this build renamed it ([HostSymbols]). Found that way, a contract is resolved, its
+     * [ContractResult.alternative] the name it was found under: identifying such names at run time is how they are
+     * meant to be found, not a fallback. A fallback is one of the contract's own declared alternatives.
+     */
     private val relocate: (Signature) -> Signature = { it },
 ) {
 
@@ -23,7 +27,10 @@ class ContractAnalyzer(
     private fun check(contract: HostContract): ContractResult {
         if (find(contract.signature)) return ContractResult(contract, ContractOutcome.RESOLVED)
 
-        (listOf(relocate(contract.signature)) + contract.alternatives).firstOrNull { it != contract.signature && find(it) }?.let { alternative ->
+        relocate(contract.signature).takeIf { it != contract.signature && find(it) }?.let { located ->
+            return ContractResult(contract, ContractOutcome.RESOLVED, located)
+        }
+        contract.alternatives.firstOrNull { it != contract.signature && find(it) }?.let { alternative ->
             return ContractResult(contract, ContractOutcome.FALLBACK, alternative)
         }
 
@@ -55,7 +62,7 @@ enum class ContractOutcome { RESOLVED, FALLBACK, MISSING_MEMBER, MISSING_CLASS }
 data class ContractResult(
     val contract: HostContract,
     val outcome: ContractOutcome,
-    /** The alternative that met the contract, for [ContractOutcome.FALLBACK]. */
+    /** The alternative that met the contract, for [ContractOutcome.FALLBACK]; for a resolved one, the name it was located under. */
     val alternative: Signature? = null,
 ) {
     val isMet: Boolean get() = outcome == ContractOutcome.RESOLVED || outcome == ContractOutcome.FALLBACK
@@ -71,7 +78,7 @@ data class ContractResult(
     /** What a person needs to know beyond the mark, or nothing when it resolved. */
     val explanation: List<String>
         get() = when (outcome) {
-            ContractOutcome.RESOLVED -> emptyList()
+            ContractOutcome.RESOLVED -> alternative?.let { listOf("Located as:", it.describe()) }.orEmpty()
             ContractOutcome.FALLBACK -> listOf("Missing", "Alternative found:", alternative?.describe().orEmpty())
             ContractOutcome.MISSING_MEMBER -> listOf(if (contract.isRequired) "Removed" else "Removed (optional)")
             ContractOutcome.MISSING_CLASS -> listOf(if (contract.isRequired) "Class removed" else "Class removed (optional)")
@@ -90,6 +97,9 @@ class ContractReport(val results: List<ContractResult>) {
     val total: Int get() = results.size
     val resolved: Int get() = results.count(ContractResult::isMet)
     val fallbacks: Int get() = results.count { it.outcome == ContractOutcome.FALLBACK }
+
+    /** Resolved under a name this build gave them, found at run time ([HostSymbols]). */
+    val located: Int get() = results.count { it.outcome == ContractOutcome.RESOLVED && it.alternative != null }
     val requiredTotal: Int get() = results.count { it.contract.isRequired }
     val requiredResolved: Int get() = results.count { it.contract.isRequired && it.isMet }
     val missingRequired: Int get() = requiredTotal - requiredResolved
@@ -106,7 +116,7 @@ class ContractReport(val results: List<ContractResult>) {
     /** The report as text, for a log or a bug report; [hostVersion] names the build of the host it checked. */
     fun format(host: Host, hostVersion: String): String = buildString {
         appendLine("${host.title} version: $hostVersion")
-        appendLine("Required APIs $requiredResolved / $requiredTotal, fallback signatures $fallbacks, optional unavailable $optionalMissing")
+        appendLine("Required APIs $requiredResolved / $requiredTotal, located $located, fallback signatures $fallbacks, optional unavailable $optionalMissing")
         appendLine()
         appendLine("Feature compatibility")
         for (feature in Feature.of(host)) {

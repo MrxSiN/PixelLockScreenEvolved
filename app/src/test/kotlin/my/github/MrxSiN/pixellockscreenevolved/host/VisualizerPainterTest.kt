@@ -27,4 +27,17 @@ class VisualizerPainterTest {
         assertEquals(0.5f, VisualizerPainter.sample(levels, 7f), 0f)
         assertEquals(0f, VisualizerPainter.sample(levels, -1f), 0f)
     }
+
+    @Test
+    fun balancedSmoothingShowsAHitOnTheNextFrameAndClearsBetweenHits() {
+        val envelope = VisualizerLevels { false }
+        val balanced = VisualizerStep.STOPS / 2
+        envelope.targets[0] = 1f
+        envelope.step(dt = 8f, smoothing = balanced, duck = 0f)
+        assertEquals(1f, envelope.levels[0], 0f)
+
+        envelope.targets[0] = 0f
+        envelope.step(dt = 90f, smoothing = balanced, duck = 0f)
+        assertTrue(envelope.levels[0] < 0.2f)
+    }
 }

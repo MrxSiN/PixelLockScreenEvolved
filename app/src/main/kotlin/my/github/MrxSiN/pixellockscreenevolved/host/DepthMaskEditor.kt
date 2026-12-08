@@ -291,10 +291,16 @@ internal class DepthMaskEditor(
     /** The tools, the brush's size, and starting over, on one card along the bottom. */
     private fun dock(): View {
         val tools = segmented(
-            listOf("Add", "Erase", "Restore"),
-            icons = listOf(EditorIcon.Glyph.ADD, EditorIcon.Glyph.ERASE, EditorIcon.Glyph.RESTORE),
+            listOf("Add", "Erase", "Restore", "Pick"),
+            icons = listOf(EditorIcon.Glyph.ADD, EditorIcon.Glyph.ERASE, EditorIcon.Glyph.RESTORE, EditorIcon.Glyph.PICK),
             selected = 0, compact = false,
         ) {
+            if (it == PICK_TOOL) {
+                canvas.onPick = ::pick
+                flash("Tap a subject to keep it in front or send it behind")
+                return@segmented
+            }
+            canvas.onPick = null
             canvas.mark = TOOL_MARKS[it]
             canvas.brushColor = toolColor(it)
         }
@@ -343,6 +349,12 @@ internal class DepthMaskEditor(
             // The photo under the card is not painted through it.
             isClickable = true
         }
+    }
+
+    /** Keeps the subject at ([x], [y]) of the photo in front of the clock, or sends it behind, whichever it is not. */
+    private fun pick(x: Float, y: Float) {
+        if (edits.toggleSubjectAt(x, y)) canvas.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
+        else flash("No subject there")
     }
 
     private fun historyChanged() {
@@ -624,6 +636,9 @@ internal class DepthMaskEditor(
         const val DEFAULT_BRUSH = 0.4f
 
         val TOOL_MARKS = intArrayOf(DepthComposite.ADDED, DepthComposite.REMOVED, DepthComposite.UNEDITED)
+
+        /** The tool that picks whole subjects ([SubjectEdits.toggleSubjectAt]) rather than painting. */
+        const val PICK_TOOL = 3
 
         const val BACKDROP_BLUR = 48f
         const val BACKDROP_SCRIM = 150
