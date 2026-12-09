@@ -1,43 +1,48 @@
-# Pixel Lock Screen Evolved v0.0.9
+# Pixel Lock Screen Evolved v0.1.0
 
-**Fully compatible with Android 17 QPR1 (November 2026, `CP4A.261105.040.A1`),
+**Fully compatible with Android 17 QPR1 (December 2026, `CP4A.261205.008.B2`),
 tested on a Pixel 8 Pro.**
 
-## New clocks
+## Music visualizer and charging effects
 
-- Hyper, Headline, Poster, One, Horizon, Dot and Cinema replace Stacked,
-  Numerals, Analog and Split. A phone that chose a removed style goes back to
-  the default clock.
-- The iOS clock is set in AXS66Clock, bundled with the module.
+- **Music visualizer** on the lock icon: Bars, Wave or Halo, round the
+  fingerprint sensor or across the screen, moving with whatever plays, with a
+  live preview, an optional minimal icon, and pulses, ripples and a shake for
+  fingerprint and face unlock. A still, dimmed ring on the always-on display.
+- **Charging effects**: a Material wavy ring filled to the battery's level,
+  and one more line over SystemUI's own with power, current, battery
+  temperature and USB connection, each its own switch.
+- Both sit under **Visualizer** in the Lock screen list.
+
+## Clocks
+
+- **Your own clock font and type** in the clock sheet's new **Custom** tab:
+  import a TTF or OTF and set weight, height, width, spacing and opacity.
+- **Position** tab, and the iOS clock's place on the always-on display.
 
 ## Depth effect
 
-- The subject now stands in front of the small clock beside notifications, and
-  in front of Google's own clocks.
-- **Depth map**: something as near as the subject and touching it, such as a
-  railing, stands in front too. The subject's outline stays as found where
-  the model is sure of it.
-- **Edit subject**: paint over the photo to add to the subject or erase from
-  it. Strokes snap to the photo's own edges.
-- **Subjects in front**, **Clock and subject** and **Tilt motion** on the
-  Depth effect page.
-- Finding a subject no longer makes the phone stutter, and choosing the depth
-  map for a photo already looked at takes about a second.
+- **Clock layer**: the clock in front of everything, behind the subject, or
+  behind what the depth map finds near it too.
+- **Move wallpaper layers**: the photo itself moves in layers with the tilt.
+- The page pins SystemUI's own preview; **Edit subject** and **Detect again**
+  are buttons.
 
-## Smoother
+## Always-on display and At a Glance
 
-- Waking from the always-on display, every clock moves smoothly at the full
-  frame rate. It used to move in steps.
-- The subject goes in front of the time and comes away from it with the photo
-  itself as the screen wakes and sleeps, so the time is never cut over black
-  and never jumps in front.
-- Changing clock size, the time slides behind the subject.
+- Outline and Halftone looks, Only the subject, brightness, and a low-battery
+  choice, with a live preview of your own always-on display.
+- Hide At a Glance under the large clocks, on the lock screen and the
+  always-on display apart.
 
-## Always-on display
+## Smoother and lighter
 
-- **Dot size**: seven sizes for the Dots look, with a live preview of your own
-  wallpaper.
-- The dots grow from the photo and shrink back into it, and no longer flash
-  over the lock screen as the screen turns off.
+- Settings pages glide: rows and sections shown or hidden by a setting fade
+  and slide into place, clock sheet tabs fade in, and pages open and close
+  with SystemUI's preview fading along.
+- Live previews run at 60 frames a second (full rate while scrolling); the
+  Music visualizer page takes about half the time per frame.
+- The start-up check of SystemUI takes about a quarter of the time, and the
+  compatibility report is written off the main thread.
 
 See `CHANGELOG.md` for the full list.

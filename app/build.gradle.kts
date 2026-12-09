@@ -2,7 +2,7 @@ plugins {
     alias(libs.plugins.agp.app)
 }
 
-val appVersion = "0.0.9"
+val appVersion = "0.1.0"
 val appVersionCode = providers.gradleProperty("moduleVersionCode").getOrElse("170").toInt()
 
 val envKeystorePath = System.getenv("ANDROID_KEYSTORE_PATH")
