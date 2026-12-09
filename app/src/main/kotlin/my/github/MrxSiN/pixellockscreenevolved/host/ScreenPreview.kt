@@ -19,11 +19,12 @@ import kotlin.math.roundToInt
  * corners, as tall as it is given, with the person's lock screen wallpaper ([PickerAodWallpaper]) under SystemUI's own
  * lock screen preview ([PickerPreviewSurface]), so the clock, At a Glance and this module's effects on them are drawn
  * by SystemUI exactly as on the lock screen. Where [dozing], SystemUI draws it as the always-on display; where
- * [tilting], its clock follows the phone's tilt as the lock screen's does.
+ * [depth], the subject stands in front of its clock and the clock follows the phone's tilt, as on the lock screen.
  *
- * A subclass draws something else under SystemUI's preview ([drawScreen]), in the phone's own pixels.
+ * A subclass draws something else under SystemUI's preview ([drawScreen]), in the phone's own pixels; one that is not
+ * [live] asks SystemUI for nothing and draws the whole screen itself.
  */
-internal open class ScreenPreview(context: Context, dozing: Boolean, tilting: Boolean = false) : FrameLayout(context) {
+internal open class ScreenPreview(context: Context, dozing: Boolean, depth: Boolean = false, live: Boolean = true) : FrameLayout(context) {
 
     private val metrics = context.resources.displayMetrics
     protected val screenWidth = minOf(metrics.widthPixels, metrics.heightPixels).toFloat()
@@ -48,7 +49,7 @@ internal open class ScreenPreview(context: Context, dozing: Boolean, tilting: Bo
     protected var surfaceFailed = false
         private set
 
-    private val surface = PickerPreviewSurface(context, dozing, tilting) {
+    private val surface = if (!live) null else PickerPreviewSurface(context, dozing, depth) {
         surfaceFailed = true
         invalidate()
     }.apply {
@@ -62,7 +63,7 @@ internal open class ScreenPreview(context: Context, dozing: Boolean, tilting: Bo
     init {
         setWillNotDraw(false)
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES
-        addView(surface)
+        surface?.let(::addView)
         PickerAodWallpaper.read(context) { read ->
             photo = read
             placed = null
@@ -72,7 +73,9 @@ internal open class ScreenPreview(context: Context, dozing: Boolean, tilting: Bo
     }
 
     /** Asks SystemUI for its preview again, for a setting it reads only as it builds one. */
-    fun reload() = surface.reload()
+    fun reload() {
+        surface?.reload()
+    }
 
     /** Told once the wallpaper is read. */
     protected open fun onPhoto() = Unit
@@ -85,11 +88,12 @@ internal open class ScreenPreview(context: Context, dozing: Boolean, tilting: Bo
         val height = MeasureSpec.getSize(heightMeasureSpec)
         val width = (height * screenWidth / screenHeight).roundToInt()
         setMeasuredDimension(resolveSize(width, widthMeasureSpec), height)
-        surface.measure(MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(height, MeasureSpec.EXACTLY))
+        surface?.measure(MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(height, MeasureSpec.EXACTLY))
     }
 
     override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
         // SystemUI's preview covers the screen's card exactly.
+        val surface = surface ?: return
         val x = (right - left - surface.measuredWidth) / 2
         surface.layout(x, 0, x + surface.measuredWidth, surface.measuredHeight)
     }
@@ -104,7 +108,7 @@ internal open class ScreenPreview(context: Context, dozing: Boolean, tilting: Bo
         corner = screenCorner * scale
         clip.reset()
         clip.addRoundRect(frame, corner, corner, Path.Direction.CW)
-        surface.invalidateOutline()
+        surface?.invalidateOutline()
     }
 
     override fun dispatchDraw(canvas: Canvas) {

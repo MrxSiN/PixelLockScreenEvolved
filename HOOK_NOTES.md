@@ -1948,7 +1948,7 @@ request flag, `pixel_lock_screen_evolved_motion` (`KeyguardAodPreview.MOTION_KEY
 SystemUI marks the preview's host view in `TiltPreviews`, and `DepthLayer.place`
 lets a marked preview's clock follow `MotionParallax`, which a preview of the
 current wallpaper never did (it needs `isInNotificationShade`). The subject
-cut-out is not drawn there.
+cut-out is not drawn there. (Superseded the same day: see below.)
 
 - `AodClockLook` and the AOD clock colour (`AodClockColour`) are deleted: the
   clock sheet's Color tab is the one clock colour. A stored
@@ -1983,3 +1983,38 @@ the preview; Hyper drawn Bold from the Custom tab's Weight (restored to 0
 afterwards). NOT RUN: a real tilt on the Motion page (the phone lay flat),
 frame timing of the tab switch, an imported font on a numeral clock, the
 Pixel 11 Pro (not connected).
+
+### Depth preview, preview tabs, Lock icon page (same day, later)
+
+- `MOTION_KEY` / `TiltPreviews` became `DEPTH_KEY`
+  (`pixel_lock_screen_evolved_depth`) / `DepthPreviews`, asked by the Depth
+  effect page as well as Motion. `DepthLayer.place` now runs its whole lock
+  screen path for a marked preview (`inModulePreview`): the subject is erased
+  from the time, without SystemUI's reveal scrim (a preview has none, and the
+  lock screen's says nothing of it) and without the wallpaper's parallax shift
+  (the picker's photo under the preview stands still). The picker draws the
+  photo at the screen's size under the surface (`ScreenPreview`), so the
+  erased time shows it through. No new host members.
+- Pages that preview more than one screen (Always-on display, Charging effects,
+  At a Glance) label them over the preview (`PickerPreviewTabs`), as Wallpaper
+  & style labels Lock screen and Home screen, instead of buttons beside it;
+  `CollapsingHeader` scales only the preview, the tabs keep their size.
+  Music visualizer and Charging effects previews no longer collapse.
+- At a Glance previews a picker-drawn screen with a sample card
+  (`PickerGlancePreview`), not SystemUI's preview, which drew no card whenever
+  At a Glance had nothing to say.
+- Music visualizer and Charging effects moved under one **Lock icon** entry
+  (`PickerLockIconPage`), each a subpage of it.- Labels: the Depth effect page's sections read Subject, Clock layer,
+  Foreground, Subjects, Readability and Motion; options and status lines were
+  shortened (stored values unchanged). The lock icon pages' option sections
+  read Display.
+
+Device (Pixel 8 Pro, v263): EXECUTED. Depth effect page preview shows the
+subject's hair over the time (logcat "Depth effect shown in a Depth effect
+preview (subject true)"); new labels; At a Glance sample card hides and the
+notifications move up, Always-on display tab; Lock icon page and its two
+subpages; Music visualizer preview stays whole while scrolling; preview tabs
+on Charging effects and Always-on display. v264 (small previews lined up with
+the rows, two-line Always-on caption, smaller sample clock, Display headings):
+NOT RUN, the phone stayed locked. NOT RUN: tilt, transition frame timing,
+Pixel 11 Pro.

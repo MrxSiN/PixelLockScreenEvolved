@@ -26,8 +26,8 @@
 - **2.5D parallax:** as the phone tilts, the clock and the photo's own layers (the subject, what the depth map finds near it, and the background) move at their own depths, smoothly and as strongly as you choose. The sensor runs only while the lock screen shows and the phone moves.
 - **Always-on display:** keep the lock screen photo, in colour, greys or sparse dots of a size you choose, with a preview that shrinks as you scroll.
 - **Double tap** an empty space on the lock screen to turn the screen off.
-- **Music visualizer:** while media plays, the lock icon on the fingerprint sensor moves with the music, around it or across the screen, as bars, a wave or a halo, with a live preview, an optional minimal icon, and pulses, ripples and a shake for fingerprint and face unlock.
-- **Charging effects:** a Material wavy ring round the sensor filled to the battery's level, rippling faster with more power, with only what SystemUI's charging line does not say (power, current, temperature, USB mode and speed, port warnings) in one more line just above it, in its style, and a still arc on the always-on display.
+- **Music visualizer** (under **Lock icon**): while media plays, the lock icon on the fingerprint sensor moves with the music, around it or across the screen, as bars, a wave or a halo, with a live preview, an optional minimal icon, and pulses, ripples and a shake for fingerprint and face unlock.
+- **Charging effects** (under **Lock icon**): a Material wavy ring round the sensor filled to the battery's level, rippling faster with more power, with only what SystemUI's charging line does not say (power, current, temperature, USB mode and speed, port warnings) in one more line just above it, in its style, and a still arc on the always-on display.
 - **Compatibility & diagnostics:** every host member checked on the phone before anything installs, per-feature fallbacks, and Safe Mode after repeated crashes.
 
 Every setting in detail: [features](docs/features.md).
@@ -189,7 +189,7 @@ Tested on a Pixel 8 Pro with Vector 2.2. Monthly builds rename SystemUI's intern
 | Problem | Try |
 |---|---|
 | A clock or the depth effect is missing | Wallpaper & style → Lock screen → **Compatibility & diagnostics** shows which feature is off and why. |
-| The subject's outline is wrong | Depth effect → **Reprocess wallpaper**, or **Edit subject** to paint it. |
+| The subject's outline is wrong | Depth effect → **Detect again**, or **Edit subject** to paint it. |
 | System UI keeps crashing | Safe Mode turns the module off after three crashes in a minute; restore it from its notification once the cause is fixed. |
 | Anything else | Disable the module and restart System UI: the lock screen falls back to the default clock. |
 

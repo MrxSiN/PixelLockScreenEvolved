@@ -18,6 +18,7 @@ import android.view.View
 
 import kotlin.math.abs
 
+import my.github.MrxSiN.pixellockscreenevolved.core.AndroidLogger
 import my.github.MrxSiN.pixellockscreenevolved.motion.SystemMotion
 
 /**
@@ -73,6 +74,9 @@ internal class DepthLayer(
     private var plane = DepthClockPlane.BEHIND_SUBJECT
     private var preview: Bitmap? = null
     private var previewing = false
+
+    /** Whether the face is in one of the module's own lock screen previews ([DepthPreviews]), over this wallpaper. */
+    private var inModulePreview = false
     private var luma: LumaGrid? = null
     private var enabled = false
     private var attached = false
@@ -227,7 +231,8 @@ internal class DepthLayer(
         subjectToView.setScale(placed.width / subject.width, placed.height / subject.height)
         subjectToView.postTranslate(placed.left, placed.top)
         subjectToView.postScale(placed.scale, placed.scale, placed.pivotX, placed.pivotY)
-        if (ParallaxWallpaper.drawing) {
+        // The photo under a preview is the picker's, which stands still.
+        if (ParallaxWallpaper.drawing && !inModulePreview) {
             val density = screen.density
             subjectToView.postTranslate(MotionParallax.shiftX(depth, density), MotionParallax.shiftY(depth, density))
         }
@@ -242,15 +247,13 @@ internal class DepthLayer(
             return
         }
         previewing = overOtherWallpaper()
-        // The Motion page's preview shows the clock tilting; the subject it does not erase, standing off the screen's place.
-        if (!previewing && TiltPreviews.contains(faceView)) {
-            val tilting = face.followsMotion && face.dozeFraction == 0f && MotionParallax.ask(faceView)
-            follow(if (tilting) MotionParallax.shiftX(DepthPlanes.clock(plane), faceView.resources.displayMetrics.density) else 0f)
-            detach()
-            return
-        }
+        // The Depth effect pages' previews show this wallpaper's subject in front as the lock screen does: the picker
+        // draws the photo under SystemUI's preview at the screen's own size, so the time erased shows it through.
+        val inPreview = !previewing && DepthPreviews.contains(faceView)
+        if (inPreview && !inModulePreview) AndroidLogger.info("Depth effect shown in a Depth effect preview (subject ${cutout != null})")
+        inModulePreview = inPreview
         val picture = if (previewing) preview else cutout
-        if (picture == null || !(previewing || faceView.isInNotificationShade())) {
+        if (picture == null || !(previewing || inModulePreview || faceView.isInNotificationShade())) {
             follow(0f)
             detach()
             return
@@ -282,9 +285,10 @@ internal class DepthLayer(
             lastDoze = doze
         }
         val reveal = scrimReveal()
-        val scrim = reveal?.scrimFor(faceView)
+        // A preview has no scrim of its own; the lock screen's says nothing of it.
+        val scrim = if (inModulePreview) null else reveal?.scrimFor(faceView)
         // NaN where there is no scrim to read: kept a primitive, as this runs before every frame.
-        val revealed = if (scrim == null) Float.NaN else reveal.amountOrNaN(scrim)
+        val revealed = if (scrim == null) Float.NaN else reveal?.amountOrNaN(scrim) ?: Float.NaN
         val shown = when {
             revealed.isNaN() -> AodClockMotion.subjectInFront(doze, waking)
             revealed <= 0f -> 0f

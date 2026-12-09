@@ -1,13 +1,12 @@
 package my.github.MrxSiN.pixellockscreenevolved.host
 
 import android.content.ContentResolver
-import android.content.Context
 import android.view.View
 import android.view.ViewGroup
 import android.widget.LinearLayout
 
 /**
- * Wallpaper & style's Music visualizer page, under a pinned live preview ([PickerVisualizerPreview]) that stays in
+ * The Music visualizer page, opened from the Lock icon page ([PickerLockIconPage]), under a pinned live preview ([PickerVisualizerPreview]) that stays in
  * view as the page scrolls, so each change shows without scrolling back: the switch ([VisualizerSetting]), then,
  * while it is on, where it runs ([VisualizerLayout]), how it draws ([VisualizerStyle]), its colour
  * ([VisualizerColor]), whether the icon goes minimal ([VisualizerMinimalIcon]) and its size, thickness, spacing,
@@ -16,15 +15,17 @@ import android.widget.LinearLayout
 internal class PickerVisualizerPage(private val rows: PickerRows) {
 
     /** Opens the page; [unavailable] says why SystemUI cannot take the visualizer now, or is null when it can. */
-    fun show(context: Context, unavailable: String?, onClosed: () -> Unit) {
+    fun show(parent: PickerPage, unavailable: String?, onClosed: () -> Unit) {
+        val context = parent.content.context
         val resolver = context.contentResolver
-        val page = PickerPage(context, rows, TITLE, onClosed)
+        val page = parent.subpage(TITLE, onClosed)
         fun matchWidth(bottom: Float) = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
             bottomMargin = PickerRows.dp(context, bottom)
         }
 
         val preview = PickerVisualizerPreview(context)
-        page.pinPreview(preview, height = PickerRows.dp(context, PREVIEW_HEIGHT_DP))
+        // Already small: it stays whole as the page scrolls.
+        page.pinPreview(preview, height = PickerRows.dp(context, PREVIEW_HEIGHT_DP), collapsing = false)
 
         val main = rows.group(context)
         val switchRow = rows.row(main, SWITCH_TITLE, unavailable ?: DESCRIPTION) ?: return
@@ -97,7 +98,7 @@ internal class PickerVisualizerPage(private val rows: PickerRows) {
         private const val LAYOUT_TITLE = "Layout"
         private const val STYLE_TITLE = "Style"
         private const val COLOR_TITLE = "Color"
-        private const val ICON_TITLE = "Lock icon"
+        private const val ICON_TITLE = "Display"
         private const val MINIMAL_TITLE = "Minimal icon while playing"
         private const val MINIMAL_DESCRIPTION = "The circle fades and the lock shrinks. Both come back for fingerprint and face unlock"
         private const val AOD_TITLE = "On always-on display"

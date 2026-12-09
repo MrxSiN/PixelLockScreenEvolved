@@ -16,8 +16,8 @@ import my.github.MrxSiN.pixellockscreenevolved.hook.HostPatch
  * without what only the awake lock screen shows.
  * The page marks its request with [REQUEST_KEY]; every other preview is left as it is.
  *
- * The Depth effect's Motion page marks its own with [MOTION_KEY]: that preview shows the lock screen as it stands,
- * so its clock follows the tilt as the lock screen's does ([TiltPreviews], [DepthLayer]).
+ * The Depth effect pages mark theirs with [DEPTH_KEY]: those previews show the lock screen as it stands, the
+ * subject in front of the clock and the clock following the tilt as on the lock screen ([DepthPreviews], [DepthLayer]).
  */
 internal class KeyguardAodPreview(private val hooks: Hooks, private val logger: Logger) : HostPatch {
 
@@ -36,7 +36,10 @@ internal class KeyguardAodPreview(private val hooks: Hooks, private val logger: 
             val preview = renderer ?: return@after
             val controller = args.firstOrNull() ?: return@after
             val request = api.request(preview)
-            if (request?.getBoolean(MOTION_KEY) == true) api.handler(preview).post { api.hostView(preview)?.let(TiltPreviews::mark) }
+            if (request?.getBoolean(DEPTH_KEY) == true) api.handler(preview).post {
+                val root = api.hostView(preview)
+                if (root != null) DepthPreviews.mark(root) else logger.warn("A Depth effect preview has no view to mark; it shows no depth")
+            }
             if (request?.getBoolean(REQUEST_KEY) != true) return@after
             api.handler(preview).post {
                 clocks.doze(controller)
@@ -70,8 +73,8 @@ internal class KeyguardAodPreview(private val hooks: Hooks, private val logger: 
         /** The key that marks a preview request as the always-on display's. */
         const val REQUEST_KEY = "pixel_lock_screen_evolved_aod"
 
-        /** The key that marks a preview request as the Motion page's, whose clock follows the tilt. */
-        const val MOTION_KEY = "pixel_lock_screen_evolved_motion"
+        /** The key that marks a preview request as a Depth effect page's, showing the subject in front and the tilt. */
+        const val DEPTH_KEY = "pixel_lock_screen_evolved_depth"
 
         /** SystemUI's names for the views shown only while awake. */
         private val AWAKE_ONLY = setOf("start_button", "end_button")
@@ -81,8 +84,8 @@ internal class KeyguardAodPreview(private val hooks: Hooks, private val logger: 
     }
 }
 
-/** The lock screen previews whose clock follows the tilt as the lock screen's does ([KeyguardAodPreview.MOTION_KEY]). */
-internal object TiltPreviews {
+/** The lock screen previews that show the depth effect as the lock screen does ([KeyguardAodPreview.DEPTH_KEY]). */
+internal object DepthPreviews {
     private val roots = Collections.synchronizedSet(Collections.newSetFromMap(WeakHashMap<View, Boolean>()))
 
     fun mark(root: View) {

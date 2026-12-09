@@ -23,8 +23,8 @@ import android.view.SurfaceView
 internal class PickerPreviewSurface(
     context: Context,
     private val dozing: Boolean,
-    /** Whether the clock follows the phone's tilt, as the Motion page shows it ([KeyguardAodPreview.MOTION_KEY]). */
-    private val tilting: Boolean,
+    /** Whether it shows the depth effect as the lock screen does, the Depth effect pages' ([KeyguardAodPreview.DEPTH_KEY]). */
+    private val depth: Boolean,
     private val onFailed: () -> Unit,
 ) :
     SurfaceView(context), SurfaceHolder.Callback {
@@ -58,7 +58,7 @@ internal class PickerPreviewSurface(
             putInt(WIDTH, width)
             putInt(HEIGHT, height)
             putBoolean(KeyguardAodPreview.REQUEST_KEY, dozing)
-            putBoolean(KeyguardAodPreview.MOTION_KEY, tilting)
+            putBoolean(KeyguardAodPreview.DEPTH_KEY, depth)
         }
         val resolver = context.contentResolver
         Thread {

@@ -17,7 +17,7 @@
   height to the size slider. The preview and the lock screen
   follow each change at once.
 
-- Depth effect: **Clock depth** stands the clock in front of everything,
+- Depth effect: **Clock layer** stands the clock in front of everything,
   behind the subject, or behind what the depth map finds near it too.
 - Depth effect: **Move wallpaper layers** moves the photo itself in layers
   with the tilt (2.5D), side to side and toward you, the subject most and the
@@ -27,8 +27,8 @@
   rest as the lock screen goes; a still phone draws nothing.
 - The subject's editor has **Pick**: tap a whole subject to send it behind the
   clock or bring it back.
-- Picker pages: the Depth effect page is grouped into Wallpaper subject,
-  Layers and Motion, and every page ends with **Reset to defaults**.
+- Picker pages: the Depth effect page is grouped into Subject, Clock layer,
+  Foreground, Subjects, Readability and Motion, and every page ends with **Reset to defaults**.
 
 ### Fixed
 
@@ -62,9 +62,15 @@
   of its own with SystemUI's own preview, tilting as the lock screen does.
   The Always-on display preview shrinks as the page scrolls, as Wallpaper &
   style's do; Music visualizer, Charging effects and At a Glance have pinned
-  previews. The Lock screen list reads Depth effect, At a Glance, Music
-  visualizer, Charging effects, Always-on display, Double tap, then
-  Compatibility & diagnostics apart.
+  previews, and pages that preview more than one screen label them over the
+  preview as Wallpaper & style does. The Depth effect page pins SystemUI's
+  lock screen preview with the subject in front of the clock, so each choice
+  shows at once, and its sections read Subject, Clock layer, Foreground,
+  Subjects, Readability and Motion. At a Glance previews a sample card, so
+  hiding it always shows. Music visualizer and Charging effects sit together
+  under **Lock icon**, and their small previews stay whole as the page
+  scrolls. The Lock screen list reads Depth effect, At a Glance, Lock icon,
+  Always-on display, Double tap, then Compatibility & diagnostics apart.
 - Clock rotation is retired; a stored turn is ignored and the clock stands
   upright.
 

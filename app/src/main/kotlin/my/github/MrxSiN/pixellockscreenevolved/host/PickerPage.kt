@@ -217,24 +217,29 @@ internal class PickerPage(
 
     /**
      * Pins [preview] under the toolbar, [height] tall (by default as tall as Wallpaper & style's own previews,
-     * [previewHeight]), centred, with [beside] at its end, such as what it previews ([PickerSegmented]); over the
-     * scrolling [content], which starts under it. As the content scrolls up it shrinks ([CollapsingHeader]), as
-     * Wallpaper & style shrinks its own previews, and scrolling back down grows it again.
+     * [previewHeight]), centred, with [tabs] over it where it can show more than one thing ([PickerPreviewTabs]),
+     * as Wallpaper & style labels its own; over the scrolling [content], which starts under it. Where [collapsing],
+     * it shrinks as the content scrolls up ([CollapsingHeader]), as Wallpaper & style shrinks its own previews, and
+     * grows again as it scrolls back; a preview already small stays as it is.
      */
-    fun pinPreview(preview: View, beside: View? = null, height: Int = previewHeight(content.context)) {
+    fun pinPreview(preview: View, tabs: View? = null, height: Int = previewHeight(content.context), collapsing: Boolean = true) {
         val context = content.context
         val gap = PickerRows.dp(context, PREVIEW_GAP_DP)
-        val holder = android.widget.FrameLayout(context).apply {
-            setPadding(gap, 0, gap, gap)
-            addView(preview, android.widget.FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, height, android.view.Gravity.CENTER_HORIZONTAL))
-            beside?.let { addView(it, android.widget.FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, android.view.Gravity.END or android.view.Gravity.CENTER_VERTICAL)) }
+        // Lined up with the rows under it, as a preview as wide as the page is.
+        val side = content.paddingLeft
+        val tabsHeight = if (tabs == null) 0 else PickerRows.dp(context, PickerPreviewTabs.HEIGHT_DP)
+        val holder = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(side, 0, side, gap)
+            tabs?.let { addView(it, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, tabsHeight)) }
+            addView(preview, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, height).apply { gravity = android.view.Gravity.CENTER_HORIZONTAL })
         }
-        val full = height + gap
-        val header = CollapsingHeader(context, holder, preview, beside, full)
+        val full = tabsHeight + height + gap
+        val header = CollapsingHeader(context, holder, preview, tabsHeight + gap, full)
         rows.paint(header, "colorSurfaceContainer", header::setBackgroundColor)
         body.addView(header, android.widget.FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, full))
         content.setPadding(content.paddingLeft, content.paddingTop + full, content.paddingRight, content.paddingBottom)
-        scroll.setOnScrollChangeListener { _, _, y, _, _ -> header.collapse(y) }
+        if (collapsing) scroll.setOnScrollChangeListener { _, _, y, _, _ -> header.collapse(y) }
     }
 
     /** Opens a page of this page's own, titled [title], over it: it slides away under the new one, as the picker does under this. */
@@ -309,13 +314,6 @@ internal class PickerPage(
         fun previewHeight(context: Context): Int {
             val screen = context.resources.displayMetrics
             return (maxOf(screen.widthPixels, screen.heightPixels) * PREVIEW_SHARE).toInt()
-        }
-
-        /** How wide what stands beside a pinned screen preview may be ([pinPreview]). */
-        fun besideWidth(context: Context): Int {
-            val screen = context.resources.displayMetrics
-            val previewWidth = previewHeight(context) * minOf(screen.widthPixels, screen.heightPixels) / maxOf(screen.widthPixels, screen.heightPixels)
-            return (screen.widthPixels - previewWidth) / 2 - 2 * PickerRows.dp(context, PREVIEW_GAP_DP)
         }
 
         private const val FALLBACK_PADDING_DP = 16f

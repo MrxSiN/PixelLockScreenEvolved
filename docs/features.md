@@ -146,13 +146,14 @@ Wallpaper & style → Lock screen, at the bottom:
 | Setting | Where | What it does |
 |---|---|---|
 | **Depth effect** | Its switch, or its page | Finds the subject of the lock screen photo on the device and draws it over the time, placed exactly where the window manager puts the wallpaper and following its scroll, zoom and dimming. |
-| **Reprocess wallpaper** / **Try again** | Depth effect page | Shows whether the subject was found, and looks again, more carefully (the photo and its mirror image, averaged), when the outline came out wrong or none was found. No app data needs clearing. |
-| **Clock and subject**: Balanced, Readability first or Depth first | Depth effect page | How soon the time comes forward: as above; sooner, for small or thin clocks; or never, the subject always in front. |
-| **Subjects in front**: All subjects or Main subject only | Depth effect page | With several subjects in the photo, whether all stand in front or only the largest. Applied to the mask already found, without looking again. |
-| **In front of the clock**: Subject or Depth map | Depth effect page | The subject alone, or the subject refined by the photo's depth map (Depth Anything V2 Small, on the device): something as near as the subject and touching it, a railing or a hand held out, stands in front too, and sky the subject's outline took in by mistake goes back behind the clock. The subject's outline itself is kept where the subject model is sure of it. |
+| **Detect again** / **Try again** (Subject) | Depth effect page | Shows whether the subject was found, and looks again, more carefully (the photo and its mirror image, averaged), when the outline came out wrong or none was found. No app data needs clearing. |
+| **Readability**: Balanced, Prefer readability or Prefer depth | Depth effect page | How soon the time comes forward: as above; sooner, for small or thin clocks; or never, the subject always in front. |
+| **Subjects**: All subjects or Largest subject | Depth effect page | With several subjects in the photo, whether all stand in front or only the largest. Applied to the mask already found, without looking again. |
+| **Foreground**: Subject only or Subject and depth | Depth effect page | The subject alone, or the subject refined by the photo's depth map (Depth Anything V2 Small, on the device): something as near as the subject and touching it, a railing or a hand held out, stands in front too, and sky the subject's outline took in by mistake goes back behind the clock. The subject's outline itself is kept where the subject model is sure of it. |
 | **Edit subject** | Depth effect page | Paint over the photo to add to the subject or erase from it, or with **Pick** tap a whole subject to send it behind the clock or bring it back. Kept until the subject is found again. |
-| **Clock depth**: In front of everything, Behind the subject or Behind nearby things | Depth effect page | Where the clock stands among the photo's layers. Behind nearby things also puts what the depth map finds near the subject (the ground at its feet, a table before it) in front of the time; it needs **In front of the clock: Depth map**. The depth also sets how far the clock moves with the tilt. |
+| **Clock layer**: In front, Behind the subject or Behind nearby objects | Depth effect page | Where the clock stands among the photo's layers. Behind nearby objects also puts what the depth map finds near the subject (the ground at its feet, a table before it) in front of the time; it needs **Foreground: Subject and depth**. The depth also sets how far the clock moves with the tilt. |
 | **Tilt motion** | Depth effect page, Motion | The clock shifts against the photo as you tilt the phone, side to side. Off by default; the sensor runs only while the lock screen shows. A live preview on the page moves with your phone. |
+| Preview | Depth effect and Motion pages | SystemUI's own lock screen preview with the subject in front of the clock, as on the lock screen; each choice shows in it at once. |
 | **Move wallpaper layers** | Depth effect page, Motion | The photo itself moves in layers as you tilt the phone, side to side and toward you: the subject most, what is near it less, the background not at all, with the background filled in where a layer moves off. Needs Tilt motion. |
 | **Motion strength** | Depth effect page, Motion | Subtle to Strongest: half to twice the standard 12 dp the clock moves. |
 | **Reset to defaults** | End of each page | Puts every option of that page back to its default after asking. The feature's own switch stays as it is. |
@@ -236,7 +237,7 @@ gesture on itself, the module stays out of its way.
 <summary><b>🎵 Music visualizer</b></summary>
 <br>
 
-Wallpaper & style → Lock screen → **Music visualizer**. How it is built, what it
+Wallpaper & style → Lock screen → **Lock icon** → **Music visualizer**. How it is built, what it
 costs and how it was measured: [lock icon effects](lock-icon-effects.md).
 
 <table>
@@ -280,7 +281,7 @@ needs, the stock icon stays.
 <summary><b>🔌 Charging effects</b></summary>
 <br>
 
-Wallpaper & style → Lock screen → **Charging effects**.
+Wallpaper & style → Lock screen → **Lock icon** → **Charging effects**.
 
 <table>
 <tr>

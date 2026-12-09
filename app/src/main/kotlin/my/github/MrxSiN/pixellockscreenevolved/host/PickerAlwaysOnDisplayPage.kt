@@ -38,14 +38,14 @@ internal class PickerAlwaysOnDisplayPage(private val rows: PickerRows) {
         val page = PickerPage(context, rows, TITLE, onClosed)
         val content = page.content
 
-        // The pinned preview, with what it previews the battery as beside it; a word on what it cannot show exactly
+        // The pinned preview, with what it previews the battery as over it; a word on what it cannot show exactly
         // heads the page.
         val preview = AodScreenPreview(context)
         var batteryLow = false
         var brightnessStop = AodBrightness.get(resolver)
         var cellStop = AodDotDensity.get(resolver)
         lateinit var refresh: () -> Unit
-        val battery = PickerSegmented(context, rows, listOf(NORMAL, LOW_BATTERY), maxWidth = PickerPage.besideWidth(context)) {
+        val battery = PickerPreviewTabs(context, rows, listOf(NORMAL, LOW_BATTERY)) {
             batteryLow = it == 1
             refresh()
         }
@@ -53,6 +53,8 @@ internal class PickerAlwaysOnDisplayPage(private val rows: PickerRows) {
         val caption = TextView(context).apply {
             setTextAppearance(android.R.style.TextAppearance_DeviceDefault_Small)
             gravity = Gravity.CENTER
+            // Two lines whatever it says, so the page does not jump as the preview's tab changes it.
+            setLines(2)
             rows.paint(this, "colorOnSurfaceVariant", ::setTextColor)
             val pad = PickerRows.dp(context, HEADER_PADDING_DP)
             setPadding(0, 0, 0, pad)
@@ -156,7 +158,8 @@ internal class PickerAlwaysOnDisplayPage(private val rows: PickerRows) {
             val tunable = if (usable && !(stock && chosen == AodWallpaperStyle.COLOUR)) View.VISIBLE else View.GONE
             listOf(wallpaperTitle, subjectGroup, brightness).forEach { it.visibility = tunable }
             dots.visibility = if (usable && chosen.dotted) View.VISIBLE else View.GONE
-            battery.view.visibility = wallpaperShown
+            // Kept in its place while hidden, so the preview under it does not jump.
+            battery.view.visibility = if (usable) View.VISIBLE else View.INVISIBLE
             lowBattery.check(AodLowBattery.get(resolver))
             refresh()
         }

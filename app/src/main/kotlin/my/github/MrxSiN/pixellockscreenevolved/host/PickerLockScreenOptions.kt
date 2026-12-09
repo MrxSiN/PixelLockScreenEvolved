@@ -23,9 +23,8 @@ import my.github.MrxSiN.pixellockscreenevolved.hook.HostPatch
  * - Depth effect, with its switch beside it, opening its page
  *   ([PickerDepthEffectPage]) for how it stands and to find the subject again;
  * - At a Glance, saying where it is hidden, opening its page ([PickerAtAGlancePage]);
- * - Music visualizer, with its switch beside it, opening its page
- *   ([PickerVisualizerPage]) for its style, colour and tuning;
- * - Charging effects, with its switch beside it, opening its page ([PickerChargingPage]);
+ * - Lock icon, saying which of its effects are on, opening its page ([PickerLockIconPage]) for the
+ *   Music visualizer and Charging effects;
  * - Always-on display, saying what it shows, opening its page
  *   ([PickerAlwaysOnDisplayPage]) for the wallpaper and its appearance;
  * - Double tap to turn off screen, a switch over the stock setting
@@ -52,7 +51,7 @@ internal class PickerLockScreenOptions(
 ) : HostPatch {
 
     private val followedLists = Collections.newSetFromMap(WeakHashMap<View, Boolean>())
-    private val tags = listOf(DEPTH_TAG, GLANCE_TAG, VISUALIZER_TAG, CHARGING_TAG, AOD_TAG, DOUBLE_TAP_TAG, DIAGNOSTICS_TAG)
+    private val tags = listOf(DEPTH_TAG, GLANCE_TAG, LOCK_ICON_TAG, AOD_TAG, DOUBLE_TAP_TAG, DIAGNOSTICS_TAG)
 
     override fun install(classLoader: ClassLoader) {
         val fillList = try {
@@ -93,10 +92,7 @@ internal class PickerLockScreenOptions(
         private lateinit var depth: PickerRows.Row
         private lateinit var depthSwitch: android.widget.CompoundButton
         private lateinit var aod: PickerRows.Row
-        private lateinit var visualizer: PickerRows.Row
-        private lateinit var visualizerSwitch: android.widget.CompoundButton
-        private lateinit var charging: PickerRows.Row
-        private lateinit var chargingSwitch: android.widget.CompoundButton
+        private lateinit var lockIcon: PickerRows.Row
         private lateinit var glance: PickerRows.Row
         private lateinit var doubleTap: PickerRows.Row
         private lateinit var doubleTapSwitch: android.widget.CompoundButton
@@ -113,16 +109,9 @@ internal class PickerLockScreenOptions(
                 open { PickerAtAGlancePage(rows).show(context, availability().unavailableReason(Feature.SMARTSPACE_PLACEMENT), ::refresh) }
             }
 
-            visualizer = append(VISUALIZER_TAG, PickerVisualizerPage.TITLE, "") ?: return
-            visualizerSwitch = rows.switchAtEnd(visualizer, VisualizerSetting.isOn(resolver), opensPage = true) { VisualizerSetting.set(resolver, it) }
-            visualizer.view.setOnClickListener {
-                open { PickerVisualizerPage(rows).show(context, availability().unavailableReason(Feature.LOCK_ICON_VISUALIZER), ::refresh) }
-            }
-
-            charging = append(CHARGING_TAG, PickerChargingPage.TITLE, "") ?: return
-            chargingSwitch = rows.switchAtEnd(charging, ChargingEffectsSetting.isOn(resolver), opensPage = true) { ChargingEffectsSetting.set(resolver, it) }
-            charging.view.setOnClickListener {
-                open { PickerChargingPage(rows).show(context, availability().unavailableReason(Feature.LOCK_ICON_VISUALIZER), ::refresh) }
+            lockIcon = append(LOCK_ICON_TAG, PickerLockIconPage.TITLE, "") ?: return
+            lockIcon.view.setOnClickListener {
+                open { PickerLockIconPage(rows).show(context, availability().unavailableReason(Feature.LOCK_ICON_VISUALIZER), ::refresh) }
             }
 
             aod = append(AOD_TAG, PickerAlwaysOnDisplayPage.TITLE, "") ?: return
@@ -152,15 +141,9 @@ internal class PickerLockScreenOptions(
                 rows.setEnabled(aod, reason == null)
             }
             features.unavailableReason(Feature.LOCK_ICON_VISUALIZER).let { reason ->
-                rows.describe(visualizer, reason ?: PickerVisualizerPage.summary(resolver))
-                rows.setEnabled(visualizer, reason == null)
+                rows.describe(lockIcon, reason ?: PickerLockIconPage.summary(resolver))
+                rows.setEnabled(lockIcon, reason == null)
             }
-            visualizerSwitch.isChecked = VisualizerSetting.isOn(resolver)
-            features.unavailableReason(Feature.LOCK_ICON_VISUALIZER).let { reason ->
-                rows.describe(charging, reason ?: PickerChargingPage.summary(resolver))
-                rows.setEnabled(charging, reason == null)
-            }
-            chargingSwitch.isChecked = ChargingEffectsSetting.isOn(resolver)
             features.unavailableReason(Feature.SMARTSPACE_PLACEMENT).let { reason ->
                 rows.describe(glance, reason ?: PickerAtAGlancePage.summary(resolver))
                 rows.setEnabled(glance, reason == null)
@@ -238,8 +221,7 @@ internal class PickerLockScreenOptions(
         const val LIST = "lock_customization_option_container"
         const val DEPTH_TAG = "pixel_lock_screen_evolved_depth_effect"
         const val AOD_TAG = "pixel_lock_screen_evolved_always_on_display"
-        const val VISUALIZER_TAG = "pixel_lock_screen_evolved_visualizer"
-        const val CHARGING_TAG = "pixel_lock_screen_evolved_charging_effects"
+        const val LOCK_ICON_TAG = "pixel_lock_screen_evolved_lock_icon"
         const val GLANCE_TAG = "pixel_lock_screen_evolved_at_a_glance"
         const val DOUBLE_TAP_TAG = "pixel_lock_screen_evolved_double_tap_to_sleep"
         const val DIAGNOSTICS_TAG = "pixel_lock_screen_evolved_diagnostics"

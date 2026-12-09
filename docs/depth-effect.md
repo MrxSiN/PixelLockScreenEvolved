@@ -198,7 +198,7 @@ a shoulder is pulled back to it. Deep inside a stroke, and away from any, it is
 left as painted. A stroke that overshoots by more than the radius keeps its
 edge.
 
-**Reprocess wallpaper** asks first while a subject is found, since it throws
+**Detect again** asks first while a subject is found, since it throws
 that subject and any edits away.
 
 ### Layers and depth planes
@@ -206,8 +206,8 @@ that subject and any edits away.
 The photo is three layers, nearest first: the subject (the matte above), what
 the depth map finds near it (`DepthComposite.nearLayer`: no more than 60 steps
 out of 255 behind the subject's median depth, eased in over 16 steps either
-side, less the subject; only with **In front of the clock: Depth map**), and
-the rest. **Clock depth** (`DepthClockPlane`) stands the clock among them: in
+side, less the subject; only with **Foreground: Subject and depth**), and
+the rest. **Clock layer** (`DepthClockPlane`) stands the clock among them: in
 front of everything (nothing is erased from its time), behind the subject (as
 before), or behind the near layer too, which `DepthLayer` then erases from the
 time as well. The **Pick** tool of the subject's editor takes a whole subject
@@ -217,9 +217,12 @@ as one edit to undo, kept with the brushed edits.
 ### Tilt motion and the moving photo
 
 Its settings are on a page of their own, **Depth effect → Motion**
-(`PickerDepthMotionPage`), above SystemUI's own lock screen preview asked
-with `KeyguardAodPreview.MOTION_KEY`: SystemUI lets that preview's clock follow
-the tilt, as on the lock screen, though without the subject cut-out.
+(`PickerDepthMotionPage`). It and the Depth effect page itself pin SystemUI's
+own lock screen preview asked with `KeyguardAodPreview.DEPTH_KEY`: SystemUI
+marks that preview (`DepthPreviews`), and `DepthLayer` erases the subject from
+its clock and lets the clock follow the tilt as on the lock screen. The picker
+draws the photo under the preview at the screen's own size, so the erased
+time shows it through; the photo itself stands still there.
 
 With **Tilt motion** on, `host/MotionParallax` reads the game rotation vector
 (no magnetometer), side to side and toward the face (`forwardTilt`), measured

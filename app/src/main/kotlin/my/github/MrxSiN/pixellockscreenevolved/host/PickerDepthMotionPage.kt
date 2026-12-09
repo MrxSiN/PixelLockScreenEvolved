@@ -7,7 +7,7 @@ import android.widget.LinearLayout
 /**
  * The Depth effect's Motion page, opened from its page ([PickerDepthEffectPage]): under a pinned preview of the lock
  * screen drawn by SystemUI as Wallpaper & style previews it ([ScreenPreview]), its clock following the phone's tilt
- * as on the lock screen ([KeyguardAodPreview.MOTION_KEY]), whether the clock moves with the tilt
+ * as on the lock screen ([KeyguardAodPreview.DEPTH_KEY]), whether the clock moves with the tilt
  * ([DepthMotionSetting]), whether the photo's own layers do ([DepthParallaxWallpaper]) and how strongly
  * ([DepthMotionIntensity]). SystemUI follows each change at once, the preview with it. The photo's layers are drawn
  * by SystemUI's wallpaper alone, so in the preview the photo stands still, as Wallpaper & style shows it.
@@ -18,7 +18,7 @@ internal class PickerDepthMotionPage(private val rows: PickerRows) {
         val context = parent.content.context
         val resolver = context.contentResolver
         val page = parent.subpage(TITLE)
-        page.pinPreview(ScreenPreview(context, dozing = false, tilting = true).apply { contentDescription = PREVIEW_DESCRIPTION })
+        page.pinPreview(ScreenPreview(context, dozing = false, depth = true).apply { contentDescription = PREVIEW_DESCRIPTION })
 
         val group = rows.group(context)
         val motionRow = rows.row(group, MOTION_TITLE, MOTION_DESCRIPTION) ?: return

@@ -110,9 +110,9 @@ internal object DepthParallaxWallpaper : SecureSwitch("pixel_lock_screen_evolved
  * time, and how far it moves with the tilt against the layers ([DepthPlanes]). [value] is what is stored.
  */
 internal enum class DepthClockPlane(val value: Int, val title: String, val description: String) {
-    IN_FRONT(0, "In front of everything", "The time stays whole over the photo; only the tilt shows its depth"),
-    BEHIND_SUBJECT(1, "Behind the subject", "The subject stands in front of the time"),
-    BEHIND_NEAR(2, "Behind nearby things", "The subject and whatever the depth map finds near it stand in front"),
+    IN_FRONT(0, "In front", "The clock stays over the photo; only the tilt shows depth"),
+    BEHIND_SUBJECT(1, "Behind the subject", "The subject covers part of the clock"),
+    BEHIND_NEAR(2, "Behind nearby objects", "The subject and objects near it cover the clock"),
     ;
 
     companion object {
@@ -144,8 +144,8 @@ internal object DepthPlanes {
 
 /** What stands in front of the clock ([DepthComposite]). [value] is what is stored. */
 internal enum class DepthLayers(val value: Int, val title: String, val description: String) {
-    SUBJECT(0, "Subject", "The subject found in the photo stands in front of the clock"),
-    DEPTH(1, "Depth map", "Everything as near as the subject stands in front; what is behind it stays behind"),
+    SUBJECT(0, "Subject only", "Only the detected subject covers the clock"),
+    DEPTH(1, "Subject and depth", "Anything as close as the subject covers the clock"),
     ;
 
     companion object {
@@ -164,9 +164,9 @@ internal enum class DepthLayers(val value: Int, val title: String, val descripti
  * chooses ([TimeOcclusion]). [value] is what is stored.
  */
 internal enum class DepthOcclusion(val value: Int, val title: String, val description: String) {
-    BALANCED(0, "Balanced", "The subject stands in front while every digit stays readable"),
-    READABLE(1, "Readability first", "The time comes forward sooner, for small or thin clocks"),
-    DEPTH(2, "Depth first", "The subject always stands in front, however much of the time it hides"),
+    BALANCED(0, "Balanced", "The subject stays in front while every digit is readable"),
+    READABLE(1, "Prefer readability", "The clock comes forward sooner, for small or thin clocks"),
+    DEPTH(2, "Prefer depth", "The subject stays in front, however much of the clock it covers"),
     ;
 
     companion object {
@@ -182,8 +182,8 @@ internal enum class DepthOcclusion(val value: Int, val title: String, val descri
 
 /** Which of the photo's subjects stand in front of the clock ([SubjectComponents]). [value] is what is stored. */
 internal enum class DepthSubjects(val value: Int, val title: String, val description: String) {
-    ALL(0, "All subjects", "Everything found in the photo stands in front"),
-    MAIN(1, "Main subject only", "Only the largest subject stands in front; the rest stays behind the clock"),
+    ALL(0, "All subjects", "Every detected subject covers the clock"),
+    MAIN(1, "Largest subject", "Only the largest subject covers the clock"),
     ;
 
     companion object {
