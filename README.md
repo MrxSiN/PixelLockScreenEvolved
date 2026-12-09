@@ -39,6 +39,27 @@ Every setting in detail: [features](docs/features.md).
 Taken on a Pixel 8 Pro running Android 17 QPR1. Open a section to see it.
 
 <details>
+<summary><b>🕘 Clock styles</b> · eight lock screen looks, each with the subject in front</summary>
+<br>
+
+<table>
+<tr>
+<td align="center" valign="top" width="25%"><img src="docs/screenshots/lock-ios.jpg" width="200" alt="iOS: AXS66Clock on one line"><br><sub><b>iOS</b><br>AXS66Clock on one line</sub></td>
+<td align="center" valign="top" width="25%"><img src="docs/screenshots/lock-hyper.jpg" width="200" alt="Hyper: outlined figures down the screen"><br><sub><b>Hyper</b><br>outlined figures down the screen</sub></td>
+<td align="center" valign="top" width="25%"><img src="docs/screenshots/lock-headline.jpg" width="200" alt="Headline: time, weekday and date as one block"><br><sub><b>Headline</b><br>time, weekday and date as one block</sub></td>
+<td align="center" valign="top" width="25%"><img src="docs/screenshots/lock-poster.jpg" width="200" alt="Poster: a bold date title, a serif time"><br><sub><b>Poster</b><br>a bold date title, a serif time</sub></td>
+</tr>
+<tr>
+<td align="center" valign="top" width="25%"><img src="docs/screenshots/lock-one.jpg" width="200" alt="One: tall, light, hour over minute"><br><sub><b>One</b><br>tall, light, hour over minute</sub></td>
+<td align="center" valign="top" width="25%"><img src="docs/screenshots/lock-horizon.jpg" width="200" alt="Horizon: one wide hairline line"><br><sub><b>Horizon</b><br>one wide hairline line</sub></td>
+<td align="center" valign="top" width="25%"><img src="docs/screenshots/lock-dot.jpg" width="200" alt="Dot: a five-by-seven dot matrix"><br><sub><b>Dot</b><br>a five-by-seven dot matrix</sub></td>
+<td align="center" valign="top" width="25%"><img src="docs/screenshots/lock-cinema.jpg" width="200" alt="Cinema: towering condensed figures"><br><sub><b>Cinema</b><br>towering condensed figures</sub></td>
+</tr>
+</table>
+
+</details>
+
+<details>
 <summary><b>📐 Size and width</b> · the iOS clock across its controls</summary>
 <br>
 
@@ -90,21 +111,6 @@ Taken on a Pixel 8 Pro running Android 17 QPR1. Open a section to see it.
 </details>
 
 <details>
-<summary><b>🪄 Depth effect</b> · its page and the subject editor</summary>
-<br>
-
-<table>
-<tr>
-<td align="center" valign="top" width="25%"><img src="docs/screenshots/page-depth-effect.png" width="200" alt="Depth effect: preview, and Edit subject and Detect again buttons"><br><sub><b>Depth effect</b><br>Edit subject and Detect again buttons</sub></td>
-<td align="center" valign="top" width="25%"><img src="docs/screenshots/page-depth-effect-2.png" width="200" alt="Layout: depth map, readability and subjects"><br><sub><b>Layout</b><br>depth map, readability and subjects</sub></td>
-<td align="center" valign="top" width="25%"><img src="docs/screenshots/editor.jpg" width="200" alt="Edit subject: paint to add or erase"><br><sub><b>Edit subject</b><br>paint to add or erase</sub></td>
-<td align="center" valign="top" width="25%"><img src="docs/screenshots/editor-overlay.jpg" width="200" alt="Overlay: the subject tinted over the photo"><br><sub><b>Overlay</b><br>the subject tinted over the photo</sub></td>
-</tr>
-</table>
-
-</details>
-
-<details>
 <summary><b>🎵 Music visualizer and charging</b> · round the fingerprint sensor, in Material's language</summary>
 <br>
 
@@ -126,6 +132,21 @@ Taken on a Pixel 8 Pro running Android 17 QPR1. Open a section to see it.
 </details>
 
 <details>
+<summary><b>🌙 Always-on display</b> · the photo kept when the screen is off</summary>
+<br>
+
+<table>
+<tr>
+<td align="center" valign="top" width="25%"><img src="docs/screenshots/aod-default.jpg" width="200" alt="Off: SystemUI's own black display"><br><sub><b>Off</b><br>SystemUI's own black display</sub></td>
+<td align="center" valign="top" width="25%"><img src="docs/screenshots/aod-color.jpg" width="200" alt="Color: your wallpaper, dimmed"><br><sub><b>Color</b><br>your wallpaper, dimmed</sub></td>
+<td align="center" valign="top" width="25%"><img src="docs/screenshots/aod-black-and-white.jpg" width="200" alt="Black & white: in greys, dimmed"><br><sub><b>Black & white</b><br>in greys, dimmed</sub></td>
+<td align="center" valign="top" width="25%"><img src="docs/screenshots/aod-dots.png" width="200" alt="Dots: only the subject, the fewest pixels lit"><br><sub><b>Dots</b><br>only the subject, the fewest pixels lit</sub></td>
+</tr>
+</table>
+
+</details>
+
+<details>
 <summary><b>⚙️ Settings and diagnostics</b> · everything is in Wallpaper & style</summary>
 <br>
 
@@ -141,26 +162,6 @@ Taken on a Pixel 8 Pro running Android 17 QPR1. Open a section to see it.
 <td align="center" valign="top" width="25%"><img src="docs/screenshots/page-music-visualizer.png" width="200" alt="Music visualizer: live preview, layout, style and colour"><br><sub><b>Music visualizer</b><br>live preview, layout, style and colour</sub></td>
 <td align="center" valign="top" width="25%"><img src="docs/screenshots/page-music-visualizer-2.png" width="200" alt="Shape and Response: grouped sliders; spacing only where the style draws apart lines"><br><sub><b>Shape and Response</b><br>grouped sliders; spacing only where the style draws apart lines</sub></td>
 <td align="center" valign="top" width="25%"><img src="docs/screenshots/page-charging-effects.png" width="200" alt="Charging effects: each charging detail its own switch"><br><sub><b>Charging effects</b><br>each charging detail its own switch</sub></td>
-</tr>
-</table>
-
-</details>
-
-<details>
-<summary><b>⚙️ Settings and diagnostics</b> · everything is in Wallpaper & style</summary>
-<br>
-
-<table>
-<tr>
-<td align="center" valign="top" width="25%"><img src="docs/screenshots/picker-lock-screen.png" width="200" alt="Lock screen: the module's entries"><br><sub><b>Lock screen</b><br>the module's entries</sub></td>
-<td align="center" valign="top" width="25%"><img src="docs/screenshots/page-always-on-display.png" width="200" alt="Always-on display: pinned preview and appearance tiles"><br><sub><b>Always-on display</b><br>live preview and appearances</sub></td>
-<td align="center" valign="top" width="25%"><img src="docs/screenshots/page-diagnostics.png" width="200" alt="Diagnostics: every feature checked on your build"><br><sub><b>Diagnostics</b><br>every feature checked on your build</sub></td>
-<td align="center" valign="top" width="25%"><img src="docs/screenshots/page-visualizer.png" width="200" alt="Visualizer: Music visualizer and Charging effects, each with its switch"><br><sub><b>Visualizer</b><br>Music visualizer and Charging effects together</sub></td>
-</tr>
-<tr>
-<td align="center" valign="top" width="25%"><img src="docs/screenshots/page-music-visualizer.png" width="200" alt="Music visualizer: live preview, layout, style and colour"><br><sub><b>Music visualizer</b><br>live preview, layout, style and colour</sub></td>
-<td align="center" valign="top" width="25%"><img src="docs/screenshots/page-music-visualizer-2.png" width="200" alt="Shape and Response: size, thickness and spacing in one card, sensitivity and smoothing in another"><br><sub><b>Shape and Response</b><br>grouped sliders; spacing only where the style draws apart lines</sub></td>
-<td align="center" valign="top" width="25%"><img src="docs/screenshots/page-charging-effects.png" width="200" alt="Charging effects: preview with a Lock screen / Always-on switch, and each charging detail its own switch"><br><sub><b>Charging effects</b><br>each charging detail its own switch</sub></td>
 </tr>
 </table>
 
