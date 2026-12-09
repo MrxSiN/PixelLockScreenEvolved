@@ -81,6 +81,7 @@ internal class KeyguardDepthEffect(
     /** The photo whose subject is shown; on the main thread. */
     private var shownKey: String? = null
     private var cutout: Bitmap? = null
+    private var scene: DepthScene? = null
     private var luma: LumaGrid? = null
     private var client: SubjectMaskClient? = null
     private var previewClient: SubjectMaskClient? = null
@@ -90,6 +91,12 @@ internal class KeyguardDepthEffect(
     private var store: DepthCutout? = null
     private var context: Context? = null
     private val subjectListeners = CopyOnWriteArrayList<(Bitmap?, Context) -> Unit>()
+    private val sceneListeners = CopyOnWriteArrayList<(DepthScene?, Context) -> Unit>()
+
+    /** Tells [listener], on the main thread, of the photo's layers whenever they or the effect's setting change; null while off or none. */
+    fun addSceneListener(listener: (DepthScene?, Context) -> Unit) {
+        sceneListeners += listener
+    }
 
     /**
      * Tells [listener], on the main thread, of the subject's matte whenever it or the effect's
@@ -103,6 +110,8 @@ internal class KeyguardDepthEffect(
         val at = context ?: return
         val subject = cutout.takeIf { enabled }
         subjectListeners.forEach { it(subject, at) }
+        val layers = scene.takeIf { enabled }
+        sceneListeners.forEach { it(layers, at) }
     }
 
     /**
@@ -136,7 +145,8 @@ internal class KeyguardDepthEffect(
         watch(layer.context)
         shown[face] = layer
         layer.setEnabled(enabled)
-        layer.show(cutout, luma)
+        layer.setPlane(DepthClockPlane.get(layer.context.contentResolver))
+        layer.show(cutout, luma, scene?.near)
         layer.showPreview(preview)
     }
 
@@ -180,9 +190,10 @@ internal class KeyguardDepthEffect(
         watching = true
         val resolver = context.contentResolver
         DepthReprocessRequest.listen(resolver) { reprocess(careful = true) }
-        var laidOut = DepthSubjects.get(resolver) to DepthLayers.get(resolver)
+        val layout = { Triple(DepthSubjects.get(resolver), DepthLayers.get(resolver), DepthParallaxWallpaper.isOn(resolver)) }
+        var laidOut = layout()
         val layOutAgain = {
-            val now = DepthSubjects.get(resolver) to DepthLayers.get(resolver)
+            val now = layout()
             if (now != laidOut) {
                 laidOut = now
                 reprocess(careful = false)
@@ -190,6 +201,8 @@ internal class KeyguardDepthEffect(
         }
         DepthSubjects.observe(resolver, layOutAgain)
         DepthLayers.observe(resolver, layOutAgain)
+        DepthParallaxWallpaper.observe(resolver, layOutAgain)
+        DepthClockPlane.observe(resolver) { DepthClockPlane.get(resolver).let { plane -> each().forEach { it.setPlane(plane) } } }
         DepthEditRequest.listen(resolver) { openEditor() }
         listenForPreviews(context)
         DepthOcclusion.observe(resolver) { each().forEach(DepthLayer::remeasure) }
@@ -257,7 +270,7 @@ internal class KeyguardDepthEffect(
         val stored = cutouts.storedMask(key, WallpaperPlacement.Size(photo.width, photo.height)).takeUnless { careful }
         val storedDepth = if (stored != null && wantsDepth) cutouts.stored(key, DepthCutout.Kind.DEPTH) else null
         if (stored != null && (!wantsDepth || storedDepth != null)) {
-            publish(key, matteOf(cutouts, taken, stored, storedDepth), grid)
+            publish(key, sceneOf(cutouts, taken, stored, storedDepth), grid)
             report(context, DepthStatus.READY)
             return
         }
@@ -281,7 +294,7 @@ internal class KeyguardDepthEffect(
                         runCatching {
                             if (mask !== stored) cutouts.storeMask(key, mask)
                             depth?.let { cutouts.store(key, DepthCutout.Kind.DEPTH, it) }
-                            publish(key, matteOf(cutouts, taken, mask, depth), grid)
+                            publish(key, sceneOf(cutouts, taken, mask, depth), grid)
                             progress.ready()
                             report(context, DepthStatus.READY)
                         }.onFailure {
@@ -306,6 +319,38 @@ internal class KeyguardDepthEffect(
             photo = taken.photo,
             edits = cutouts.stored(taken.key, DepthCutout.Kind.EDITS, size),
         )
+    }
+
+    /**
+     * The photo's layers for [taken]: the subject's matte ([matteOf]), what the [depth] map finds near it
+     * ([DepthComposite.nearLayer]), and, where the photo itself moves with the tilt
+     * ([DepthParallaxWallpaper]), the background to show where they move off ([HoleFill]).
+     */
+    private fun sceneOf(cutouts: DepthCutout, taken: Photo, mask: Bitmap, depth: Bitmap?): DepthScene {
+        val matte = matteOf(cutouts, taken, mask, depth)
+        val resolver = taken.context.contentResolver
+        val width = taken.photo.width
+        val height = taken.photo.height
+        val size = WallpaperPlacement.Size(width, height)
+        val front = DepthCutout.alphaOf(matte, width, height)
+        val nearAlpha = depth.takeIf { DepthLayers.get(resolver) == DepthLayers.DEPTH }
+            ?.let { DepthComposite.nearLayer(front, DepthCutout.alphaOf(it, width, height)) }
+        val near = nearAlpha?.copyOf()?.let { cutouts.stretch(it, width, height, size) }
+        if (!DepthParallaxWallpaper.isOn(resolver)) return DepthScene(matte, near, null, null)
+        // The background is filled at a small size: it is seen only in the slivers a moving layer uncovers.
+        val plate = DepthCutout.plateSize(size)
+        val small = Bitmap.createScaledBitmap(taken.photo, plate.width, plate.height, true)
+        val pixels = IntArray(plate.width * plate.height).also { small.getPixels(it, 0, plate.width, 0, 0, plate.width, plate.height) }
+        if (small !== taken.photo) small.recycle()
+        val holes = DepthCutout.alphaOf(matte, plate.width, plate.height)
+        nearAlpha?.let { n ->
+            val nearSmall = DepthCutout.alphaOf(cutouts.stretch(n, width, height, size), plate.width, plate.height)
+            for (i in holes.indices) holes[i] = maxOf(holes[i], nearSmall[i])
+        }
+        // The layers' soft rims still hold their colour: only what is surely background is filled from.
+        val filled = HoleFill.fill(pixels, IntArray(holes.size) { (255 - RIM * holes[it]).coerceAtLeast(0) }, plate.width, plate.height)
+        val background = Bitmap.createBitmap(filled, plate.width, plate.height, Bitmap.Config.ARGB_8888)
+        return DepthScene(matte, near, background, cutouts.stretch(holes, plate.width, plate.height, plate))
     }
 
     /**
@@ -451,21 +496,34 @@ internal class KeyguardDepthEffect(
         runCatching { DepthStatus.put(context.contentResolver, status) }.onFailure { logger.warn("Depth effect status could not be stored", it) }
     }
 
-    private fun publish(key: String, matte: Bitmap, grid: LumaGrid) {
+    private fun publish(key: String, layers: DepthScene, grid: LumaGrid) {
         main.post {
             // A newer photo or look was asked for meanwhile: this matte is already stale.
             if (key != photoKey) return@post
-            show(key, matte, grid)
+            show(key, layers, grid)
             logger.info("Depth effect ready for the lock screen photo")
         }
     }
 
-    /** Shows [matte] for the photo [key] names, or none; on the main thread. */
-    private fun show(key: String?, matte: Bitmap?, grid: LumaGrid?) {
+    /** Shows [layers] for the photo [key] names, or none; on the main thread. */
+    private fun show(key: String?, layers: DepthScene?, grid: LumaGrid?) {
         shownKey = key
-        cutout = matte
+        scene = layers
+        cutout = layers?.front
         luma = grid
-        each().forEach { it.show(matte, grid) }
+        each().forEach { it.show(layers?.front, grid, layers?.near) }
         tellSubject()
     }
 }
+
+/** How much faster than a layer's own alpha its rim stops counting as background, for filling behind it. */
+private const val RIM = 3
+
+/**
+ * The lock screen photo's layers, nearest first: the subject's matte as big as the wallpaper surface
+ * ([front]), what the depth map finds near it ([near], at the photo's segmentation size, or null without a
+ * depth map), and, where the photo moves with the tilt, the photo with both taken out and filled from around
+ * them ([background], small) and where they were ([holes], the same size); each an alpha matte but
+ * [background].
+ */
+internal class DepthScene(val front: Bitmap, val near: Bitmap?, val background: Bitmap?, val holes: Bitmap?)

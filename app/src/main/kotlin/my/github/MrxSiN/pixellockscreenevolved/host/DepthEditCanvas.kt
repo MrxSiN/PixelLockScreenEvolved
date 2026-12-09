@@ -93,6 +93,12 @@ internal class DepthEditCanvas(
     /** Hears a quick two-finger tap. */
     var onTwoFingerTap: () -> Unit = {}
 
+    /**
+     * Where set, one finger picks rather than paints: a tap names the point of the photo under it, in its
+     * pixels, and a drag does nothing.
+     */
+    var onPick: ((Float, Float) -> Unit)? = null
+
     /** Hears each stroke ending, so undo and redo can be offered. */
     var onStroke: () -> Unit = {}
 
@@ -137,6 +143,8 @@ internal class DepthEditCanvas(
     private var startTy = 0f
     private var tapAt = 0L
     private var tapMoved = false
+    private var downX = 0f
+    private var downY = 0f
     private var settling: ValueAnimator? = null
     private val slop = ViewConfiguration.get(context).scaledTouchSlop
 
@@ -282,7 +290,7 @@ internal class DepthEditCanvas(
         drawPhoto(canvas, toView)
         frame?.let { drawFrame(canvas, it) }
         when {
-            gesture == Gesture.PAINT -> {
+            gesture == Gesture.PAINT && onPick == null -> {
                 drawRing(canvas, fingerX, fingerY, brushRadius)
                 drawLoupe(canvas)
             }
@@ -368,7 +376,9 @@ internal class DepthEditCanvas(
                 strokeAt = SystemClock.uptimeMillis()
                 fingerX = event.x
                 fingerY = event.y
-                edits.begin(mark, (event.x - tx) / scale, (event.y - ty) / scale, photoRadius())
+                downX = event.x
+                downY = event.y
+                if (onPick == null) edits.begin(mark, (event.x - tx) / scale, (event.y - ty) / scale, photoRadius())
             }
             MotionEvent.ACTION_POINTER_DOWN -> {
                 if (gesture == Gesture.PAINT) {
@@ -409,7 +419,11 @@ internal class DepthEditCanvas(
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                 if (gesture == Gesture.PAINT) {
-                    edits.end()
+                    val pick = onPick
+                    if (pick == null) edits.end()
+                    else if (event.actionMasked == MotionEvent.ACTION_UP && hypot(event.x - downX, event.y - downY) < slop) {
+                        pick((event.x - tx) / scale, (event.y - ty) / scale)
+                    }
                     onStroke()
                 }
                 if (gesture == Gesture.TRANSFORM || gesture == Gesture.DONE) settle()

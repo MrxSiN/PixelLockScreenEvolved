@@ -35,10 +35,10 @@ class FeatureAvailability(val snapshots: Map<Host, HostSnapshot>) {
     fun summary(feature: Feature): String {
         val snapshot = snapshots[feature.host] ?: return "${feature.host.title} has not loaded the module since the phone started"
         if (snapshot.status(feature) == FeatureStatus.HOST_MANAGED) {
-            return "Handled by ${feature.host.title} ${snapshot.hostVersion}; no module hook is needed"
+            return "Works on ${feature.host.title} ${snapshot.hostVersion}, which provides what it needs itself"
         }
         return unavailableReason(feature)
-            ?: "Supported on ${feature.host.title} ${snapshot.hostVersion}\nStatus: ${ContractResult.PASS} All required host APIs found"
+            ?: "Works on ${feature.host.title} ${snapshot.hostVersion}: every host API it needs was found"
     }
 
     companion object {

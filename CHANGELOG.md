@@ -1,5 +1,247 @@
 # Changelog
 
+## 0.1.0 — 2026-12-09
+
+### Added
+
+- iOS clock: **its place on the always-on display**, in the clock sheet's
+  Position tab. **Top** (the default) keeps it where it stands on the lock screen, as
+  iOS does, moved a few dp each minute against burn-in. **Middle** leaves it
+  where Android puts its clocks, with At a Glance either under it, as before, or
+  at the top, as Pixel's own clocks show it.
+- **Your own clock font and type**, in the clock sheet's new **Custom** tab, for
+  every module clock but Dot: import a TTF or OTF font, and set the weight,
+  height, width, spacing and opacity of the time; the iOS clock also takes an
+  outline, gradient and alignment. The Custom tab's weight wins over the
+  Style tab's width cut. Poster sets its time line in it and leaves its
+  height to the size slider. The preview and the lock screen
+  follow each change at once.
+
+- Depth effect: **Clock layer** stands the clock in front of everything,
+  behind the subject, or behind what the depth map finds near it too.
+- Depth effect: **Move wallpaper layers** moves the photo itself in layers
+  with the tilt (2.5D), side to side and toward you, the subject most and the
+  background not at all, filled in where a layer moves off. **Motion
+  strength** sets how far everything moves.
+- Tilt motion follows the phone smoothly, frame by frame, and glides back to
+  rest as the lock screen goes; a still phone draws nothing.
+- The subject's editor has **Pick**: tap a whole subject to send it behind the
+  clock or bring it back.
+- Picker pages: the Depth effect page is grouped into Subject, Clock layer,
+  Foreground, Subjects, Readability and Motion, and every page ends with **Reset to defaults**.
+
+### Fixed
+
+- Picker pages: rows and sections shown or hidden by a setting (the
+  Spacing slider as the visualizer style changes, a feature's options as it
+  is turned off) fade and slide into place instead of jumping, and rows
+  greyed by a switch fade to grey; the section under a hidden row no longer
+  jumps up over it while it fades.
+- Charging effects: the preview's Lock screen / Always-on switch cross-fades
+  the two looks instead of cutting.
+- The Position tab no longer stutters as the sheet switches to or from it:
+  its touch zone no longer changes size every frame, which made the sheet
+  measure itself again on each one.
+- Five tabs fit across the clock sheet's toolbar; the last one ran off its
+  end.
+
+- At a Glance under a large clock keeps to the clock frame by frame as the
+  display goes into and out of the always-on display. It used to fall a third
+  of a second behind and slide over the clock, and to glide across the clock
+  from the top as it first showed on the always-on display.
+- The clock no longer jumps in size as its animation ends when the first
+  notification comes or the last goes. A face SystemUI had just built learned
+  the scale the lock screen draws it at only 0.25 s after it arrived, and
+  resized itself in one frame (up to 27 px taller and 12 px lower) as the morph
+  landed. It now learns it within a few frames and eases there.
+- When notifications come back (the first one arrives, or the lock screen's
+  notifications are turned on again), the clock no longer rises up to 100 px
+  toward the scene's slide and then drops back in one frame: it waits for the
+  slide and moves one way, straight to its place.
+
+### Performance
+
+- Picker pages: the Music visualizer and Charging effects previews ask for
+  60 frames a second (the full rate while the page scrolls), and the
+  visualizer preview draws nothing between plays; each of their frames
+  redraws the whole page. Music visualizer page, Pixel 8 Pro: median frame
+  9 ms to 5 ms, GPU about 2 ms instead of 4 to 7.
+- Start-up: the host check looks up each class and its methods by name once
+  instead of scanning every method per contract (SystemUI about 127 ms to
+  33 ms), and the compatibility report is written on a background thread.
+  Each process logs how long the check and the patches took.
+- The At a Glance preview formats its time once a minute, and the Charging
+  preview fits its line when it changes, not every frame.
+
+### Changed
+
+- Settings pages are reorganised. The clock sheet has **Position** and
+  **Custom** tabs; the iOS clock's always-on place and its At a Glance there
+  moved from the Always-on display page into Position, and the Always-on
+  display page's clock colour is gone (the Clock sheet's Color tab sets it).
+  Sections no longer fold behind arrows. **Depth effect → Motion** is a page
+  of its own with SystemUI's own preview, tilting as the lock screen does.
+  The Always-on display preview shrinks as the page scrolls, as Wallpaper &
+  style's do; Music visualizer, Charging effects and At a Glance have pinned
+  previews, and pages that preview more than one screen choose it with a
+  toggle at the preview's right. The Depth effect page pins SystemUI's
+  lock screen preview with the subject in front of the clock, so each choice
+  shows at once, and its sections read Subject, Clock layer, Foreground,
+  Subjects, Readability and Motion. At a Glance previews a sample card, so
+  hiding it always shows. Music visualizer and Charging effects sit together
+  under **Visualizer**, and their small previews stay whole as the page
+  scrolls. The Lock screen list reads Depth effect, At a Glance, Visualizer,
+  Always-on display, Double tap, then Compatibility & diagnostics apart.
+- Depth effect: the Subject section is a status card with **Edit subject**
+  and **Detect again** buttons, in place of rows that looked like settings.
+- Music visualizer: the five tuning sliders are two cards, **Shape** (size,
+  thickness, and spacing for the styles it changes) and **Response**
+  (sensitivity, smoothing).
+- Charging effects: **Show charging details** has a switch for each detail:
+  power, current, battery temperature and USB connection.
+- Smoother transitions: a clock sheet tab now fades in rather than appearing at
+  once once the old one has faded, and choosing a tab no longer makes the tab
+  bar jump. Opening and closing a page fades SystemUI's preview with the page
+  (it stood over the main screen during the slide), the preview opens on the
+  wallpaper rather than black, and SystemUI's clock fades in when it arrives.
+- Clock rotation is retired; a stored turn is ignored and the clock stands
+  upright.
+
+- Compatibility & diagnostics: a feature that works on the phone now reads
+  **OK**, with "Works on SystemUI 37: every host API it needs was found",
+  instead of "Compatible" or "SystemUI managed / no module hook is needed",
+  which read as if the feature were off. A feature that cannot work reads
+  **Not supported**; the counts read "Features not supported" and "Optional
+  APIs missing".
+- Charging effects: the charge's line no longer shows the charger's rating
+  ("of 27 W"), which is not what it delivers. It shows the power flowing in
+  now, the current, the temperature and the USB details ("18 W · 4.5 A ·
+  31 °C · File transfer"); with no current reading, no watts.
+- Always-on display on phones with Android's own always-on wallpaper (Pixel 10
+  and later, found from SystemUI's and the framework's own configuration, not
+  the model): **Color** is now Android's own, blurred and dimmed, and the
+  page's switch starts from Android's setting. Picking another style turns
+  Android's off so the module's draws on a dark screen as on older phones;
+  going back to Color turns it on again, so its blur is never lost. On other
+  phones Color is now blurred too, to look the same (20 dp, 2.5 times the
+  light, matched against a Pixel 11 Pro); the tiles and preview show the blur.
+- Fixed: the always-on wallpaper showed nothing with one of Google's own
+  clocks, since it only started once one of this module's clocks was built.
+- The Always-on display page's preview is now Wallpaper & style's own lock
+  screen preview, drawn by SystemUI and put into doze, over the always-on
+  wallpaper: the same card, no outline, and the clock exactly as the
+  always-on display draws it, Google's clocks included (they showed no clock
+  before). The shortcuts and the disc behind the fingerprint icon are hidden,
+  as on the always-on display.
+- Fixed: after an update applied without a restart, a page of the picker's
+  opened from the Lock screen list stopped following its own settings; on
+  the Always-on display page the appearance stayed greyed out after the
+  wallpaper was turned on, until the page was opened again.
+- Charging effects: the line of watts, USB mode and speed, and port warnings
+  moved from over the lock icon's ring to just above SystemUI's own charging
+  line at the bottom, as one more of SystemUI's indication lines: same colour,
+  type, shadow, fade-and-rise animation and transitions (always-on display,
+  burn-in, unlock), and as close to it on the lock screen as on the
+  always-on display. It now also gives the charger's rating beside the live
+  power, the current and the battery's temperature; its figures are averaged
+  and change at most every 15 seconds.
+- The charge's line now changes the other way round: the old text drops
+  away and the new one comes down from above, with SystemUI's own timings
+  and curves.
+- Charging ring follows Pixel's Charging optimization: Limit to 80% ends the
+  track in a stop dot at 80% with the rest in reserve as dots; held there (or
+  by Battery Defender) the wave rests and the stop breathes; Adaptive Charging's
+  wait runs a light along the reserve. Holding is not shown as a pause.
+- `CP4A.261205.008.B2` (December 2026) recorded and verified: every contract
+  resolves, the DexKit relocations included. `CP4A.261105.040.A1`'s
+  descriptions are retired, as they predate the indication line's contracts
+  and that build can no longer be captured.
+- **Compatibility & diagnostics** is now a page of its own, like the other
+  Lock screen pages, instead of a popup: the picker's rows with each value at
+  the end, a Report group with **Copy report** (and **Restore features** while
+  Safe Mode holds any), and the API probes last. It reads the hosts' snapshots
+  again as they change.
+- Names a build renumbers or renames, found at run time by what they do
+  (DexKit), now count as resolved, with the name they were found under,
+  rather than as fallback signatures: on `CP4A.261205.008.B2` the 8 shown
+  (the clock sheet's `$bind$13$1` lambda, now `$bind$16$1`, and
+  `onDoubleClick`, now `onDoubleTap(Float, Float)`) were all of that kind. The
+  page counts them as **Located at run time**; a fallback is again only one of
+  a contract's own declared alternatives, and a test keeps the newest recorded
+  build free of them.
+
+### Added
+
+- **Advanced always-on display** (Wallpaper & style → Lock screen →
+  Always-on display): **Outline** and **Halftone** appearances; **Only the
+  subject** for any appearance; wallpaper **Brightness**; the clock's own
+  colour there, apart from the lock screen's; and **When battery is low**
+  (Battery Saver, or 20% unplugged): keep, use least power (the default) or
+  hide the wallpaper. A phone-shaped preview of the whole always-on display,
+  with your own clock dozing on it, pinned at the top of the page at the size
+  of Wallpaper & style's previews (the wallpaper switch sits in the toolbar to
+  give it room), eases into every
+  choice: appearance, subject, brightness, dot size, clock colour, and the
+  low-battery look at a tap. Appearances are tiles of your own wallpaper drawn
+  in each; clock colours are swatches.
+- **At a Glance** (Wallpaper & style → Lock screen): hide SystemUI's At a
+  Glance card (and Smartspacer's targets in it) under this module's large
+  clocks, on the lock screen and on the always-on display apart. It fades with
+  the clock's doze between the two; hidden on the lock screen, the
+  notifications move up under the clock. Small clocks and Google's clocks keep
+  the card.
+
+- **Music visualizer** on the lock icon (Wallpaper & style → Lock screen):
+  Bars, Wave or Halo around SystemUI's own icon while media plays, in the
+  wallpaper's accent, white or its colours, with size, sensitivity and
+  smoothing sliders. Fingerprint and face unlock pulse, ripple and shake it;
+  the always-on display shows a still ring and captures nothing. Circular or
+  horizontal layout, thickness and spacing, an optional minimal lock icon
+  while playing, and a live preview on the page. Settings: secure
+  `pixel_lock_screen_evolved_visualizer` and `_visualizer_layout`, `_style`,
+  `_color`, `_minimal_icon`, `_size`, `_thickness`, `_spacing`,
+  `_sensitivity`, `_smoothing`. Bars are lit capsules with peak caps over a
+  glow; Wave is a filled body with an outline and a trailing echo; the
+  circle turns with the music; the visualizer arrives by tracing the sensor's
+  circle from the top; unlocking scans, bursts or glitches. Every style now
+  follows Material 3 Expressive: flat tonal colour, pill bars, Material's wavy
+  line as a ring or as rows fading in from the sensor, flat halo rings, and
+  calm unlock steps (breathing ring, one ripple, shake).
+- **Charging effects** on the lock icon (Wallpaper & style → Lock screen):
+  Material's circular wavy progress indicator at the battery's level, filling
+  with one ripple as power arrives and draining as it leaves; one line of what
+  SystemUI's charging line does not say (watts, USB mode and negotiated speed,
+  port warnings); a still arc on the always-on display. Settings: secure
+  `pixel_lock_screen_evolved_charging_effects`, `_charging_details`,
+  `_charging_aod`.
+- Music visualizer: **On always-on display** switch (secure
+  `pixel_lock_screen_evolved_visualizer_aod`, on by default).
+- Burn-in protection for both on the always-on display: dimmer, thin strokes,
+  moved with SystemUI's icon shifts, and turned, resized or slid a little
+  each minute by a fixed walk.
+
+### Performance
+
+- Attaching the lock icon effects to the icon, which recurs as the lock
+  screen comes back, takes about 3 ms instead of 10 to 11 (one settings
+  observer instead of twelve; nothing registered while both features are
+  off). Unlock steps and icon changes no longer allocate per event. Measured
+  on a Pixel 8 Pro: [lock icon effects](docs/lock-icon-effects.md#measurements).
+
+### Fixed
+
+- The large clock could vanish from the lock screen and always-on display
+  until the clock was chosen again, after a notification came and went within
+  half a second: the size morph left a pre-draw listener behind that hid it
+  every frame.
+- The clock no longer vanishes for a moment and pops in at its new size when
+  the first notification comes or the last goes: the arriving clock is drawn
+  over the scene's fade from the first frame, with the depth effect's subject
+  still in front, and hands over without a jump.
+- When a notification goes as soon as it came (or comes as the last goes), the
+  clock now turns back into the size it is returning to, instead of carrying
+  on its way out and the other clock popping in about 0.4 s later.
+
 ## 0.0.9 — 2026-11-28
 
 ### Added

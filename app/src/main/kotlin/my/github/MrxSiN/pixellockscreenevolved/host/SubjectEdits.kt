@@ -97,6 +97,32 @@ internal class SubjectEdits(
         restore(dropped)
     }
 
+    /**
+     * Takes the whole subject found at ([x], [y]) out from in front of the clock, or puts it back where it was
+     * taken out, as one step to undo; false where no subject was found there. A subject counts as shown while
+     * most of it is.
+     */
+    fun toggleSubjectAt(x: Float, y: Float): Boolean {
+        end()
+        val subject = SubjectComponents.subjectAt(found, width, height, x.toInt(), y.toInt()) ?: return false
+        var solid = 0
+        var shown = 0
+        for (i in found.indices) if (subject[i] && found[i] >= SOLID) {
+            solid++
+            if (alphaAt(i) >= SOLID) shown++
+        }
+        val mark = if (shown * 2 > solid) DepthComposite.REMOVED else DepthComposite.UNEDITED
+        val toggled = Stroke(mark)
+        for (i in found.indices) if (subject[i] && marks[i] != mark) {
+            toggled.record(i, marks[i])
+            marks[i] = mark
+        }
+        if (toggled.size == 0) return false
+        push(toggled)
+        changed(toggled)
+        return true
+    }
+
     /** Returns every pixel to the subject as found, as one step to undo. */
     fun reset() {
         end()
@@ -181,5 +207,8 @@ internal class SubjectEdits(
 
         /** How far apart dabs are along a stroke, against the brush's radius. */
         const val STEP = 0.3f
+
+        /** Alpha from which a pixel counts toward a subject being shown. */
+        const val SOLID = 128
     }
 }

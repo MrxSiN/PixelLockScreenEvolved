@@ -60,7 +60,6 @@ internal class PickerClockSettings(
             api.putAxis(settings, ClockAxes.SIZE_ADAPTIVE_KEY, if (sizeAdaptive) 1f else 0f)
             api.putAxis(settings, ClockAxes.POSITION_KEY, position.modeValue)
             api.putAxis(settings, ClockAxes.POSITION_SHARE_KEY, position.share)
-            api.putAxis(settings, ClockAxes.ROTATION_KEY, position.rotation)
             api.putAxis(settings, ClockAxes.WIDTH_AXIS_KEY, ClockAxes.WIDE_CLOCK_WIDTH)
         }
     }

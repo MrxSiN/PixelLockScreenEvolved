@@ -3,17 +3,21 @@ package my.github.MrxSiN.pixellockscreenevolved.clock.ios
 import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.Canvas
+import android.graphics.LinearGradient
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.Rect
 import android.graphics.RectF
+import android.graphics.Shader
 import android.view.View
 
 import kotlin.math.abs
 import kotlin.math.ceil
 
 import my.github.MrxSiN.pixellockscreenevolved.clock.AdjustableWidthClockFace
+import my.github.MrxSiN.pixellockscreenevolved.clock.ClockGradient
+import my.github.MrxSiN.pixellockscreenevolved.clock.ClockType
 import my.github.MrxSiN.pixellockscreenevolved.clock.parts.DigitRoll
 import my.github.MrxSiN.pixellockscreenevolved.clock.parts.DozeInk
 import my.github.MrxSiN.pixellockscreenevolved.motion.ExpressiveSpring
@@ -43,11 +47,14 @@ import my.github.MrxSiN.pixellockscreenevolved.motion.SystemMotion
  */
 internal class IosTimeView(context: Context) : View(context) {
 
-    /** The loaded font, or null when the Pixel's numerals stand in. */
-    private val font = IosClockFont.font(context)
+    /** The loaded font, or null when the Pixel's numerals stand in; loaded again as another is imported ([setType]). */
+    private var font = IosClockFont.font(context)
 
     /** Whether the font makes its own figures tall (`HGHT`), rather than this view stretching them. */
-    private val adaptive = font?.adaptive == true
+    private var adaptive = font?.adaptive == true
+
+    /** How the time is set, as chosen on the Clock font page. */
+    private var type = ClockType()
 
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         typeface = font?.typeface ?: FlexClockNumerals.typeface
@@ -93,8 +100,9 @@ internal class IosTimeView(context: Context) : View(context) {
     private var glide: ValueAnimator? = null
     private var stretch = 1f
 
-    /** How much smaller than laid out the host draws the time ([setDrawnScale]). */
+    /** How much smaller than laid out the host draws the time ([setDrawnScale]), and where a glide takes it. */
     private var drawnScale = 1f
+    private var targetScale = 1f
 
     /** Numeral box relative to the baseline, before the stretch. */
     private var numeralTop = 0f
@@ -125,15 +133,17 @@ internal class IosTimeView(context: Context) : View(context) {
         digits.replace(layOutGlyphs())
     }
 
-    /** Sets how much smaller than laid out the host draws the time, so its height is chosen as drawn. */
+    /**
+     * Sets how much smaller than laid out the host draws the time, so its height is chosen as drawn; on screen it
+     * glides there, as a face learns the scale only once the scene has drawn it a while, often as it arrives.
+     */
     fun setDrawnScale(scale: Float) {
-        if (scale <= 0f || abs(drawnScale - scale) < SCALE_STEP) return
-        drawnScale = scale
-        relayoutAndReplace()
+        if (scale <= 0f || abs(targetScale - scale) < SCALE_STEP) return
+        glideTo(targetSize, targetWidth, scale)
     }
 
     fun setSize(size: Float) {
-        glideTo(size, targetWidth)
+        glideTo(size, targetWidth, targetScale)
     }
 
     /** Lays the time out at [size] now, ending any glide, so it can be measured there. */
@@ -143,6 +153,7 @@ internal class IosTimeView(context: Context) : View(context) {
         targetSize = size
         this.size = size
         faceWidth = targetWidth
+        drawnScale = targetScale
         // Only measured, as adaptive size tries one size after another: the glyphs, whose even strokes cost a
         // path union each, are built once, for the size the search settles on, before the next frame.
         relayout()
@@ -163,39 +174,44 @@ internal class IosTimeView(context: Context) : View(context) {
 
     fun setWidth(width: Float) {
         if (targetWidth == width) return
-        glideTo(targetSize, width)
+        glideTo(targetSize, width, targetScale)
     }
 
     /**
-     * Moves to [size] and [width] on the expressive spatial spring while the
-     * time is on screen, as Wallpaper & style's size and width sliders step,
-     * so a step grows or narrows the time rather than swapping it; off screen,
-     * or with animations off, at once.
+     * Moves to [size], [width] and drawn [scale] on the expressive spatial
+     * spring while the time is on screen, as Wallpaper & style's size and width
+     * sliders step, so a step grows or narrows the time rather than swapping it;
+     * off screen, or with animations off, at once.
      */
-    private fun glideTo(size: Float, width: Float) {
+    private fun glideTo(size: Float, width: Float, scale: Float) {
         targetSize = size
         targetWidth = width
+        targetScale = scale
         glide?.cancel()
         glide = null
         if (!isShown || text.isEmpty() || SystemMotion.isReduced) {
             this.size = size
             faceWidth = width
+            drawnScale = scale
             relayoutAndReplace()
             return
         }
         val fromSize = this.size
         val fromWidth = faceWidth
+        val fromScale = drawnScale
         glide = RESIZE.animator(
             update = { seconds ->
                 val t = RESIZE.valueAt(seconds)
                 this.size = fromSize + (size - fromSize) * t
                 faceWidth = fromWidth + (width - fromWidth) * t
+                drawnScale = fromScale + (scale - fromScale) * t
                 relayoutAndReplace()
             },
             end = {
                 if (glide != null) {
                     this.size = size
                     faceWidth = width
+                    drawnScale = scale
                     relayoutAndReplace()
                     glide = null
                 }
@@ -206,6 +222,48 @@ internal class IosTimeView(context: Context) : View(context) {
     fun setColor(color: Int) {
         ink.color = color
         invalidate()
+    }
+
+    /** Sets the time in [type], loading the font again where another was imported. */
+    fun setType(type: ClockType) {
+        if (this.type == type) return
+        if (this.type.font != type.font) {
+            font = IosClockFont.font(context)
+            adaptive = font?.adaptive == true
+            paint.typeface = font?.typeface ?: FlexClockNumerals.typeface
+        }
+        this.type = type
+        paint.letterSpacing = IosClockTypography.TIME_LETTER_SPACING + type.spacing
+        paint.textScaleX = type.width
+        ink.awakeFill = if (type.outline.filled) type.opacity else 0f
+        ink.awakeOutline = if (type.outline.dp > 0f) 1f else 0f
+        ink.awakeOutlineDp = if (type.outline.dp > 0f) type.outline.dp else DozeInk.OUTLINE_DP
+        shaded = null
+        relayoutAndReplace()
+    }
+
+    /** The gradient as last built, and what it was built for, so a frame builds none. */
+    private var shaded: Shader? = null
+    private var shadedFor = 0L
+
+    /** The fill's gradient across the time's box now, or null where it is plain or the always-on display draws it. */
+    private fun gradient(): Shader? {
+        if (type.gradient == ClockGradient.NONE || ink.outline > 0f) return null
+        val key = (ink.color.toLong() shl 32) xor (numeralHeight.toRawBits().toLong() * 31 + inkWidth.toRawBits())
+        if (shaded != null && key == shadedFor) return shaded
+        val left = inkCentre - inkWidth / 2
+        val right = inkCentre + inkWidth / 2
+        val opaque = ink.color or OPAQUE_ALPHA
+        shaded = when (type.gradient) {
+            ClockGradient.FADE -> LinearGradient(0f, 0f, 0f, numeralHeight, opaque, DozeInk.withAlpha(opaque, FADE_TO), Shader.TileMode.CLAMP)
+            ClockGradient.ACCENT -> LinearGradient(0f, 0f, 0f, numeralHeight, opaque, context.getColor(android.R.color.system_accent1_300), Shader.TileMode.CLAMP)
+            else -> LinearGradient(
+                left, 0f, right, numeralHeight,
+                context.getColor(android.R.color.system_accent1_200), context.getColor(android.R.color.system_accent3_200), Shader.TileMode.CLAMP,
+            )
+        }
+        shadedFor = key
+        return shaded
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
@@ -224,6 +282,7 @@ internal class IosTimeView(context: Context) : View(context) {
     override fun onDraw(canvas: Canvas) {
         canvas.save()
         canvas.translate(width / 2f - inkCentre, outlineInset.toFloat())
+        ink.shader = gradient()
         digits.draw(canvas, 0f)
         canvas.restore()
     }
@@ -239,7 +298,7 @@ internal class IosTimeView(context: Context) : View(context) {
     /** Sets the cut, the text size and the stretch for the current size and width ([IosClockScale]), and lays the time out. */
     private fun relayout() {
         paint.textSize = PROBE_SIZE
-        val weight = FlexClockNumerals.weightFor(faceWidth)
+        val weight = type.weight?.toFloat() ?: FlexClockNumerals.weightFor(faceWidth)
         paint.fontVariationSettings = when {
             adaptive -> IosClockFont.adaptiveVariation(weight, 1f)
             font != null -> IosClockFont.variation(weight)
@@ -251,13 +310,13 @@ internal class IosTimeView(context: Context) : View(context) {
         paint.getTextPath(IosClockScale.REFERENCE, 0, IosClockScale.REFERENCE.length, 0f, 0f, scratch)
         scratch.computeBounds(glyphInk, true)
         val fit = IosClockScale.fit(size, shortSide / drawnScale, bounds.height() / PROBE_SIZE, glyphInk.width() / PROBE_SIZE)
-        stretch = fit.stretch
+        stretch = fit.stretch * type.height
         if (adaptive) {
             // The font draws the figures tall itself, from the same top; only what its axis cannot reach is left to stretch.
-            val height = fit.stretch.coerceIn(1f, IosClockFont.MAX_HEIGHT)
+            val height = stretch.coerceIn(1f, IosClockFont.MAX_HEIGHT)
             paint.fontVariationSettings = IosClockFont.adaptiveVariation(weight, height)
             paint.getTextBounds(NUMERALS, 0, NUMERALS.length, bounds)
-            stretch = fit.stretch / height
+            stretch /= height
         }
         val toSize = fit.textSize / PROBE_SIZE
         numeralTop = bounds.top * toSize
@@ -381,6 +440,10 @@ internal class IosTimeView(context: Context) : View(context) {
         val RESIZE = ExpressiveSpring.DEFAULT_SPATIAL
 
         const val NUMERALS = "0123456789"
+
+        /** How much of the clock's colour a fading gradient keeps at the bottom. */
+        const val FADE_TO = 0.3f
+        const val OPAQUE_ALPHA = 0xff shl 24
         // Large, so the whole-pixel numeral bounds read at it scale to any size within a fraction of a pixel.
         const val PROBE_SIZE = 1000f
 

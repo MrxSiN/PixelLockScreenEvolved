@@ -15,6 +15,9 @@ import java.util.Locale
 import kotlin.math.roundToInt
 
 import my.github.MrxSiN.pixellockscreenevolved.clock.AdjustableWidthClockFace
+import my.github.MrxSiN.pixellockscreenevolved.clock.ClockAlignment
+import my.github.MrxSiN.pixellockscreenevolved.clock.ClockType
+import my.github.MrxSiN.pixellockscreenevolved.clock.TypedClockFace
 import my.github.MrxSiN.pixellockscreenevolved.clock.EdgeToEdgeClockFace
 import my.github.MrxSiN.pixellockscreenevolved.clock.ResizableClockFace
 import my.github.MrxSiN.pixellockscreenevolved.clock.ClockWeather
@@ -32,13 +35,15 @@ import my.github.MrxSiN.pixellockscreenevolved.clock.parts.DateLine
  */
 internal class IosClockFace(
     private val context: Context,
-) : ResizableClockFace, AdjustableWidthClockFace, EdgeToEdgeClockFace, WeatherClockFace {
+) : ResizableClockFace, AdjustableWidthClockFace, EdgeToEdgeClockFace, WeatherClockFace, TypedClockFace {
 
     override val timeView = IosTimeView(context)
 
     private val info = DateLine(context, DATE)
 
-    override val view: View = WideFace(context).apply {
+    private val column = WideFace(context)
+
+    override val view: View = column.apply {
         orientation = LinearLayout.VERTICAL
         gravity = Gravity.CENTER_HORIZONTAL
         layoutParams = ViewGroup.LayoutParams(WRAP, WRAP)
@@ -78,6 +83,11 @@ internal class IosClockFace(
         info.setColor(color)
     }
 
+    override fun setType(type: ClockType) {
+        timeView.setType(type)
+        column.align(type.alignment, type.edgeInset)
+    }
+
     override fun setSize(size: Float) {
         timeView.setSize(size)
     }
@@ -115,7 +125,8 @@ internal class IosClockFace(
      * than clipped to that room (the depth effect draws the face as one layer,
      * which ends at the face's bounds), and kept centred on it: a host that
      * puts it at its start, as the scene's view holder does, has it moved back
-     * by half the overflow.
+     * by half the overflow. Aligned to the room's start or end instead where
+     * chosen ([ClockAlignment]), the date with the time.
      */
     private class WideFace(context: Context) : LinearLayout(context) {
         init {
@@ -131,10 +142,40 @@ internal class IosClockFace(
             super.onMeasure(unbounded, unbounded)
         }
 
+        private var alignment = ClockAlignment.CENTRE
+
+        private var inset = 0
+
+        fun align(alignment: ClockAlignment, inset: Int) {
+            if (this.alignment == alignment && this.inset == inset) return
+            this.alignment = alignment
+            this.inset = inset
+            gravity = when (alignment) {
+                ClockAlignment.START -> Gravity.START
+                ClockAlignment.CENTRE -> Gravity.CENTER_HORIZONTAL
+                ClockAlignment.END -> Gravity.END
+            }
+            requestLayout()
+        }
+
         override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
             super.onLayout(changed, l, t, r, b)
-            val room = (parent as? View)?.width ?: return
-            val shift = if (left == 0 && width > room) (room - width) / 2f else 0f
+            val parent = parent as? View ?: return
+            val atLeft = if (layoutDirection == LAYOUT_DIRECTION_RTL) ClockAlignment.END else ClockAlignment.START
+            val shift = if (alignment == ClockAlignment.CENTRE) {
+                if (left == 0 && width > parent.width) (parent.width - width) / 2f else 0f
+            } else {
+                // Aligned within the nearest holder with room beside the face: the scene's own holder is only as wide as
+                // the face, so that is the screen, where the face keeps the notifications' side padding.
+                var offset = left
+                var room: View = parent
+                while (room.width <= width && room.parent is View) {
+                    offset += room.left
+                    room = room.parent as View
+                }
+                val edge = if (room === rootView) inset else 0
+                if (alignment == atLeft) (edge - offset).toFloat() else (room.width - edge - width - offset).toFloat()
+            }
             // Added to the translation, which the depth effect's tilt shares ([MotionParallax]).
             if (shift != centring) translationX += shift - centring
             centring = shift

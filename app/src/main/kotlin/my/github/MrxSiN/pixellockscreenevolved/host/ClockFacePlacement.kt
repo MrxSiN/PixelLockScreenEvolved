@@ -30,14 +30,9 @@ import my.github.MrxSiN.pixellockscreenevolved.host.ConstraintSetEditor.Companio
  * face, so only what differs is changed. The preview has no placement of its
  * own, so it is given one whole.
  *
- * A large face its position turns ([ClockLayout.rotation]) is turned about its
- * middle, as a view property, so everything that reads where the face is drawn
- * (the depth effect's eraser, the card under the clock) follows it. The pin
- * then works with the face upright: the scene's scale is read from the length
- * of the face's turned x axis, and the top it aligns is that of the face
- * upright, its middle (which turning never moves) less half its height. The
- * turn is handed back to SystemUI with the placement as the display dozes, so
- * the always-on display shows the clock upright where SystemUI puts it.
+ * The pin reads the scene's scale from the length of the face's x axis, and
+ * aligns the face's top as its middle less half its height, which its own fit
+ * about its middle never moves.
  */
 internal class ClockFacePlacement(
     private val viewId: Int,
@@ -45,6 +40,8 @@ internal class ClockFacePlacement(
     private val largeClockTop: Int,
     /** Where the large face stands awake within the band under [largeClockTop]. */
     private val layout: ClockLayout,
+    /** Whether the large face may keep its awake place on the always-on display ([IosAodLayout]). */
+    private val choosesAodPlace: Boolean = false,
 ) {
 
     /** Where the face is drawn, measured again before each draw, and the matrix that drew it there. */
@@ -69,6 +66,9 @@ internal class ClockFacePlacement(
     /** The scale the scene draws the large face at once it rests, 0 before it has; adaptive size fits against it. */
     private var restingScale = 0f
     private var steadySince = 0L
+
+    /** Whether this face has rested at a scale of its own since it was last attached, rather than one it started from. */
+    private var restedHere = false
 
     /** The top the picker preview's constraints last gave the large face, or -1 before they have. */
     private var previewTop = -1
@@ -121,7 +121,6 @@ internal class ClockFacePlacement(
     private fun pinPreview(view: View) {
         val parent = view.parent as? View ?: return
         if (previewTop < 0 || parent.height == 0) return
-        turn(view, layout.rotation())
         // The preview lays the face out at the lock screen's own size, unscaled.
         reportRoom(view, parent.height * ClockLayoutReport.floorShare - previewTop)
         val moved = if (!layout.enabled) {
@@ -143,7 +142,7 @@ internal class ClockFacePlacement(
         }
         if (abs(view.translationY - moved) >= SETTLED_PX) view.translationY = moved
         // The preview lays the face out at the lock screen's own size, unscaled, in its parent's pixels.
-        fitAcrossScreen(view, 0f, view.scaleX, layout.rotation(), parent.width.toFloat())
+        fitAcrossScreen(view, 0f, view.scaleX, parent.width.toFloat(), aodHeight = 0f)
         // The preview lays the face out in its parent's pixels, unscaled.
         fitIfChanged(view, 1f)
     }
@@ -185,6 +184,15 @@ internal class ClockFacePlacement(
             lastScale = rested
             onDrawnScale?.onScale(rested)
         }
+        // The scene attaches a face each time it swaps sizes: the scale it is drawn at there is read afresh.
+        view.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(attached: View) {
+                restedHere = false
+                lastScale = 0f
+            }
+
+            override fun onViewDetachedFromWindow(detached: View) = Unit
+        })
         if (size != FaceSize.LARGE) {
             // The small face is never pinned, but may still need the scale it is drawn at.
             if (onDrawnScale != null) BeforeEachDraw.follow(view) { reportDrawnScale(view, dozeFraction.now()) }
@@ -220,10 +228,11 @@ internal class ClockFacePlacement(
      * in the root's unscaled pixels. Measured in the window, the preview's clock
      * stood 175 px lower than on the lock screen.
      */
+    /** A face kept at its awake place on the always-on display, as the iOS clock's Top choice keeps it. */
+    private fun keepsAwakePlace() = choosesAodPlace && IosAodLayout.clock == AodClockPlace.TOP
+
     private fun pinComposedTop(view: View, doze: Float, beforeDraw: Boolean) {
         if (view.height == 0) return
-        val turned = layout.rotation() * (1f - AodClockMotion.towardAodPosition(doze))
-        turn(view, turned)
         ViewBounds.toWindow(view, toWindow, beforeDraw)
         val root = view.rootView
         if (!root.matrix.isIdentity || root.left != 0 || root.top != 0) {
@@ -251,16 +260,27 @@ internal class ClockFacePlacement(
         // The always-on fit scales the face about its middle; at rest on the always-on display the face
         // keeps the top it had when that scale was taken about its top, as it was before faces turned.
         val fitShift = -(1f - view.scaleY) * view.height / 2
-        var pinned = fitShift + AodClockMotion.placementCorrection(awakePin - fitShift, doze)
+        var pinned = if (keepsAwakePlace()) {
+            // Kept where it stands awake, as iOS keeps its clock, walked down a few dp each minute against burn-in.
+            val drift = (AodBurnIn.slide(System.currentTimeMillis() / MILLIS_PER_MINUTE) + AodBurnIn.MAX_SLIDE_DP) *
+                view.resources.displayMetrics.density * doze / sceneScale
+            awakePin + drift
+        } else {
+            fitShift + AodClockMotion.placementCorrection(awakePin - fitShift, doze)
+        }
+        val floor = LockScreenFloor.of(view)
         if (doze > 0f) {
             // SystemUI's always-on place is made for its own clock; a taller face would reach down to the
-            // fingerprint sensor there, so it is lifted to stand above the lock screen's floor.
-            val bottom = drawn.bottom + (pinned - view.translationY) * sceneScale
-            val floor = LockScreenFloor.of(view)
-            if (bottom > floor) pinned -= (bottom - floor) / sceneScale
+            // fingerprint sensor there, so it is lifted to stand above the lock screen's floor. Burn-in
+            // protection shifts that place every minute, so the top is then held under the awake clock's top:
+            // lifted past it, the face ran off the top of the screen.
+            val shift = (pinned - view.translationY) * sceneScale
+            if (drawn.bottom + shift > floor) pinned -= (drawn.bottom + shift - floor) / sceneScale
+            val top = drawn.top + (pinned - view.translationY) * sceneScale
+            if (top < largeClockTop) pinned += (largeClockTop - top) / sceneScale
         }
         if (abs(view.translationY - pinned) >= SETTLED_PX) view.translationY = pinned
-        fitAcrossScreen(view, doze, scale, turned, view.rootView.width.toFloat())
+        fitAcrossScreen(view, doze, scale, view.rootView.width.toFloat(), floor - largeClockTop)
         // Against the scale the face rests at awake ([restingScale]), asleep too: a setting changed in Wallpaper &
         // style is then fitted while the display dozes, not 0.4 s after the next wake, where it showed as the clock
         // jumping to a new size. Only on the lock screen itself: SystemUI also draws its faces into the picker's
@@ -270,26 +290,23 @@ internal class ClockFacePlacement(
 
     /**
      * Shrinks a large face by as much as it would run past the screen's text margins, in a [screenWidth]
-     * wide window, as the face is drawn at [scale] (its own scale included) and turned [turned] degrees:
+     * wide window, as the face is drawn at [scale] (its own scale included): an edge-to-edge face
+     * ([EdgeToEdgeClockFace]) as the display dozes, where the scene draws the clock larger on the always-on
+     * display than awake, and the time laid out to span the awake column was cut off at the screen's edges.
      *
-     * - an edge-to-edge face ([EdgeToEdgeClockFace]) as the display dozes: the scene draws the clock
-     *   larger on the always-on display than awake, and the time laid out to span the awake column was
-     *   cut off at the screen's edges there;
-     * - any face while turned: the box a turned face covers is wider than the face, and Hyper's and
-     *   Cinema's ran off the screen's side at 30 degrees.
-     *
-     * Measured before every draw, so it follows the doze and a turn without a step; upright and awake
-     * the face fits, and it is left at its own size.
+     * Measured before every draw, so it follows the doze without a step; awake the face fits, and it is
+     * left at its own size.
      */
-    private fun fitAcrossScreen(view: View, doze: Float, scale: Float, turned: Float, screenWidth: Float) {
+    private fun fitAcrossScreen(view: View, doze: Float, scale: Float, screenWidth: Float, aodHeight: Float) {
         val room = screenWidth - 2 * EdgeToEdgeClockFace.EDGE_DP * view.resources.displayMetrics.density
         if (room <= 0f || view.scaleX <= 0f) return
         val naturalWidth = view.width * scale / view.scaleX
         val naturalHeight = view.height * scale / view.scaleX
         val dozeFit = if (onDrawnScale != null && doze > 0f && naturalWidth > room) room / naturalWidth else 1f
-        val turnedWidth = ClockRotation.extentWidth(naturalWidth, naturalHeight, turned)
-        val turnFit = if (turned != 0f && turnedWidth > room) room / turnedWidth else 1f
-        val fit = minOf(dozeFit, turnFit)
+        // On the always-on display the face must fit between the awake clock's top and the floor, or the
+        // top or bottom margin pin above would push it off the screen.
+        val heightFit = if (doze > 0f && aodHeight > 0f && naturalHeight > aodHeight) 1f - (1f - aodHeight / naturalHeight) * doze else 1f
+        val fit = minOf(dozeFit, heightFit)
         if (abs(view.scaleX - fit) < SCALE_SETTLED) return
         centrePivot(view)
         view.scaleX = fit
@@ -310,14 +327,7 @@ internal class ClockFacePlacement(
         view.post { fit.fit(height) }
     }
 
-    /** Turns [view] [degrees] clockwise about its middle, unless it is turned so already. */
-    private fun turn(view: View, degrees: Float) {
-        if (abs(view.rotation - degrees) < TURN_SETTLED) return
-        centrePivot(view)
-        view.rotation = degrees
-    }
-
-    /** Turns and fits about the face's middle, the one point both keep where it is. */
+    /** Fits about the face's middle, the point a fit keeps where it is. */
     private fun centrePivot(view: View) {
         if (view.pivotX != view.width / 2f) view.pivotX = view.width / 2f
         if (view.pivotY != view.height / 2f) view.pivotY = view.height / 2f
@@ -334,7 +344,12 @@ internal class ClockFacePlacement(
      * for [RESTING_NANOS], so the zoom of a wake or an unlock, slow at its end,
      * never resizes the time part way; resting, the face ignores a scale it
      * already has. (The pin runs more than once a frame, so two readings in a
-     * row could be one frame.)
+     * row could be one frame.) The first scale after the face is attached is
+     * told after [FIRST_RESTING_NANOS]: a face starts from what it or the last
+     * face of its size rested at, not always this scene's (one built while the
+     * display dozed rests before its doze is first set), and waiting the full
+     * time, it arrived with the notification's swap at the wrong size and
+     * resized itself just as the morph landed.
      */
     private fun reportRestingScale(view: View, drawnScale: Float) {
         if (onDrawnScale == null && onRoom == null && onFit == null) return
@@ -346,7 +361,8 @@ internal class ClockFacePlacement(
         if (abs(scale - lastScale) >= RESTING_SCALE_DELTA) {
             lastScale = scale
             steadySince = now
-        } else if (now - steadySince >= RESTING_NANOS) {
+        } else if (now - steadySince >= if (restedHere) RESTING_NANOS else FIRST_RESTING_NANOS) {
+            restedHere = true
             restingScale = scale
             restedScales[size] = scale
             onDrawnScale?.onScale(scale)
@@ -356,15 +372,14 @@ internal class ClockFacePlacement(
 
     /**
      * Tells the face the height it may take in [room], when that differs from what it was last told by a
-     * pixel or more: all of it upright, less turned, so the box the face covers turned stays in it.
+     * pixel or more.
      */
     private fun reportRoom(view: View, room: Float) {
         val listener = onRoom ?: return
         if (room <= 0f) return
-        val upright = ClockRotation.uprightRoom(room, view.width.toFloat(), layout.position.rotation)
-        if (abs(upright - lastRoom) < 1f) return
-        lastRoom = upright
-        listener.onRoom(upright)
+        if (abs(room - lastRoom) < 1f) return
+        lastRoom = room
+        listener.onRoom(room)
     }
 
     /**
@@ -405,6 +420,7 @@ internal class ClockFacePlacement(
 
         /** A pin off by less than this is left alone, so rounding never keeps redrawing the face. */
         const val SETTLED_PX = 0.5f
+        const val MILLIS_PER_MINUTE = 60_000L
 
         /** A fitting scale off by less than this is left alone. */
         const val SCALE_SETTLED = 0.001f
@@ -413,7 +429,6 @@ internal class ClockFacePlacement(
         const val FIT_SETTLED_PX = 6f
 
         /** A turn off by less than this many degrees is left alone. */
-        const val TURN_SETTLED = 0.01f
 
         const val MATRIX_VALUES = 9
 
@@ -425,6 +440,9 @@ internal class ClockFacePlacement(
 
         /** How long the drawn scale must hold before the face is fitted to it: longer than the tail of a wake's zoom. */
         const val RESTING_NANOS = 250_000_000L
+
+        /** How long the first scale a face is drawn at must hold: a few frames, past the scene's first layout of it. */
+        const val FIRST_RESTING_NANOS = 32_000_000L
     }
 }
 

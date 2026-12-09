@@ -1,9 +1,5 @@
 package my.github.MrxSiN.pixellockscreenevolved.host
 
-import kotlin.math.abs
-import kotlin.math.cos
-import kotlin.math.round
-import kotlin.math.sin
 
 /**
  * Where a large clock of this module's stands on the lock screen while awake,
@@ -11,14 +7,8 @@ import kotlin.math.sin
  * stand in it is placed, from 0 at the top to 1 at the bottom
  * ([ClockAxes.POSITION_SHARE_KEY]), and whether it is [adaptive] instead
  * ([ClockAxes.POSITION_KEY]), in which case [AdaptivePlacement] picks one of
- * the [ANCHORS] for the photo; and how far it is turned about its middle,
- * [rotation] degrees clockwise ([ClockAxes.ROTATION_KEY], [ClockRotation]),
- * whether placed or adaptive. [share] is kept while adaptive, so turning
+ * the [ANCHORS] for the photo. [share] is kept while adaptive, so turning
  * Adaptive off puts the clock back where it was dragged.
- *
- * A turned clock is placed by the box it covers turned
- * ([ClockRotation.extentHeight]), so its corners stay in the band: the share
- * puts that box's middle, which turning never moves, between the band's ends.
  *
  * The band runs from under the status bar to above the fingerprint sensor and
  * the smartspace card that follows the clock; a share of it, not a pixel, is
@@ -27,7 +17,7 @@ import kotlin.math.sin
  * ([AodClockMotion]), and the small clock beside notifications is never
  * moved. Kept free of Android so it can be unit tested.
  */
-internal data class ClockPosition(val share: Float, val adaptive: Boolean = false, val rotation: Float = 0f) {
+internal data class ClockPosition(val share: Float, val adaptive: Boolean = false) {
 
     /** The top of a face [height] tall at [share] of the band from [bandTop] to [bandBottom]. */
     fun topIn(bandTop: Float, bandBottom: Float, height: Float): Float = topAt(share, bandTop, bandBottom, height)
@@ -60,29 +50,22 @@ internal data class ClockPosition(val share: Float, val adaptive: Boolean = fals
         private const val ADAPTIVE_MODE = 1f
 
         /**
-         * The position stored [mode], [share] and [rotation] axis values choose; anything this build does
-         * not know reads as placed, and a rotation out of range as the nearest one in it.
+         * The position stored [mode] and [share] axis values choose; anything this build does not know reads
+         * as placed. A turn earlier builds stored is no longer read: rotation is retired.
          */
-        fun of(mode: Float?, share: Float?, rotation: Float? = null): ClockPosition = ClockPosition(
+        fun of(mode: Float?, share: Float?): ClockPosition = ClockPosition(
             (share ?: 0f).coerceIn(0f, 1f),
             adaptive = mode == ADAPTIVE_MODE,
-            rotation = ClockRotation.clamp(rotation ?: 0f),
         )
 
-        /**
-         * The top of a face [height] tall at [share] of the band from [bandTop] to [bandBottom], where,
-         * turned, it covers [extent] of height ([ClockRotation.extentHeight]). The face turns about its
-         * middle, so this is the top of the face upright, as laid out.
-         */
-        fun topAt(share: Float, bandTop: Float, bandBottom: Float, height: Float, extent: Float = height): Float {
-            val middle = bandTop + extent / 2 + share.coerceIn(0f, 1f) * (bandBottom - bandTop - extent).coerceAtLeast(0f)
-            return middle - height / 2
-        }
+        /** The top of a face [height] tall at [share] of the band from [bandTop] to [bandBottom]. */
+        fun topAt(share: Float, bandTop: Float, bandBottom: Float, height: Float): Float =
+            bandTop + share.coerceIn(0f, 1f) * (bandBottom - bandTop - height).coerceAtLeast(0f)
 
-        /** The share of the band a face [height] tall, covering [extent] turned, whose top is at [top] stands at, unclamped. */
-        fun shareAt(top: Float, bandTop: Float, bandBottom: Float, height: Float, extent: Float = height): Float {
-            val free = bandBottom - bandTop - extent
-            return if (free > 0f) (top + height / 2 - extent / 2 - bandTop) / free else 0f
+        /** The share of the band a face [height] tall whose top is at [top] stands at, unclamped. */
+        fun shareAt(top: Float, bandTop: Float, bandBottom: Float, height: Float): Float {
+            val free = bandBottom - bandTop - height
+            return if (free > 0f) (top - bandTop) / free else 0f
         }
     }
 }
@@ -122,87 +105,6 @@ internal object AdaptiveSize {
         val span = 1f - OVERLAP - s
         if (span < LEAST_SPAN) return band
         return ((edge - bandTop - s * band) / span).coerceIn(0f, band)
-    }
-}
-
-/**
- * How a large clock is turned ([ClockPosition.rotation]): the box it covers
- * turned, the height a face that fills the screen down may take so it still
- * fits once turned, the angles a turning finger is drawn to, and how an angle
- * is said. Degrees, clockwise positive, as `View.setRotation` takes them.
- */
-internal object ClockRotation {
-
-    /** As far as the clock turns either way: on its side, reading up or down the screen. */
-    const val MAX_DEGREES = 90f
-
-    /** The angles a turning finger or the slider is drawn to, with a tick: upright, the common tilts, on its side. */
-    val DETENTS = floatArrayOf(-90f, -45f, -30f, -15f, 0f, 15f, 30f, 45f, 90f)
-
-    /** Within this many degrees of a detent, a turn settles on it. */
-    const val DETENT_PULL = 4f
-
-    /** Below this cosine the face is near enough on its side that its upright height no longer limits its turned height. */
-    private const val SIDEWAYS_COS = 0.2f
-
-    /** The least share of its room a filling face keeps, however far it is turned. */
-    private const val LEAST_ROOM = 0.35f
-
-    /** [degrees] within the range a clock turns; 0 for anything that is not a number. */
-    fun clamp(degrees: Float): Float = if (degrees.isNaN()) 0f else degrees.coerceIn(-MAX_DEGREES, MAX_DEGREES)
-
-    /** The height a face [width] by [height] covers turned [degrees]. */
-    fun extentHeight(width: Float, height: Float, degrees: Float): Float {
-        // Upright, as almost every face is: no trigonometry before each frame.
-        if (degrees == 0f) return height
-        val radians = Math.toRadians(degrees.toDouble())
-        return (width * abs(sin(radians)) + height * abs(cos(radians))).toFloat()
-    }
-
-    /** The width a face [width] by [height] covers turned [degrees]. */
-    fun extentWidth(width: Float, height: Float, degrees: Float): Float = extentHeight(height, width, degrees)
-
-    /**
-     * The upright height a face [width] wide may take for its turned box to stay within [room]: the room
-     * itself upright, less what the width takes turned. A face nearly on its side is limited by its
-     * width, not its height, and keeps its room.
-     */
-    fun uprightRoom(room: Float, width: Float, degrees: Float): Float {
-        if (degrees == 0f) return room
-        val radians = Math.toRadians(degrees.toDouble())
-        val cos = abs(cos(radians)).toFloat()
-        if (cos < SIDEWAYS_COS) return room
-        val sin = abs(sin(radians)).toFloat()
-        return ((room - width * sin) / cos).coerceIn(room * LEAST_ROOM, room)
-    }
-
-    /** The detent within [pull] degrees of [degrees], or [degrees] itself. */
-    fun snap(degrees: Float, pull: Float = DETENT_PULL): Float = detentOf(degrees, pull).let { if (it < 0) degrees else DETENTS[it] }
-
-    /** The index into [DETENTS] of the one nearest [degrees] within [pull] degrees, or -1. */
-    fun detentOf(degrees: Float, pull: Float = DETENT_PULL): Int {
-        var nearest = -1
-        for (i in DETENTS.indices) {
-            val off = abs(DETENTS[i] - degrees)
-            if (off <= pull && (nearest < 0 || off < abs(DETENTS[nearest] - degrees))) nearest = i
-        }
-        return nearest
-    }
-
-    /** How [degrees] is said: "Upright", or how far and which way the clock leans. */
-    fun nameOf(degrees: Float): String {
-        val whole = round(degrees).toInt()
-        return when {
-            whole == 0 -> "Upright"
-            whole > 0 -> "Turned $whole degrees right"
-            else -> "Turned ${-whole} degrees left"
-        }
-    }
-
-    /** How [degrees] is written beside the slider and a turning finger: "0\u00b0", "15\u00b0", "\u221230\u00b0". */
-    fun label(degrees: Float): String {
-        val whole = round(degrees).toInt()
-        return if (whole < 0) "\u2212${-whole}\u00b0" else "$whole\u00b0"
     }
 }
 

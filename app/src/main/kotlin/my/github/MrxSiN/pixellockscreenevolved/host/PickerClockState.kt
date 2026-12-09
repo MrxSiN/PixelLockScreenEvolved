@@ -98,34 +98,36 @@ internal class PickerClockState(private val api: ClockPluginApi) {
         chosenPosition?.let {
             put(ClockAxes.POSITION_KEY, it.modeValue)
             put(ClockAxes.POSITION_SHARE_KEY, it.share)
-            put(ClockAxes.ROTATION_KEY, it.rotation)
         }
     }
 
     /** The position the setting in effect stores. */
     fun storedPosition(): ClockPosition =
-        ClockPosition.of(storedAxis(ClockAxes.POSITION_KEY), storedAxis(ClockAxes.POSITION_SHARE_KEY), storedAxis(ClockAxes.ROTATION_KEY))
+        ClockPosition.of(storedAxis(ClockAxes.POSITION_KEY), storedAxis(ClockAxes.POSITION_SHARE_KEY))
 
     /** The position shown now: the one chosen since the picker opened, or the stored one. */
     fun shownPosition(): ClockPosition = chosenPosition ?: storedPosition()
 
     /**
-     * Whether the clock sheet's Position tab is open, so the preview's clock
-     * can be dragged; [onPositionEditing] hears each change.
+     * Which of this module's own tabs of the clock sheet is open ([PickerSheetTabs]), or null while the picker's
+     * own are; [onTabChanged] hears each change.
      */
     @Volatile
-    var isEditingPosition = false
+    var openTab: ClockSheetTab? = null
         set(value) {
             if (field == value) return
             field = value
-            editingListeners.forEach { it(value) }
+            tabListeners.forEach { it(value) }
         }
 
-    private val editingListeners = mutableListOf<(Boolean) -> Unit>()
+    /** Whether the Position tab is open, so the preview's clock can be dragged. */
+    val isEditingPosition: Boolean get() = openTab == ClockSheetTab.POSITION
 
-    /** Calls [listener] whenever the Position tab opens or closes from now on. */
-    fun onPositionEditing(listener: (Boolean) -> Unit) {
-        editingListeners.add(listener)
+    private val tabListeners = mutableListOf<(ClockSheetTab?) -> Unit>()
+
+    /** Calls [listener] whenever one of this module's tabs opens or closes from now on. */
+    fun onTabChanged(listener: (ClockSheetTab?) -> Unit) {
+        tabListeners.add(listener)
     }
 
     /** Forgets a size or position chosen earlier, as a newly opened picker should. */
@@ -133,7 +135,7 @@ internal class PickerClockState(private val api: ClockPluginApi) {
         chosenSizeStep = null
         chosenSizeAdaptive = null
         chosenPosition = null
-        isEditingPosition = false
+        openTab = null
     }
 
     /** The value the setting in effect stores for [key], or null when it stores none. */
@@ -141,4 +143,13 @@ internal class PickerClockState(private val api: ClockPluginApi) {
 
     /** The id of the clock the setting in effect chooses. */
     fun storedClockId(): String? = registry?.let(api::registrySettings)?.let(api::clockId)
+}
+
+/** This module's own tabs of the clock sheet, after the picker's Style, Color and Size, each riding on Size's slot. */
+internal enum class ClockSheetTab(val title: String) {
+    /** Where the clock stands: adaptive or dragged, and on the always-on display where its style chooses ([PickerPositionRows]). */
+    POSITION("Position"),
+
+    /** Its font and type, over what the other tabs set ([PickerClockTypeRows]). */
+    CUSTOM("Custom"),
 }

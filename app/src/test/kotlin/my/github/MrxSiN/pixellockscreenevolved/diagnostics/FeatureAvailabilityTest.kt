@@ -33,7 +33,7 @@ class FeatureAvailabilityTest {
         val availability = FeatureAvailability(mapOf(Host.SYSTEMUI to snapshot(held = setOf(Feature.AOD_WALLPAPER))))
 
         assertEquals(FeatureStatus.HELD_BY_SAFE_MODE, availability.status(Feature.AOD_WALLPAPER))
-        assertTrue(availability.summary(Feature.DEPTH_EFFECT).startsWith("Supported on SystemUI 38"))
+        assertTrue(availability.summary(Feature.DEPTH_EFFECT).startsWith("Works on SystemUI 38:"))
     }
 
     @Test
@@ -57,7 +57,7 @@ class FeatureAvailabilityTest {
 
         assertEquals(FeatureStatus.HOST_MANAGED, availability.status(Feature.CLOCK_SIZE_MOTION))
         assertTrue(availability.isAvailable(Feature.CLOCK_SIZE_MOTION))
-        assertTrue(availability.summary(Feature.CLOCK_SIZE_MOTION).startsWith("Handled by SystemUI"))
+        assertTrue(availability.summary(Feature.CLOCK_SIZE_MOTION).startsWith("Works on SystemUI"))
     }
 
     @Test

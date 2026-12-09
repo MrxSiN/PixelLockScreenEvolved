@@ -23,10 +23,17 @@ import android.view.animation.PathInterpolator
  * A back gesture can also hold the page part closed ([follow]), as the
  * system's predictive back does: it shrinks a little and leans toward the edge
  * the gesture came from, then closes from there or springs back.
+ *
+ * A SystemUI preview ([PickerPreviewSurface]) is a surface over the window,
+ * which takes its own view's alpha but not its parents' (`SurfaceView.updateSurface`):
+ * left alone it showed at full strength over the page under it while its own
+ * page was still faded out, and stayed after it closed. Each is faded with its page.
  */
 internal class SharedAxisTransition(private val page: View, private val under: View?) {
 
     private var running: ValueAnimator? = null
+    private var pageSurfaces: List<View> = emptyList()
+    private var underSurfaces: List<View> = emptyList()
 
     /** Opens the page. */
     fun open() = run(opening = true) {}
@@ -34,6 +41,7 @@ internal class SharedAxisTransition(private val page: View, private val under: V
     /** Closes the page, then [onEnd]. */
     fun close(onEnd: () -> Unit) = run(opening = false) {
         reset(under)
+        underSurfaces.forEach { it.alpha = 1f }
         onEnd()
     }
 
@@ -73,6 +81,8 @@ internal class SharedAxisTransition(private val page: View, private val under: V
         // A back gesture may have shrunk the page; it closes from there, easing back to full size as it goes.
         val scale = page.scaleX
         val lean = page.translationX
+        pageSurfaces = surfaces(page)
+        underSurfaces = surfaces(under)
         frame(0f, opening, scale, lean)
         running = ValueAnimator.ofFloat(0f, SLIDE_MS.toFloat()).apply {
             duration = SLIDE_MS
@@ -113,6 +123,16 @@ internal class SharedAxisTransition(private val page: View, private val under: V
             under?.translationX = -shift * (1f - slide)
             under?.alpha = fadeIn
         }
+        pageSurfaces.forEach { it.alpha = page.alpha }
+        under?.let { view -> underSurfaces.forEach { it.alpha = view.alpha } }
+    }
+
+    /** The SystemUI previews within [view]. */
+    private fun surfaces(view: View?): List<View> = buildList {
+        fun walk(child: View) {
+            if (child is PickerPreviewSurface) add(child) else if (child is android.view.ViewGroup) for (i in 0 until child.childCount) walk(child.getChildAt(i))
+        }
+        view?.let(::walk)
     }
 
     private fun reset(view: View?) {

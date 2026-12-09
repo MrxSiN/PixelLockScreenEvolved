@@ -1,0 +1,151 @@
+package my.github.MrxSiN.pixellockscreenevolved.host
+
+import android.annotation.SuppressLint
+import android.content.ContentResolver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Outline
+import android.graphics.Paint
+import android.os.BatteryManager
+import android.os.SystemClock
+import android.util.TypedValue
+import android.view.View
+import android.view.ViewOutlineProvider
+
+/**
+ * The Charging effects page's live preview: the lock icon with the charge ring round it, drawn by the lock screen's
+ * own [ChargePainter], at the phone's own battery level, plugged in over and over so the ring's fill and ripple can
+ * be seen; with the detailed line under it where that is on ([ChargingDetailsSetting]), and as the always-on display
+ * draws it, a thin still arc, where [dozing]. The power and readings in the line are made up: Wallpaper & style is not
+ * charging the phone. It runs only while shown.
+ */
+@SuppressLint("ViewConstructor")
+internal class PickerChargingPreview(context: Context) : View(context) {
+
+    private val painter = ChargePainter(context)
+    private val icon = PreviewLockIcon()
+    private val density = resources.displayMetrics.density
+    private val started = SystemClock.uptimeMillis()
+    private var lastFrame = 0L
+    private var phase = 0f
+    private var line: String? = null
+    private var aodOn = false
+
+    /** Whether the always-on display is previewed. */
+    var dozing = false
+        set(value) {
+            if (field == value) return
+            field = value
+            switchedAt = if (isLaidOut) SystemClock.uptimeMillis() else 0L
+            invalidate()
+        }
+
+    /** When [dozing] last changed on screen: the two looks cross-fade from then, rather than cut. */
+    private var switchedAt = 0L
+
+    private val state = ChargeState(
+        plugged = true, level = batteryLevel(context), charging = true, full = false, watts = SAMPLE_WATTS,
+        warning = null, amps = SAMPLE_AMPS, celsius = SAMPLE_CELSIUS,
+    )
+    /** A sample USB link, so the USB detail shows as it would. */
+    private val usb = UsbLink("File transfer", SAMPLE_MBPS, false)
+    private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.WHITE
+        textAlign = Paint.Align.CENTER
+        textSize = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, TEXT_SP, resources.displayMetrics)
+    }
+
+    init {
+        setBackgroundColor(PreviewLockIcon.BACKGROUND)
+        clipToOutline = true
+        outlineProvider = object : ViewOutlineProvider() {
+            override fun getOutline(view: View, outline: Outline) = outline.setRoundRect(0, 0, view.width, view.height, CORNER_DP * density)
+        }
+        contentDescription = DESCRIPTION
+    }
+
+    /** Takes the settings as they stand now. */
+    fun read(resolver: ContentResolver) {
+        line = ChargeText.line(state, usb, ChargeDetail.shown(resolver))
+        fitLine()
+        aodOn = ChargingAodSetting.isOn(resolver)
+        invalidate()
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        fitLine()
+    }
+
+    /** Every detail on is a long line: narrowed to fit rather than cut at the card's edges; worked out as it changes, not per frame. */
+    private fun fitLine() {
+        val shown = line ?: return
+        text.textScaleX = 1f
+        if (width > 0) text.textScaleX = ((width - 2 * TEXT_SIDE_DP * density) / text.measureText(shown)).coerceAtMost(1f)
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        val now = SystemClock.uptimeMillis()
+        val dt = VisualizerLevels.frameStep(now, lastFrame)
+        lastFrame = now
+        val switched = if (switchedAt == 0L) 1f else ((now - switchedAt).toFloat() / SWITCH_MS).coerceAtMost(1f)
+        val doze = if (dozing) switched else 1f - switched
+        if (doze < 1f) drawAwake(canvas, now, dt)
+        if (doze > 0f) {
+            // Over the lock screen look while they cross; a layer only for those few frames.
+            val layer = if (doze < 1f) canvas.saveLayerAlpha(0f, 0f, width.toFloat(), height.toFloat(), (255 * doze).toInt()) else -1
+            drawDozing(canvas)
+            if (layer >= 0) canvas.restoreToCount(layer)
+        }
+        if (isShown && (doze < 1f)) postInvalidateOnAnimation()
+    }
+
+    private fun drawDozing(canvas: Canvas) {
+        canvas.drawColor(Color.BLACK)
+        val cx = width / 2f
+        val cy = height * ICON_HEIGHT_SHARE
+        val radius = PreviewLockIcon.RADIUS_DP * density
+        icon.draw(canvas, cx, cy, radius, withCircle = false)
+        if (aodOn) painter.ring(canvas, cx, cy, painter.ringRadius(radius), state, 1f, 1f, 0f, 0f, aod = true)
+    }
+
+    private fun drawAwake(canvas: Canvas, now: Long, dt: Float) {
+        val cx = width / 2f
+        val cy = height * ICON_HEIGHT_SHARE
+        val radius = PreviewLockIcon.RADIUS_DP * density
+        val ring = painter.ringRadius(radius)
+        val connecting = ((now - started) % CYCLE_MS).toFloat() / ChargePainter.CONNECT_MS
+        phase = (phase + dt / 1000f * (ChargePainter.WAVE_REST + ChargePainter.WAVE_POWER * SAMPLE_WATTS / ChargePainter.FULL_POWER_W)) % Moments.TURN
+        val fill = if (connecting < 1f) 1f - (1f - connecting).let { it * it * it } else 1f
+        icon.draw(canvas, cx, cy, radius)
+        painter.ring(canvas, cx, cy, ring, state, 1f, fill, phase, (now - started) / 1000f, aod = false)
+        painter.ripple(canvas, cx, cy, ring, connecting)
+        line?.let { canvas.drawText(it, cx, height - TEXT_BOTTOM_DP * density, text) }
+    }
+
+    private companion object {
+        const val SWITCH_MS = 200f
+        const val DESCRIPTION = "Charging effects preview"
+        const val CORNER_DP = 24f
+        const val ICON_HEIGHT_SHARE = 0.45f
+        const val TEXT_SP = 13f
+        const val TEXT_BOTTOM_DP = 20f
+        const val CYCLE_MS = 6000L
+        const val SAMPLE_WATTS = 18f
+        const val SAMPLE_AMPS = 2.1f
+        const val SAMPLE_CELSIUS = 31
+        const val SAMPLE_MBPS = 5000
+        const val TEXT_SIDE_DP = 16f
+
+        /** The phone's battery level now, 0 to 1; half where it cannot be read. */
+        fun batteryLevel(context: Context): Float {
+            val battery = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED)) ?: return 0.5f
+            val level = battery.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
+            val scale = battery.getIntExtra(BatteryManager.EXTRA_SCALE, -1)
+            return if (level >= 0 && scale > 0) level.toFloat() / scale else 0.5f
+        }
+    }
+}

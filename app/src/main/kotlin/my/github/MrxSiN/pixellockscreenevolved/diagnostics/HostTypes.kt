@@ -26,6 +26,10 @@ interface HostType {
 
     val methods: List<MethodShape>
 
+    /** Whether it declares a method [name], taking [parameters] where they are given. */
+    fun declaresMethod(name: String, parameters: List<String>?): Boolean =
+        methods.any { it.name == name && (parameters == null || it.parameters == parameters) }
+
     /** This class, then each class above it. */
     fun hierarchy(): Sequence<HostType> = generateSequence(this) { it.superclass }
 }
@@ -36,16 +40,21 @@ data class MethodShape(val name: String, val parameters: List<String>)
 /**
  * The running host's classes, read by reflection.
  *
- * Each class is read once and its members only when asked for, since the same
- * base classes (a view, a coroutine) sit under many contracts.
+ * Each class is loaded once by name, a missing one included (`Class.forName` throws for it, which is slow), and
+ * its members only when asked for, since the same base classes (a view, a coroutine) sit under many contracts. A
+ * method check looks only at the methods of that name and reads their parameter types only when the contract names
+ * them: a whole class's shapes, `View`'s thousand-odd methods among them, are built only for a full description
+ * ([methods]). This is most of what SystemUI's start-up check costs.
  *
  * @param load the host's class by binary name, or null when it has none.
  */
 class ReflectedHostTypes(private val load: (String) -> Class<*>?) : HostTypes {
 
     private val types = HashMap<Class<*>, HostType>()
+    private val named = HashMap<String, HostType?>()
 
-    override fun find(name: String): HostType? = load(name)?.let(::typeOf)
+    override fun find(name: String): HostType? =
+        if (name in named) named[name] else load(name)?.let(::typeOf).also { named[name] = it }
 
     private fun typeOf(type: Class<*>): HostType = types.getOrPut(type) { Reflected(type) }
 
@@ -55,6 +64,16 @@ class ReflectedHostTypes(private val load: (String) -> Class<*>?) : HostTypes {
         override val fields: Set<String> by lazy { type.declaredFields.mapTo(HashSet()) { it.name } }
         override val methods: List<MethodShape> by lazy {
             type.declaredMethods.map { method -> MethodShape(method.name, method.parameterTypes.map(Class<*>::getName)) }
+        }
+        private val byName: Map<String, List<java.lang.reflect.Method>> by lazy { type.declaredMethods.groupBy { it.name } }
+
+        override fun declaresMethod(name: String, parameters: List<String>?): Boolean {
+            val candidates = byName[name] ?: return false
+            if (parameters == null) return true
+            return candidates.any { method ->
+                val types = method.parameterTypes
+                types.size == parameters.size && types.indices.all { types[it].name == parameters[it] }
+            }
         }
     }
 }

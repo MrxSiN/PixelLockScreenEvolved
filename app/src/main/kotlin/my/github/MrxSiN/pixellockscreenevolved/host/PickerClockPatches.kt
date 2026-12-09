@@ -38,20 +38,23 @@ internal class PickerClockPatches(
 ) : HostPatch {
 
     override fun install(classLoader: ClassLoader) {
-        val state = try {
-            PickerClockState(ClockPluginApi.of(classLoader))
+        val api = try {
+            ClockPluginApi.of(classLoader)
         } catch (error: ReflectiveOperationException) {
             logger.warn("Clock plugin API not found; no clock style can be added", error)
             return
         }
+        val state = PickerClockState(api)
 
         val optionHooks = hooksFor(Feature.PICKER_LOCK_SCREEN_OPTIONS)
         val clockHooks = hooksFor(Feature.PICKER_CLOCKS)
         val sizeHooks = hooksFor(Feature.PICKER_CLOCK_SIZE)
-        val lockScreenOptions = PickerLockScreenOptions(optionHooks, PickerDiagnosticsDialog(moduleInfo), logger)
+        val lockScreenOptions = PickerLockScreenOptions(
+            optionHooks, PickerDiagnosticsPage(moduleInfo), logger,
+        )
         val position = gate.allows(Feature.PICKER_CLOCK_POSITION)
-        val positionTab = if (!position) null else runCatching { PickerPositionTab(classLoader, state, logger) }
-            .onFailure { logger.warn("Clock sheet tabs not found; the clock cannot be positioned", it) }
+        val sheetTabs = if (!position) null else runCatching { PickerSheetTabs(classLoader, state, logger) }
+            .onFailure { logger.warn("Clock sheet tabs not found; the clock cannot be positioned or customized", it) }
             .getOrNull()
         val clocksDrawn = { context: Context ->
             FeatureAvailability.current(SnapshotStore(context.contentResolver), HostStartupReport.bootedAt())
@@ -69,7 +72,7 @@ internal class PickerClockPatches(
                     },
                     onClockCreated = { clock ->
                         state.track(clock)
-                        if (positionTab != null) {
+                        if (sheetTabs != null) {
                             val face = clock.largeFace
                             face.clockLayout.enabled = true
                             face.view.post { PickerClockDrag(face, state).install() }
@@ -80,7 +83,7 @@ internal class PickerClockPatches(
                 ),
             ),
             gate.gate(Feature.PICKER_CLOCKS, PickerClockSection(clockHooks, styles, logger)),
-            gate.gate(Feature.PICKER_CLOCK_SIZE, PickerClockSliders(sizeHooks, styles, state, positionTab, logger)),
+            gate.gate(Feature.PICKER_CLOCK_SIZE, PickerClockSliders(sizeHooks, styles, state, sheetTabs, logger)),
             gate.gate(Feature.PICKER_CLOCK_SIZE, PickerClockSettings(sizeHooks, styles, state, logger)),
             gate.gate(Feature.PICKER_CLOCK_SIZE, PickerSizeEdit(sizeHooks, styles, state, logger)),
             gate.gate(Feature.PICKER_LOCK_SCREEN_OPTIONS, lockScreenOptions),

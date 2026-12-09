@@ -22,11 +22,15 @@ internal object IosClockFont {
     @Volatile
     var apk: String? = null
 
+    /** The module's package, as the framework installed it; set as the module loads, to reach its imported font. */
+    @Volatile
+    var modulePackage: String? = null
+
     private const val DEFAULT_FONT = "AXS66Clock.otf"
     private const val FALLBACK_FONT = "Inter.ttf"
 
-    /** The file name of the owner's own font in each host's files folder. */
-    private const val OWN_FONT = "pixel_lock_screen_evolved_clock_font"
+    /** The file name of the owner's own font in each host's files folder, put there by hand or imported. */
+    const val OWN_FONT = "pixel_lock_screen_evolved_clock_font"
 
     /** A loaded font, and whether it has iOS 26's `HGHT` axis, so its figures are made tall by the font itself. */
     class Font(val typeface: Typeface, val adaptive: Boolean)
@@ -43,8 +47,29 @@ internal object IosClockFont {
         }
     }
 
+    @Volatile
+    private var imported: Typeface? = null
+
+    /**
+     * The owner's imported font alone, with no bundled fallback, for the faces drawn in Roboto Flex: null keeps
+     * their own numerals.
+     */
+    fun imported(context: Context): Typeface? {
+        imported?.let { return it }
+        return synchronized(this) { imported ?: own(context)?.typeface?.also { imported = it } }
+    }
+
+    /** Forgets the fonts loaded, so the next face loads the own font again, as one is imported or removed. */
+    fun reload() {
+        loaded = null
+        imported = null
+    }
+
+    /** Where this host keeps the owner's own font. */
+    fun ownFile(context: Context): File = File(context.filesDir, OWN_FONT)
+
     private fun own(context: Context): Font? {
-        val file = File(context.filesDir, OWN_FONT).takeIf { it.isFile } ?: return null
+        val file = ownFile(context).takeIf { it.isFile } ?: return null
         return load(file.path) { file }
     }
 

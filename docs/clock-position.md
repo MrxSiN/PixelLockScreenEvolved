@@ -19,8 +19,10 @@ Wallpaper & style → Lock screen → Clock → **Position** tab, the last one
   it landed. There is no separate position row or list: the preview is the
   editor.
 
-- **Rotation** (slider row under Adaptive position, and a two-finger twist
-  of the preview clock): see [Rotation](#rotation) below.
+- **On always-on display** and **At a Glance on always-on display**
+  (`PickerPositionRows`), for the iOS clock only (`ClockStyle.choosesAodPlace`):
+  the rows open a single-choice list; they moved here from the Always-on
+  display page on 2026-12-09.
 
 Choices preview live and are stored on **Apply**, like the size; Back
 discards them.
@@ -36,9 +38,9 @@ SystemUI layout is replaced.
 |---|---|
 | Clock face lifecycle, large/small swap, fades, burn-in, AOD position | SystemUI's Compose lock screen scene, unchanged |
 | Awake position of the large face | `ClockFacePlacement` translates the face's inner view, the same pin that already held it under the status bar; SystemUI's movable element and its graphics layers stay in charge of everything else |
-| AOD | `AodClockMotion` releases the pin as the doze fraction rises, so the always-on display keeps SystemUI's fingerprint-aware position whatever is chosen |
+| AOD | `AodClockMotion` releases the pin as the doze fraction rises, so the always-on display keeps SystemUI's fingerprint-aware position whatever is chosen. The iOS clock's **Top** choice (`IosAodLayout`, the default for it) keeps the awake place instead, still held above the floor and walked a few dp each minute against burn-in |
 | Small clock | never moved |
-| Smartspace card | `ComposedSmartspacePlacement` already keeps it under the clock's drawn bottom, so it follows; the room it needs is kept free below the clock (`LockScreenFloor`) |
+| Smartspace card | `ComposedSmartspacePlacement` already keeps it under the clock's drawn bottom, frame by frame, so it follows and never overlaps it; the room it needs is kept free below the clock (`LockScreenFloor`). Beside the iOS clock in the middle it can go to the scene's own place at the top on the always-on display |
 | Date row | already hidden beside the large faces, which write their own date |
 | Depth effect | `DepthLayer` already reads the face's drawn place before each frame and erases from there, so it follows in the same frame; its readability rule (time in front when more than half would be hidden) still applies |
 | Clock size change | `ClockSizeMorph` measures the large face on its first pre-draw, after the pin has run, so the morph lands on the chosen anchor |
@@ -176,7 +178,7 @@ with Headline at size 3: 13.8 ms a step, about 15 of 63 frames.
 
 The sheet's tabs are a fixed `ClockPickerViewModel.Tab` enum (Style, Color,
 Size), each with one content view and one recorded height. The Position tab
-rides the Size slot (`PickerPositionTab`):
+rides the Size slot (`PickerSheetTabs`, which since 2026-12-09 also carries the Custom tab):
 
 - the list handed to `FloatingToolbarTabAdapter.submitList` is rewritten on
   its way in: a Position tab (an `Icon$Loaded` drawn in code, as the picker
@@ -197,7 +199,12 @@ rides the Size slot (`PickerPositionTab`):
   animations are ended once the new list is laid out;
 - the tab is listed only while the previewed clock can be moved.
 
-## Rotation
+## Rotation (retired 2026-12-09)
+
+Retired at the owner's request: the slider, the twist, the double tap and
+every turn in the placement code are gone, and a stored
+`PIXEL_LOCK_SCREEN_EVOLVED_ROTATION` axis is ignored. What follows is the
+record of how it worked.
 
 The large clock can be turned about its middle, from 90 degrees left to 90
 degrees right, stored as axis `PIXEL_LOCK_SCREEN_EVOLVED_ROTATION` (degrees,

@@ -61,7 +61,7 @@ class ContractAnalyzerTest {
         val text = analyzer.analyze(listOf(fallbackContract())).format(Host.SYSTEMUI, "37")
 
         assertTrue(text, "SystemUI version: 37" in text)
-        assertTrue(text, "Required APIs 1 / 1, fallback signatures 1, optional unavailable 0" in text)
+        assertTrue(text, "Required APIs 1 / 1, located 0, fallback signatures 1, optional unavailable 0" in text)
         assertTrue(text, "✓ Clock styles" in text)
         assertTrue(text, "⚠ ArrayList.registerListeners\n  Missing\n  Alternative found:\n  ArrayList.trimToSize()" in text)
     }

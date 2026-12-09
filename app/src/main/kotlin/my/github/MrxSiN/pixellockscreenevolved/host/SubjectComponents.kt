@@ -36,6 +36,40 @@ internal object SubjectComponents {
         return alpha
     }
 
+    /**
+     * The pixels of the subject at ([x], [y]) in [alpha], [width] by [height], with the cells around it no other
+     * subject holds, for its soft edge; null where no subject is there, within a cell of it.
+     */
+    fun subjectAt(alpha: IntArray, width: Int, height: Int, x: Int, y: Int): BooleanArray? {
+        if (x !in 0 until width || y !in 0 until height) return null
+        val grid = Grid(alpha, width, height)
+        val cx = x / grid.cell
+        val cy = y / grid.cell
+        // A tap just outside the subject's ink, on its soft edge, still finds it.
+        var label = 0
+        for (dy in 0..1) {
+            for (ny in cy - dy..cy + dy) for (nx in cx - dy..cx + dy) {
+                if (label == 0 && nx in 0 until grid.columns && ny in 0 until grid.rows) label = grid.labels[ny * grid.columns + nx]
+            }
+            if (label != 0) break
+        }
+        if (label == 0) return null
+        val keep = BooleanArray(grid.labels.size)
+        for (c in grid.labels.indices) {
+            if (grid.labels[c] != label) continue
+            val gx = c % grid.columns
+            val gy = c / grid.columns
+            for (dy in -1..1) for (dx in -1..1) {
+                val nx = gx + dx
+                val ny = gy + dy
+                if (nx !in 0 until grid.columns || ny !in 0 until grid.rows) continue
+                val n = ny * grid.columns + nx
+                if (grid.labels[n] == 0 || grid.labels[n] == label) keep[n] = true
+            }
+        }
+        return BooleanArray(width * height) { keep[((it / width) / grid.cell) * grid.columns + (it % width) / grid.cell] }
+    }
+
     private class Grid(alpha: IntArray, width: Int, height: Int) {
         val cell = maxOf(1, (maxOf(width, height) + GRID - 1) / GRID)
         val columns = (width + cell - 1) / cell

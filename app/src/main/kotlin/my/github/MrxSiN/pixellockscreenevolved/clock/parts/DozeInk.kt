@@ -7,6 +7,7 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffXfermode
+import android.graphics.Shader
 import android.util.TypedValue
 
 import kotlin.math.ceil
@@ -44,6 +45,9 @@ class DozeInk(context: Context) {
     var awakeFill: Float = 1f
     var awakeOutline: Float = 0f
 
+    /** Shades the fill across the shapes, its colour's alpha kept; null for plain [color]. */
+    var shader: Shader? = null
+
     /** How wide the outline is drawn awake, in dp; the always-on display's stays thin ([OUTLINE_DP]). */
     var awakeOutlineDp: Float = OUTLINE_DP
 
@@ -65,6 +69,7 @@ class DozeInk(context: Context) {
         val outlined = awakeOutline + (1f - awakeOutline) * outline
         if (filled > 0f) {
             fill.color = withAlpha(color, filled * alpha)
+            fill.shader = shader
             canvas.drawPath(shape, fill)
         }
         if (outlined > 0f) {

@@ -15,8 +15,11 @@ import android.widget.TextView
  */
 internal object PickerSwitchRow {
 
+    /** A row: its [view], its switch, and the text under its title. */
+    data class Row(val view: ViewGroup, val toggle: CompoundButton, val description: TextView)
+
     /** The row and its switch, titled [title] over [description]; null where the sheet's layout is gone. */
-    fun inflate(sheet: View, title: String, description: String): Pair<ViewGroup, CompoundButton>? {
+    fun inflate(sheet: View, title: String, description: String): Row? {
         val context = sheet.context
         val row = runCatching {
             LayoutInflater.from(context).inflate(PickerRows.resource(context, "layout", SIZE_CONTENT), null, false) as ViewGroup
@@ -39,7 +42,28 @@ internal object PickerSwitchRow {
         }
         row.layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
         row.setOnClickListener { toggle.toggle() }
-        return row to toggle
+        return Row(row, toggle, descriptionView)
+    }
+
+    /**
+     * A row naming one of [labels] under its [title], its switch hidden: tapped, it offers them to choose from, as
+     * Android's list preferences do, [chosen] marked; [onChosen] hears the one picked. [Row.description] says the
+     * choice; whoever shows it sets it.
+     */
+    fun chooser(sheet: View, title: String, labels: List<String>, chosen: () -> Int, onChosen: (Int) -> Unit): Row? {
+        val row = inflate(sheet, title, "") ?: return null
+        row.toggle.visibility = View.GONE
+        row.view.setOnClickListener {
+            android.app.AlertDialog.Builder(sheet.context)
+                .setTitle(title)
+                .setSingleChoiceItems(labels.toTypedArray(), chosen()) { dialog, which ->
+                    onChosen(which)
+                    dialog.dismiss()
+                }
+                .setNegativeButton(android.R.string.cancel, null)
+                .show()
+        }
+        return row
     }
 
     private const val SIZE_CONTENT = "floating_sheet_clock_size_content"

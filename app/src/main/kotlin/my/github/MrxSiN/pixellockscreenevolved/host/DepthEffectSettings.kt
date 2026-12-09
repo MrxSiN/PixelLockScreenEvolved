@@ -88,14 +88,68 @@ internal object DepthPreviewBroadcast {
 /** Whether the clock moves a little against the photo as the phone tilts ([MotionParallax]). */
 internal object DepthMotionSetting : SecureSwitch("pixel_lock_screen_evolved_depth_motion")
 
-/** What stands in front of the clock ([DepthComposite]). [value] is what is stored. */
-internal enum class DepthLayers(val value: Int, val title: String, val description: String) {
-    SUBJECT(0, "Subject", "The subject found in the photo stands in front of the clock"),
-    DEPTH(1, "Depth map", "Everything as near as the subject stands in front; what is behind it stays behind"),
+/** How far everything moves as the phone tilts ([MotionParallax]): a multiple of the 12 dp the clock always moved. */
+internal object DepthMotionIntensity : SteppedSetting(
+    "pixel_lock_screen_evolved_depth_motion_intensity",
+    listOf("Subtle", "Gentle", "Standard", "Strong", "Strongest"),
+    default = 2,
+) {
+    private val scales = floatArrayOf(0.5f, 0.75f, 1f, 1.5f, 2f)
+
+    fun scale(stop: Int): Float = scales[stop.coerceIn(0, scales.size - 1)]
+}
+
+/**
+ * Whether the lock screen photo itself moves in layers as the phone tilts, the subject and what is near
+ * nearer than the rest ([ParallaxWallpaper]), rather than the clock alone.
+ */
+internal object DepthParallaxWallpaper : SecureSwitch("pixel_lock_screen_evolved_depth_parallax")
+
+/**
+ * The depth the clock stands at among the photo's layers ([DepthLayer]): what stands in front of its
+ * time, and how far it moves with the tilt against the layers ([DepthPlanes]). [value] is what is stored.
+ */
+internal enum class DepthClockPlane(val value: Int, val title: String, val description: String) {
+    IN_FRONT(0, "In front", "The clock stays over the photo; only the tilt shows depth"),
+    BEHIND_SUBJECT(1, "Behind the subject", "The subject covers part of the clock"),
+    BEHIND_NEAR(2, "Behind nearby objects", "The subject and objects near it cover the clock"),
     ;
 
     companion object {
-        private val setting = SecureIntSetting("pixel_lock_screen_evolved_depth_layers", SUBJECT.value)
+        val setting = SecureIntSetting("pixel_lock_screen_evolved_depth_clock_plane", BEHIND_SUBJECT.value)
+
+        fun get(resolver: ContentResolver): DepthClockPlane = entries.firstOrNull { it.value == setting.get(resolver) } ?: BEHIND_SUBJECT
+
+        fun put(resolver: ContentResolver, chosen: DepthClockPlane) = setting.put(resolver, chosen.value)
+
+        fun observe(resolver: ContentResolver, onChange: () -> Unit) = setting.observe(resolver, onChange)
+    }
+}
+
+/**
+ * How far each layer moves with the tilt, against the clock behind the subject, which moves as it always
+ * did: the photo's far background stays still, what is near moves more, the subject most.
+ */
+internal object DepthPlanes {
+    const val BACKGROUND = 0f
+    const val NEAR = 0.6f
+    const val SUBJECT = 1.4f
+
+    fun clock(plane: DepthClockPlane): Float = when (plane) {
+        DepthClockPlane.IN_FRONT -> 2f
+        DepthClockPlane.BEHIND_SUBJECT -> 1f
+        DepthClockPlane.BEHIND_NEAR -> 0.3f
+    }
+}
+
+/** What stands in front of the clock ([DepthComposite]). [value] is what is stored. */
+internal enum class DepthLayers(val value: Int, val title: String, val description: String) {
+    SUBJECT(0, "Subject only", "Only the detected subject covers the clock"),
+    DEPTH(1, "Subject and depth", "Anything as close as the subject covers the clock"),
+    ;
+
+    companion object {
+        val setting = SecureIntSetting("pixel_lock_screen_evolved_depth_layers", SUBJECT.value)
 
         fun get(resolver: ContentResolver): DepthLayers = entries.firstOrNull { it.value == setting.get(resolver) } ?: SUBJECT
 
@@ -110,13 +164,13 @@ internal enum class DepthLayers(val value: Int, val title: String, val descripti
  * chooses ([TimeOcclusion]). [value] is what is stored.
  */
 internal enum class DepthOcclusion(val value: Int, val title: String, val description: String) {
-    BALANCED(0, "Balanced", "The subject stands in front while every digit stays readable"),
-    READABLE(1, "Readability first", "The time comes forward sooner, for small or thin clocks"),
-    DEPTH(2, "Depth first", "The subject always stands in front, however much of the time it hides"),
+    BALANCED(0, "Balanced", "The subject stays in front while every digit is readable"),
+    READABLE(1, "Prefer readability", "The clock comes forward sooner, for small or thin clocks"),
+    DEPTH(2, "Prefer depth", "The subject stays in front, however much of the clock it covers"),
     ;
 
     companion object {
-        private val setting = SecureIntSetting("pixel_lock_screen_evolved_depth_occlusion", BALANCED.value)
+        val setting = SecureIntSetting("pixel_lock_screen_evolved_depth_occlusion", BALANCED.value)
 
         fun get(resolver: ContentResolver): DepthOcclusion = entries.firstOrNull { it.value == setting.get(resolver) } ?: BALANCED
 
@@ -128,12 +182,12 @@ internal enum class DepthOcclusion(val value: Int, val title: String, val descri
 
 /** Which of the photo's subjects stand in front of the clock ([SubjectComponents]). [value] is what is stored. */
 internal enum class DepthSubjects(val value: Int, val title: String, val description: String) {
-    ALL(0, "All subjects", "Everything found in the photo stands in front"),
-    MAIN(1, "Main subject only", "Only the largest subject stands in front; the rest stays behind the clock"),
+    ALL(0, "All subjects", "Every detected subject covers the clock"),
+    MAIN(1, "Largest subject", "Only the largest subject covers the clock"),
     ;
 
     companion object {
-        private val setting = SecureIntSetting("pixel_lock_screen_evolved_depth_subjects", ALL.value)
+        val setting = SecureIntSetting("pixel_lock_screen_evolved_depth_subjects", ALL.value)
 
         fun get(resolver: ContentResolver): DepthSubjects = entries.firstOrNull { it.value == setting.get(resolver) } ?: ALL
 

@@ -37,9 +37,12 @@ import my.github.MrxSiN.pixellockscreenevolved.host.KeyguardSmallClockBand
 import my.github.MrxSiN.pixellockscreenevolved.host.KeyguardClockSizeMotion
 import my.github.MrxSiN.pixellockscreenevolved.host.KeyguardDepthEffect
 import my.github.MrxSiN.pixellockscreenevolved.host.KeyguardDoubleTapToSleep
+import my.github.MrxSiN.pixellockscreenevolved.host.KeyguardAodPreview
 import my.github.MrxSiN.pixellockscreenevolved.host.KeyguardPreviewWallpapers
 import my.github.MrxSiN.pixellockscreenevolved.host.KeyguardSmartspacePlacement
+import my.github.MrxSiN.pixellockscreenevolved.host.LockIconVisualizer
 import my.github.MrxSiN.pixellockscreenevolved.host.LockWallpaperFeed
+import my.github.MrxSiN.pixellockscreenevolved.host.ParallaxWallpaper
 import my.github.MrxSiN.pixellockscreenevolved.clock.ios.IosClockFont
 import my.github.MrxSiN.pixellockscreenevolved.host.PickerClockPatches
 import my.github.MrxSiN.pixellockscreenevolved.host.SafeModeNotice
@@ -102,6 +105,7 @@ class PixelLockScreenEvolvedModule : XposedModule() {
     override fun onModuleLoaded(param: ModuleLoadedParam) {
         processName = param.processName
         IosClockFont.apk = moduleApplicationInfo.sourceDir
+        IosClockFont.modulePackage = moduleApplicationInfo.packageName
     }
 
     override fun onPackageReady(param: PackageReadyParam) {
@@ -139,6 +143,7 @@ class PixelLockScreenEvolvedModule : XposedModule() {
 
     override fun onHotReloaded(param: HotReloadedParam) {
         IosClockFont.apk = moduleApplicationInfo.sourceDir
+        IosClockFont.modulePackage = moduleApplicationInfo.packageName
         (param.savedInstanceState as? List<*>).orEmpty().filterIsInstance<Map<*, *>>().forEach { saved ->
             val host = Host.of(saved[KEY_HOST] as? String ?: return@forEach) ?: return@forEach
             val loaded = LoadedHost(host, saved[KEY_CLASS_LOADER] as? ClassLoader ?: return@forEach, saved[KEY_DATA_DIR] as String, (saved[KEY_APK] as? String).orEmpty().ifEmpty { (saved[KEY_APPLICATION] as? Context)?.applicationInfo?.sourceDir.orEmpty() }).apply {
@@ -158,6 +163,7 @@ class PixelLockScreenEvolvedModule : XposedModule() {
         val host = loaded.host
         val logger = AndroidLogger
         logger.info("${if (reloaded) "Reloading" else "Loading"} in ${host.packageName}")
+        val started = System.nanoTime()
 
         val safeMode = SafeModeStore(File(loaded.dataDir, SAFE_MODE_FILE))
         if (!reloaded) {
@@ -172,6 +178,7 @@ class PixelLockScreenEvolvedModule : XposedModule() {
         val missing = HostContracts.locators.filterKeys { !ContractAnalyzer(types).has(it) && it.owner in HostContracts.classesNamed(host) }
         HostSymbols.current = DexLocator(loaded.apk, moduleApplicationInfo.nativeLibraryDir, File(loaded.dataDir, DexLocator.CACHE_FILE), logger).locate(missing)
         val report = ContractAnalyzer(types, HostSymbols.current::relocate).analyze(HostContracts.forRuntime(host, types))
+        val checked = System.nanoTime()
         val faults = FeatureFaults(logger)
         val gate = FeatureGate(report, safeMode.disabled(), logger, faults)
         val hooks = XposedHooks(this, logger, hookIds)
@@ -188,9 +195,14 @@ class PixelLockScreenEvolvedModule : XposedModule() {
         )
         // One patch failing to install never keeps the next from installing.
         val capture = HostDescriptorCapture(host, ReflectedHostTypes(loadClass), File(loaded.dataDir, HostDescriptorCapture.FILE), logger)
-        (listOf(startup, capture) + patchesFor(loaded, hooks, hooksFor, gate, logger)).forEach { patch ->
+        (listOf(startup, capture) + patchesFor(loaded, hooks, hooksFor, gate, faults, logger)).forEach { patch ->
+            val patchStarted = System.nanoTime()
             runCatching { patch.install(loaded.classLoader) }.onFailure { logger.warn("A patch failed to install in ${host.packageName}", it) }
+            val took = (System.nanoTime() - patchStarted) / NANOS_PER_MS
+            if (took >= SLOW_PATCH_MS) logger.info("${patch.javaClass.simpleName} took $took ms to install")
         }
+        val now = System.nanoTime()
+        logger.info("Loaded in ${host.packageName}: host checked in ${(checked - started) / NANOS_PER_MS} ms, patches installed in ${(now - checked) / NANOS_PER_MS} ms")
         // A hot reload brings in a feed no wallpaper draw reaches until the photo changes; it is handed the photo now.
         if (reloaded) loaded.wallpaperEngine?.let { engine -> loaded.wallpaperFeed?.replay(engine) }
     }
@@ -200,6 +212,7 @@ class PixelLockScreenEvolvedModule : XposedModule() {
         hooks: Hooks,
         hooksFor: (Feature) -> Hooks,
         gate: FeatureGate,
+        faults: FeatureFaults,
         logger: Logger,
     ): List<HostPatch> {
         val host = loaded.host
@@ -221,6 +234,9 @@ class PixelLockScreenEvolvedModule : XposedModule() {
                 if (depth) {
                     wallpaperFeed.addListener(depthEffect)
                     depthEffect.addSubjectListener(aodWallpaper::onSubject)
+                    val parallax = ParallaxWallpaper(wallpaperFeed, logger)
+                    wallpaperFeed.addListener(parallax)
+                    depthEffect.addSceneListener(parallax::onScene)
                 }
                 val sizeMotion = KeyguardClockSizeMotion(hooksFor(Feature.CLOCK_SIZE_MOTION), logger)
                 val position = gate.allows(Feature.CLOCK_POSITION)
@@ -248,7 +264,12 @@ class PixelLockScreenEvolvedModule : XposedModule() {
                     KeyguardStockClockDepth(hooksFor(Feature.DEPTH_EFFECT), styles, depthEffect, logger).takeIf { depth },
                     wallpaperFeed.takeIf { depth || aod },
                     aodWallpaper.takeIf { aod }?.let { gate.gate(Feature.AOD_WALLPAPER, it) },
+                    gate.gate(Feature.AOD_WALLPAPER, KeyguardAodPreview(hooksFor(Feature.AOD_WALLPAPER), logger)),
                     gate.gate(Feature.DOUBLE_TAP_TO_SLEEP, KeyguardDoubleTapToSleep(hooksFor(Feature.DOUBLE_TAP_TO_SLEEP), logger)),
+                    gate.gate(
+                        Feature.LOCK_ICON_VISUALIZER,
+                        LockIconVisualizer(hooksFor(Feature.LOCK_ICON_VISUALIZER), { faults.record(Feature.LOCK_ICON_VISUALIZER, it) }, logger),
+                    ),
                 )
             }
             Host.PICKER -> listOf(PickerClockPatches(hooks, hooksFor, styles, gate, moduleApplicationInfo, logger, onRegistry, reloadedRegistry))
@@ -258,6 +279,11 @@ class PixelLockScreenEvolvedModule : XposedModule() {
     private companion object {
         /** Safe Mode's record, in each host's own device-protected storage. */
         const val SAFE_MODE_FILE = "pixel_lock_screen_evolved_safe_mode"
+
+        const val NANOS_PER_MS = 1_000_000L
+
+        /** A patch slower than this to install is named in the log, to keep start-up cost in sight. */
+        const val SLOW_PATCH_MS = 8L
 
         /** Keys of what a host hands over through a hot reload. */
         const val KEY_HOST = "host"

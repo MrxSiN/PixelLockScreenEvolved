@@ -1,14 +1,19 @@
 package my.github.MrxSiN.pixellockscreenevolved.host
 
+import android.content.BroadcastReceiver
 import android.content.ContentResolver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffXfermode
+import android.os.BatteryManager
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.view.View
 
 import java.util.Collections
@@ -37,6 +42,10 @@ import my.github.MrxSiN.pixellockscreenevolved.hook.HostPatch
  * the way in or out ([progress]) the dots grow from the photo itself, cell by
  * cell from the middle of the screen, and shrink back into it.
  *
+ * While the battery is low (Battery Saver, or 20% and unplugged) it does what
+ * Wallpaper & style chose for then ([AodLowBattery]): keeps the look, falls back
+ * to the sparsest dots at half the brightness, or shows no wallpaper ([AodLook]).
+ *
  * Only small copies are kept, on the GPU: half the screen's size is plenty at
  * the always-on display's brightness. The photo's is kept whatever the style,
  * about 5MB, since SystemUI draws the photo only once, often before the
@@ -63,7 +72,17 @@ internal class KeyguardAodWallpaper(
     private var photo: Photo? = null
     private var subject: Bitmap? = null
     private var style: AodWallpaperStyle? = null
+    private var brightness = AodBrightness.level(AodBrightness.default)
+    private var subjectOnly = false
+    private var lowBattery = AodLowBattery.LEAST_POWER
+    private var batteryLow = false
     private var watching = false
+
+    /** Whether SystemUI draws its own wallpaper on the always-on display ([StockAodWallpaper]); read once. */
+    private var stock = false
+
+    /** Whether the screen is awake, where no tracked clock says it dozes. */
+    private var power: PowerManager? = null
 
     /** SystemUI's reveal scrim as it last drew, for whatever else follows it ([DepthLayer]); null where it cannot be read. */
     var reveal: ScrimReveal? = null
@@ -73,7 +92,7 @@ internal class KeyguardAodWallpaper(
     private val keepWhereDark = Paint().apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN) }
 
     /** A dot's cell, in dp, as Wallpaper & style's Dot size chooses ([AodDotDensity]). */
-    private var dotCellDp = AodDotDensity.cellDp(AodDotDensity.DEFAULT)
+    private var dotCellDp = AodDotDensity.cellDp(AodDotDensity.default)
 
     /** How far in the wallpaper was drawn last ([aodProgress]); on the main thread. */
     private var shownProgress = 0f
@@ -128,12 +147,25 @@ internal class KeyguardAodWallpaper(
         }
     }
 
-    /** What the always-on display draws the photo as now, or null while it draws black. */
+    /**
+     * What the always-on display draws the photo as now, or null while it draws black: worked out again only after
+     * something it is made of changed ([invalidate]), not on every frame of the way in.
+     */
     private fun look(): AodWallpaperLook? {
-        val current = photo ?: return null
-        val chosen = style ?: return null
-        return AodWallpaperLook(current.picture, current.surface, chosen, subject.takeIf { chosen == AodWallpaperStyle.DOTS })
+        if (!lookStale) return cachedLook
+        lookStale = false
+        val current = photo
+        val look = AodLook.of(style, brightness, subjectOnly, batteryLow, lowBattery)
+        // Where SystemUI has its own, Color is left to it: the same photo, blurred and dimmed.
+        val chosen = look.style?.takeUnless { stock && it == AodWallpaperStyle.COLOUR }
+        cachedLook = if (current == null || chosen == null) null else
+            AodWallpaperLook(current.picture, current.surface, chosen, subject.takeIf { look.subjectOnly }, look.brightness)
+        return cachedLook
     }
+
+    private var cachedLook: AodWallpaperLook? = null
+    private var lookStale = true
+    private var screen = WallpaperPlacement.Size(0, 0)
 
     /** [picture] at half the screen's longest side, or smaller, on the GPU. */
     private fun smallGpuCopy(picture: Bitmap, context: Context): Bitmap {
@@ -145,21 +177,58 @@ internal class KeyguardAodWallpaper(
         return onGpu
     }
 
-    /** Follows the switches, once. */
+    /** Follows the settings and the battery, once. */
     private fun watch(context: Context) {
         if (watching) return
         watching = true
         val resolver: ContentResolver = context.contentResolver
+        power = context.getSystemService(PowerManager::class.java)
+        stock = StockAodWallpaper.supported(context)
         val follow = {
-            style = AodWallpaperStyle.chosen(resolver)
+            if (stock) AodWallpaperSetting.keepStockInStep(resolver)
+            style = AodWallpaperStyle.chosen(resolver, stock)
+            subjectOnly = style?.let { AodSubjectOnlySetting.isOn(resolver, it) } ?: false
+            brightness = AodBrightness.level(AodBrightness.get(resolver))
+            lowBattery = AodLowBattery.get(resolver)
             invalidate()
         }
         AodWallpaperSetting.observe(resolver, follow)
         AodAppearanceSetting.observe(resolver, follow)
+        AodSubjectOnlySetting.observe(resolver, follow)
+        AodBrightness.observe(resolver, follow)
+        AodLowBattery.observe(resolver, follow)
         AodDotDensity.observe(resolver) {
             dotCellDp = AodDotDensity.cellDp(AodDotDensity.get(resolver))
             invalidate()
         }
+        watchBattery(context)
+    }
+
+    /** Follows whether the battery is low ([AodLook.batteryLow]): the battery broadcast and Battery Saver. */
+    private fun watchBattery(context: Context) {
+        val power = context.getSystemService(PowerManager::class.java)
+        var level = 1f
+        var plugged = false
+        fun update() {
+            // Code a hot reload replaced stays registered; it no longer draws, so what it reads is unused.
+            val low = AodLook.batteryLow(power?.isPowerSaveMode == true, level, plugged)
+            if (low != batteryLow) {
+                batteryLow = low
+                invalidate()
+            }
+        }
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) {
+                if (intent.action == Intent.ACTION_BATTERY_CHANGED) {
+                    val scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, 0)
+                    level = if (scale > 0) intent.getIntExtra(BatteryManager.EXTRA_LEVEL, scale) / scale.toFloat() else 1f
+                    plugged = intent.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) != 0
+                }
+                update()
+            }
+        }
+        val filter = IntentFilter(Intent.ACTION_BATTERY_CHANGED).apply { addAction(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED) }
+        context.registerReceiver(receiver, filter, null, main, Context.RECEIVER_NOT_EXPORTED)
     }
 
     /**
@@ -170,10 +239,13 @@ internal class KeyguardAodWallpaper(
      */
     private fun drawOnScrim(target: View, canvas: Canvas) {
         scrim = target
+        watch(target.context)
         reveal?.drew(target)
+        // A stock clock is not tracked; the screen going to sleep stands in for its doze. The display's state is no
+        // use here: it turns to doze only once the scrim has finished darkening.
         val doze = synchronized(clocks) {
             clocks.maxOfOrNull { clock -> clock.faces.maxOf { it.dozeFraction } }
-        } ?: 0f
+        } ?: if (power?.isInteractive == false) 1f else 0f
         val current = look() ?: return stopMinuteTick()
         val mask = reveal
         val revealed = if (mask == null) Float.NaN else mask.amountOrNaN(target)
@@ -192,7 +264,7 @@ internal class KeyguardAodWallpaper(
             current,
             target.width,
             target.height,
-            feed.place(WallpaperPlacement.Size(target.width, target.height), current.surface),
+            feed.place(screenOf(target), current.surface),
             shown,
         )
         if (revealed < 1f) runCatching {
@@ -214,7 +286,16 @@ internal class KeyguardAodWallpaper(
     private fun fadeIn(progress: Float): Float = (progress / FADE_IN_SHARE).coerceIn(0f, 1f)
 
     private fun invalidate() {
-        main.post { scrim?.invalidate() }
+        main.post {
+            lookStale = true
+            scrim?.invalidate()
+        }
+    }
+
+    /** [target]'s size, kept while it does not change, since the scrim is drawn on every frame. */
+    private fun screenOf(target: View): WallpaperPlacement.Size {
+        if (screen.width != target.width || screen.height != target.height) screen = WallpaperPlacement.Size(target.width, target.height)
+        return screen
     }
 
     private companion object {

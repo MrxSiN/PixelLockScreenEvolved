@@ -27,11 +27,19 @@ import my.github.MrxSiN.pixellockscreenevolved.motion.SystemMotion
  * the card measures only as tall as its content there ([SmartspaceCardCrop]);
  * with any other small clock both go back to where the scene put them. Their holders
  * are let draw them outside their own bounds, where they now stand.
+ *
+ * Under a large face the card can be hidden, on the lock screen and on the always-on display apart
+ * ([HideGlanceOnLockSetting], [HideGlanceOnAodSetting]): it fades with the face's doze between the two, and
+ * where hidden outright it is taken out as the date row is, so the notifications close up under the clock and the
+ * clock may stand lower ([LockScreenFloor]).
  */
 internal class ComposedSmartspacePlacement(private val crop: SmartspaceCardCrop) {
 
     private val followed = Collections.newSetFromMap(WeakHashMap<View, Boolean>())
     private val hiddenRows = WeakHashMap<View, Int>()
+    private var hideOnLock = false
+    private var hideOnAod = false
+    private var settings: AutoCloseable? = null
     private val glides = WeakHashMap<View, Glide>()
 
     /**
@@ -48,8 +56,17 @@ internal class ComposedSmartspacePlacement(private val crop: SmartspaceCardCrop)
         /** Where the view's top was drawn the frame before, in the window; NaN before the first. */
         var lastTop = Float.NaN
 
+        /** Where the clock's bottom was the frame before, in the window; NaN beside no clock. */
+        var lastAnchor = Float.NaN
+
         /** The view's fade back in once the scene has stopped morphing it ([sitOutMorph]), built once per view. */
         var fadeIn: ValueAnimator? = null
+
+        /** How far that fade has come, 0 while the scene morphs the view. */
+        var morph = 1f
+
+        /** How much of the card the settings let show beside the clock now, 0 to 1 ([presence]). */
+        var presence = 1f
     }
 
     // Scratch for the placement run every frame, on the main thread.
@@ -65,7 +82,18 @@ internal class ComposedSmartspacePlacement(private val crop: SmartspaceCardCrop)
     fun followCard(card: View) {
         LockScreenFloor.followCard(card)
         crop.follow(card)
-        follow(card) { beforeDraw -> placeCard(card, beforeDraw) }
+        if (settings == null) {
+            val resolver = card.context.contentResolver
+            settings = observeSecureSettings(resolver, arrayOf(HideGlanceOnLockSetting.key, HideGlanceOnAodSetting.key)) {
+                hideOnLock = HideGlanceOnLockSetting.isOn(resolver)
+                hideOnAod = HideGlanceOnAodSetting.isOn(resolver)
+                card.invalidate()
+            }
+        }
+        follow(card, onRetired = {
+            showRow(card)
+            card.transitionAlpha = 1f
+        }) { beforeDraw -> placeCard(card, beforeDraw) }
     }
 
     /**
@@ -128,10 +156,29 @@ internal class ComposedSmartspacePlacement(private val crop: SmartspaceCardCrop)
     }
 
     private fun placeCard(card: View, beforeDraw: Boolean) {
+        if (!card.isAttachedToWindow) return
         crop.check(card)
         if (cardGap < 0) cardGap = LockScreenInsets.cardGap(card.context)
-        moveUnder(card, ModuleClockFaces.datedIn(card.rootView), cardGap, beforeDraw)
+        val clock = ModuleClockFaces.datedIn(card.rootView)
+        val presence = presence(clock)
+        // Taken out where hidden outright, as the date row is; put back as soon as any of it shows.
+        if (presence <= 0f) {
+            if (card.visibility == View.VISIBLE) {
+                if (!hiddenRows.containsKey(card)) hiddenRows[card] = View.VISIBLE
+                card.visibility = View.GONE
+            }
+        } else {
+            hiddenRows.remove(card)?.let { card.visibility = it }
+        }
+        moveUnder(card, clock, cardGap, beforeDraw, presence)
     }
+
+    /**
+     * How much of the card shows beside [clock]: all of it beside anything but a large face of this module's, else
+     * what the settings allow on the lock screen and on the always-on display, mixed by how far the face has dozed.
+     */
+    private fun presence(clock: View?): Float =
+        if (clock == null || !hideOnLock && !hideOnAod) 1f else presence(ModuleClockFaces.largeDoze(clock), hideOnLock, hideOnAod)
 
     /** Shows the date [row] again and fades it in, as a clock that writes no date replaces one that does. */
     private fun fadeIn(row: View) {
@@ -145,7 +192,7 @@ internal class ComposedSmartspacePlacement(private val crop: SmartspaceCardCrop)
      * Moves [view] so its top sits [gap] pixels under [clock]'s bottom, in window pixels, or back to its place where
      * there is none; [beforeDraw] as for [ViewBounds.inWindow].
      */
-    private fun moveUnder(view: View, clock: View?, gap: Int, beforeDraw: Boolean) {
+    private fun moveUnder(view: View, clock: View?, gap: Int, beforeDraw: Boolean, presence: Float) {
         ViewBounds.toWindow(view, toWindow, beforeDraw).getValues(values)
         val scale = values[Matrix.MSCALE_Y]
         if (!(scale > 0f)) return
@@ -154,12 +201,20 @@ internal class ComposedSmartspacePlacement(private val crop: SmartspaceCardCrop)
         toWindow.mapPoints(origin)
         // Where the scene lays the view out this frame, without the move made here.
         val laidOutTop = origin[1] - view.translationY * scale
-        val placed = clock != null && view.height > 0
-        val wantedTop = if (placed) ViewBounds.inWindow(clock, clockBounds, beforeDraw).bottom + gap else laidOutTop
         val state = glides[view] ?: Glide().also { glides[view] = it }
-        val top = glide(view, state, wantedTop)
+        val placed = clock != null && view.height > 0
+        // Under the clock; on the always-on display, back to the scene's own place at the top where so chosen.
+        val under = if (placed) ViewBounds.inWindow(clock, clockBounds, beforeDraw).bottom + gap else Float.NaN
+        val towardTop = if (placed) ModuleClockFaces.glanceTowardTop(clock) else 0f
+        val wantedTop = if (placed) under + (laidOutTop - under) * towardTop else laidOutTop
+        var top = glide(view, state, wantedTop, under)
+        // Never over the clock: a glide that started before the clock moved down rides on its bottom instead.
+        if (placed && towardTop == 0f && top < under) top = under
+        // Not measured yet, as just shown again: where it stands now is no place to glide from.
+        if (!placed) state.lastTop = Float.NaN
         val moved = (top - laidOutTop) / scale
         if (view.translationY != moved) view.translationY = moved
+        state.presence = presence
         sitOutMorph(view, state, placed && view.width > view.rootView.width)
         (view.parent as? ViewGroup)?.takeIf { it.clipChildren }?.clipChildren = false
     }
@@ -175,21 +230,30 @@ internal class ComposedSmartspacePlacement(private val crop: SmartspaceCardCrop)
     private fun sitOutMorph(view: View, state: Glide, morphing: Boolean) {
         if (morphing) {
             state.fadeIn?.cancel()
-            view.transitionAlpha = 0f
-            return
+            state.morph = 0f
+        } else if (state.morph < 1f && state.fadeIn?.isRunning != true) {
+            if (!view.isShown || SystemMotion.isReduced) {
+                state.morph = 1f
+            } else {
+                val fade = state.fadeIn ?: ValueAnimator().apply {
+                    duration = MORPH_FADE_MS
+                    addUpdateListener {
+                        state.morph = it.animatedValue as Float
+                        showAsMuch(view, state)
+                    }
+                }.also { state.fadeIn = it }
+                fade.setFloatValues(state.morph, 1f)
+                fade.start()
+            }
         }
         // Also hidden as it is measured wider than the window ([SmartspaceCardCrop]), a frame before this sees it.
-        if (view.transitionAlpha >= 1f || state.fadeIn?.isRunning == true) return
-        if (!view.isShown || SystemMotion.isReduced) {
-            view.transitionAlpha = 1f
-            return
-        }
-        val fade = state.fadeIn ?: ValueAnimator().apply {
-            duration = MORPH_FADE_MS
-            addUpdateListener { view.transitionAlpha = it.animatedValue as Float }
-        }.also { state.fadeIn = it }
-        fade.setFloatValues(view.transitionAlpha, 1f)
-        fade.start()
+        showAsMuch(view, state)
+    }
+
+    /** Shows [view] as far as the morph's fade and the settings ([Glide.presence]) let it. */
+    private fun showAsMuch(view: View, state: Glide) {
+        val alpha = state.morph * state.presence
+        if (view.transitionAlpha != alpha) view.transitionAlpha = alpha
     }
 
     /**
@@ -198,14 +262,21 @@ internal class ComposedSmartspacePlacement(private val crop: SmartspaceCardCrop)
      * not in the view's translation: the scene moves the card's holder by hundreds of pixels as the clock
      * changes size, and a glide counted from the holder jumped with it, the card lagging over the
      * notifications for a third of a second.
+     *
+     * A leap is counted against the clock's bottom, [anchor] (NaN beside none): a card under a clock that
+     * moves fast, as it does into and out of the always-on display, keeps to it frame by frame. Counted
+     * in the window alone, a frame the clock moved 130 px in set the card gliding a third of a second
+     * behind it, over the clock.
      */
-    private fun glide(view: View, glide: Glide, target: Float): Float {
+    private fun glide(view: View, glide: Glide, target: Float, anchor: Float): Float {
         val now = System.nanoTime()
         val seconds = if (glide.lastFrameNanos == 0L) 0f else ((now - glide.lastFrameNanos) / NANOS_PER_SECOND).coerceAtMost(LONGEST_FRAME_SECONDS)
         glide.lastFrameNanos = now
         val last = glide.lastTop
+        val anchorMoved = if (anchor.isNaN() || glide.lastAnchor.isNaN()) 0f else anchor - glide.lastAnchor
+        glide.lastAnchor = anchor
         if (!glide.gliding) {
-            val leap = !last.isNaN() && abs(target - last) > LEAP_DP * view.resources.displayMetrics.density
+            val leap = !last.isNaN() && abs(target - last - anchorMoved) > LEAP_DP * view.resources.displayMetrics.density
             if (!leap || !view.isShown || SystemMotion.isReduced) {
                 glide.lastTop = target
                 return target
@@ -220,6 +291,17 @@ internal class ComposedSmartspacePlacement(private val crop: SmartspaceCardCrop)
     }
 
     companion object {
+        /**
+         * How much of the card shows beside a face [doze]d this far (NaN where it is not a large module face), with
+         * it hidden on the lock screen where [hideOnLock] and on the always-on display where [hideOnAod].
+         */
+        fun presence(doze: Float, hideOnLock: Boolean, hideOnAod: Boolean): Float {
+            if (doze.isNaN()) return 1f
+            val awake = if (hideOnLock) 0f else 1f
+            val dozing = if (hideOnAod) 0f else 1f
+            return awake + (dozing - awake) * doze.coerceIn(0f, 1f)
+        }
+
         /** SystemUI's smartspace card's view id, as its layouts name it. */
         const val CARD_ID = "bc_smartspace_view"
 

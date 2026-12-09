@@ -18,21 +18,24 @@ import my.github.MrxSiN.pixellockscreenevolved.hook.HostPatch
  * Style tab: the picker's own "Clock face width" preset slider steps through a
  * clock's width presets ([ClockPluginApi.pickerConfig]), as it does for Google's.
  *
- * Size tab: the picker has a switch there and no slider, so a "Clock size" row
- * is added, built from the picker's own slider layout so it looks like the one
- * in the Style tab and copying that slider's colours as the wallpaper changes
- * them. The Position tab ([PickerPositionTab]) shows its Adaptive switch and
- * Rotation slider ([PickerPositionRows]) in the same slot, and says beside the
- * preview that the clock can be dragged and twisted ([PickerDragHint]). Either previews at once; Apply
- * stores them through [PickerClockSettings]. [PickerSizeTab] lays the slot out
- * for the clock previewed and the tab open.
+ * Size tab: the picker has a switch there and no slider, so an "Adaptive size"
+ * switch and a "Clock size" row are added, built from the picker's own layouts
+ * so they look like the sheet's own, the slider copying the Style tab slider's
+ * colours as the wallpaper changes them. This module's own tabs
+ * ([PickerSheetTabs]) ride on the same slot: Position shows its Adaptive
+ * switch and, for a clock choosing its own always-on place, that place
+ * ([PickerPositionRows]), and says beside the preview that the clock can be
+ * dragged ([PickerDragHint]); Custom shows the font and type
+ * ([PickerClockTypeRows]), applied at once. Size and position preview at once
+ * and Apply stores them through [PickerClockSettings]. [PickerSizeTab] lays the
+ * slot out for the clock previewed and the tab open.
  */
 internal class PickerClockSliders(
     private val hooks: Hooks,
     styles: List<ClockStyle>,
     private val state: PickerClockState,
-    /** The Position tab, or null where the feature is held off or the picker lacks what it needs. */
-    private val positionTab: PickerPositionTab?,
+    /** This module's own tabs, or null where the feature is held off or the picker lacks what it needs. */
+    private val sheetTabs: PickerSheetTabs?,
     private val logger: Logger,
 ) : HostPatch {
 
@@ -58,10 +61,10 @@ internal class PickerClockSliders(
                 val chosen = runCatching { clockPicker?.let { edits?.chosenClockId(it) } }.getOrNull()
                 styles[chosen ?: state.storedClockId()]
             }
-            positionTab?.bind(sheetBinding, sheet)
+            sheetTabs?.bind(sheetBinding, sheet)
             addRows(sliders, sheet, previewed, colors?.let { sliders.sheetColors(sheetBinding, it) })
         }
-        positionTab?.install(hooks)
+        sheetTabs?.install(hooks)
     }
 
     private fun addRows(sliders: PickerSliderApi, sheet: View, previewed: () -> ClockStyle?, colors: PickerThemeColors.InFragment?) {
@@ -77,11 +80,13 @@ internal class PickerClockSliders(
         sliders.onValueChange(size.slider) { value, fromUser -> if (fromUser) state.chooseSizeStep(value) }
         followColours(sliders, presetSlider, size.slider)
 
-        val position = positionTab?.let { PickerPositionRows(sheet, state, colors, sliders, presetSlider).view }
+        val position = sheetTabs?.let { PickerPositionRows(sheet, state, colors) }?.takeIf { it.view != null }
         if (position != null) {
             PickerDragHint(sheet, state, colors)
             PickerGestureZone(sheet, state)
         }
+        // The font and type, in the Custom tab ([PickerClockTypeRows]).
+        val type = sheetTabs?.let { PickerClockTypeRows(sheet, sliders, presetSlider, logger) }?.takeIf { it.view != null }
         val adaptiveSize = PickerSwitchRow.inflate(sheet, ADAPTIVE_SIZE, ADAPTIVE_SIZE_DESCRIPTION)
         val rows = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
@@ -107,7 +112,9 @@ internal class PickerClockSliders(
         }
         var steps = 0
         val onStyle = { style: ClockStyle? ->
-            positionTab?.isAvailable = style != null
+            sheetTabs?.isAvailable = style != null
+            position?.showFor(style)
+            type?.showFor(style)
             // Each style has its own number of sizes; the slider is given them as its clock is previewed.
             val count = style?.sizeSteps ?: ClockStyle.DEFAULT_SIZE_STEPS
             if (count != steps) {
@@ -116,7 +123,12 @@ internal class PickerClockSliders(
                 sliders.configure(size.slider, 0f, last, 1f, (state.chosenSizeStep ?: storedSizeStep()).coerceAtMost(last))
             }
         }
-        PickerSizeTab(sizeContent, rows, position, largeSwitch, sliders, previewed, state, { positionTab?.isSizeSelected ?: true }, onStyle, logger)
+        val tabRows = buildMap {
+            position?.view?.let { put(ClockSheetTab.POSITION, it) }
+            type?.view?.let { put(ClockSheetTab.CUSTOM, it) }
+        }
+        val slot = PickerSizeTab(sizeContent, rows, tabRows, largeSwitch, sliders, previewed, state, { sheetTabs?.isSizeSelected ?: true }, onStyle, logger)
+        position?.onResized = slot::invalidateHeight
     }
 
     /** The size the setting in effect stores, when it is one of this module's clocks. */

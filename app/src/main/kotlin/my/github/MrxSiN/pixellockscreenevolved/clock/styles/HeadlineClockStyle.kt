@@ -32,6 +32,7 @@ class HeadlineClockStyle : ClockStyle {
     override val name: String = "Headline"
     override val description: String = "Time, weekday and date as one condensed headline, after HyperOS"
     override val isResizable: Boolean = true
+    override val isTypeable: Boolean = true
 
     override fun createFace(context: Context, size: FaceSize): ClockFace = when (size) {
         FaceSize.LARGE -> Face(context)

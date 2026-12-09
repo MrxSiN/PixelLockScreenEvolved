@@ -13,8 +13,8 @@ import android.widget.TextView
 /**
  * How the preview's clock is placed by hand ([PickerClockDrag]), said beside
  * Wallpaper & style's lock screen preview while the clock sheet's Position tab
- * is open: dragged and twisted while the position is placed, only twisted
- * while it is adaptive, each with its own glyph.
+ * is open and the position is placed; while it is adaptive there is nothing to
+ * do by hand, and the hint goes.
  *
  * The hint stands in the empty column left of the preview when that column is
  * wide enough to read it, and otherwise in the strip above the preview, so it
@@ -39,10 +39,6 @@ internal class PickerDragHint(
     private var card: View? = null
 
     private val dragIcon = PositionIconDrawable(PickerRows.dp(context, ICON_DP), PositionIconDrawable.Glyph.DRAG)
-    private val twistIcon = PositionIconDrawable(PickerRows.dp(context, ICON_DP), PositionIconDrawable.Glyph.TWIST)
-
-    /** Whether the hint says what an adaptive position allows, or null before it says anything. */
-    private var saysAdaptive: Boolean? = null
     private val hint = TextView(context).apply {
         text = TEXT_PLACED
         gravity = Gravity.CENTER
@@ -102,7 +98,6 @@ internal class PickerDragHint(
     private fun paint(colour: Int) {
         hint.setTextColor(colour)
         dragIcon.setTintList(ColorStateList.valueOf(colour))
-        twistIcon.setTintList(ColorStateList.valueOf(colour))
     }
 
     /** Shows or hides the hint, and keeps it beside the preview where the preview is drawn now. */
@@ -110,7 +105,7 @@ internal class PickerDragHint(
         val card = card ?: return
         val root = root ?: return
         // Cheapest first: the stored position is read through the picker's registry.
-        if (!state.isEditingPosition || !sheet.isShown || !card.isShown) {
+        if (!state.isEditingPosition || state.shownPosition().adaptive || !sheet.isShown || !card.isShown) {
             show(false)
             return
         }
@@ -119,14 +114,6 @@ internal class PickerDragHint(
             hide()
             return
         }
-        val adaptive = state.shownPosition().adaptive
-        if (adaptive != saysAdaptive) {
-            saysAdaptive = adaptive
-            hint.text = if (adaptive) TEXT_ADAPTIVE else TEXT_PLACED
-            // Given its glyph again below, beside or above the words, once laid out at its new length.
-            beside = null
-        }
-
         ViewBounds.inAncestor(root, card, cardBounds)
         val margin = PickerRows.dp(context, MARGIN_DP).toFloat()
         val column = cardBounds.left - 2 * margin
@@ -135,9 +122,8 @@ internal class PickerDragHint(
             beside = side
             placedBounds.setEmpty()
             hint.layoutParams = hint.layoutParams.apply { width = if (side) column.toInt() else ViewGroup.LayoutParams.WRAP_CONTENT }
-            val icon = if (saysAdaptive == true) twistIcon else dragIcon
-            if (side) hint.setCompoundDrawablesRelativeWithIntrinsicBounds(null, icon, null, null)
-            else hint.setCompoundDrawablesRelativeWithIntrinsicBounds(icon, null, null, null)
+            if (side) hint.setCompoundDrawablesRelativeWithIntrinsicBounds(null, dragIcon, null, null)
+            else hint.setCompoundDrawablesRelativeWithIntrinsicBounds(dragIcon, null, null, null)
             // Shown once laid out at its new width and placed, never where it stood before.
             return
         }
@@ -177,8 +163,7 @@ internal class PickerDragHint(
     }
 
     private companion object {
-        const val TEXT_PLACED = "Drag the clock to move it, or twist it with two fingers to turn it"
-        const val TEXT_ADAPTIVE = "Twist the clock with two fingers to turn it"
+        const val TEXT_PLACED = "Drag the clock up or down to move it"
         const val PREVIEW_CARD = "lock_preview_card"
         const val TEXT_APPEARANCE = "textAppearanceBodySmall"
         const val COLOUR = "colorOnSurfaceVariant"

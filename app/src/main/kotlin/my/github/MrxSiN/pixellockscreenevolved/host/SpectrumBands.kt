@@ -1,0 +1,83 @@
+package my.github.MrxSiN.pixellockscreenevolved.host
+
+import kotlin.math.ceil
+import kotlin.math.exp
+import kotlin.math.max
+import kotlin.math.pow
+import kotlin.math.roundToInt
+import kotlin.math.sqrt
+
+/**
+ * Maps the output mix's FFT to [count] logarithmic bands spanning 20 Hz to 20 kHz.
+ * The first two bytes are DC and Nyquist, followed by signed real and imaginary pairs.
+ * Each capture is compared with recent levels so quiet music and short hits are visible.
+ */
+internal class SpectrumBands(private val count: Int, captureSize: Int, samplingRateHz: Float) {
+    private val firstBins = IntArray(count)
+    private val endBins = IntArray(count)
+    private val recentLevels = FloatArray(count)
+    private val previousLevels = FloatArray(count)
+    private var reference = MIN_REFERENCE
+
+    init {
+        val binHz = samplingRateHz.toDouble() / captureSize
+        val lastBin = minOf(captureSize / 2 - 1, (HIGH_HZ / binHz).toInt())
+        val ratio = HIGH_HZ / LOW_HZ
+        if (lastBin >= 1) {
+            for (b in 0 until count) {
+                val low = LOW_HZ * ratio.pow(b.toDouble() / count)
+                if (low >= samplingRateHz / 2) break
+                val high = LOW_HZ * ratio.pow((b + 1).toDouble() / count)
+                val first = ceil(low / binHz).toInt().coerceAtLeast(1)
+                val end = if (b == count - 1) lastBin + 1 else minOf(ceil(high / binHz).toInt(), lastBin + 1)
+                if (first < end) {
+                    firstBins[b] = first
+                    endBins[b] = end
+                } else {
+                    // A band narrower than one bin uses the closest available frequency.
+                    val nearest = (sqrt(low * high) / binHz).roundToInt().coerceIn(1, lastBin)
+                    firstBins[b] = nearest
+                    endBins[b] = nearest + 1
+                }
+            }
+        }
+    }
+
+    /** Writes beat-accented band levels in [0, 1] into [out], scaled by [gain]. */
+    fun read(fft: ByteArray, gain: Float, out: FloatArray) {
+        var peak = 0f
+        for (b in 0 until count) {
+            var peakPower = 0
+            for (k in firstBins[b] until minOf(endBins[b], fft.size / 2)) {
+                val re = fft[2 * k].toInt()
+                val im = fft[2 * k + 1].toInt()
+                peakPower = max(peakPower, re * re + im * im)
+            }
+            val tilt = 1f + TREBLE_LIFT * b / count
+            val level = (sqrt(peakPower.toFloat()) - NOISE_FLOOR).coerceAtLeast(0f) * tilt
+            val onset = (level - previousLevels[b]).coerceAtLeast(0f)
+            previousLevels[b] = level
+            val aboveAverage = level - recentLevels[b]
+            recentLevels[b] += aboveAverage * BAND_FOLLOW
+            peak = max(peak, level)
+            val drive = gain * (STEADY_WEIGHT * level + ACCENT_WEIGHT * aboveAverage.coerceAtLeast(0f) + HIT_WEIGHT * onset) / reference
+            out[b] = 1f - exp(-drive)
+        }
+        // A kick may use the available headroom before the reference catches up to it.
+        reference += (max(MIN_REFERENCE, peak) - reference) * REFERENCE_FOLLOW
+    }
+
+    private companion object {
+        const val LOW_HZ = 20.0
+        const val HIGH_HZ = 20_000.0
+        // FFT magnitudes are in byte steps. Keep a one-step noise gate and bound the gain in quiet passages.
+        const val NOISE_FLOOR = 1f
+        const val MIN_REFERENCE = 8f
+        const val REFERENCE_FOLLOW = 0.075f
+        const val BAND_FOLLOW = 0.12f
+        const val STEADY_WEIGHT = 0.45f
+        const val ACCENT_WEIGHT = 0.5f
+        const val HIT_WEIGHT = 2f
+        const val TREBLE_LIFT = 1f
+    }
+}
