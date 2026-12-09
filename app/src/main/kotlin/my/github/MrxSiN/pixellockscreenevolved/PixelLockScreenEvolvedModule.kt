@@ -163,6 +163,7 @@ class PixelLockScreenEvolvedModule : XposedModule() {
         val host = loaded.host
         val logger = AndroidLogger
         logger.info("${if (reloaded) "Reloading" else "Loading"} in ${host.packageName}")
+        val started = System.nanoTime()
 
         val safeMode = SafeModeStore(File(loaded.dataDir, SAFE_MODE_FILE))
         if (!reloaded) {
@@ -177,6 +178,7 @@ class PixelLockScreenEvolvedModule : XposedModule() {
         val missing = HostContracts.locators.filterKeys { !ContractAnalyzer(types).has(it) && it.owner in HostContracts.classesNamed(host) }
         HostSymbols.current = DexLocator(loaded.apk, moduleApplicationInfo.nativeLibraryDir, File(loaded.dataDir, DexLocator.CACHE_FILE), logger).locate(missing)
         val report = ContractAnalyzer(types, HostSymbols.current::relocate).analyze(HostContracts.forRuntime(host, types))
+        val checked = System.nanoTime()
         val faults = FeatureFaults(logger)
         val gate = FeatureGate(report, safeMode.disabled(), logger, faults)
         val hooks = XposedHooks(this, logger, hookIds)
@@ -194,8 +196,13 @@ class PixelLockScreenEvolvedModule : XposedModule() {
         // One patch failing to install never keeps the next from installing.
         val capture = HostDescriptorCapture(host, ReflectedHostTypes(loadClass), File(loaded.dataDir, HostDescriptorCapture.FILE), logger)
         (listOf(startup, capture) + patchesFor(loaded, hooks, hooksFor, gate, faults, logger)).forEach { patch ->
+            val patchStarted = System.nanoTime()
             runCatching { patch.install(loaded.classLoader) }.onFailure { logger.warn("A patch failed to install in ${host.packageName}", it) }
+            val took = (System.nanoTime() - patchStarted) / NANOS_PER_MS
+            if (took >= SLOW_PATCH_MS) logger.info("${patch.javaClass.simpleName} took $took ms to install")
         }
+        val now = System.nanoTime()
+        logger.info("Loaded in ${host.packageName}: host checked in ${(checked - started) / NANOS_PER_MS} ms, patches installed in ${(now - checked) / NANOS_PER_MS} ms")
         // A hot reload brings in a feed no wallpaper draw reaches until the photo changes; it is handed the photo now.
         if (reloaded) loaded.wallpaperEngine?.let { engine -> loaded.wallpaperFeed?.replay(engine) }
     }
@@ -272,6 +279,11 @@ class PixelLockScreenEvolvedModule : XposedModule() {
     private companion object {
         /** Safe Mode's record, in each host's own device-protected storage. */
         const val SAFE_MODE_FILE = "pixel_lock_screen_evolved_safe_mode"
+
+        const val NANOS_PER_MS = 1_000_000L
+
+        /** A patch slower than this to install is named in the log, to keep start-up cost in sight. */
+        const val SLOW_PATCH_MS = 8L
 
         /** Keys of what a host hands over through a hot reload. */
         const val KEY_HOST = "host"

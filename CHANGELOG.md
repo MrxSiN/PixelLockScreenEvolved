@@ -32,6 +32,13 @@
 
 ### Fixed
 
+- Picker pages: rows and sections shown or hidden by a setting (the
+  Spacing slider as the visualizer style changes, a feature's options as it
+  is turned off) fade and slide into place instead of jumping, and rows
+  greyed by a switch fade to grey; the section under a hidden row no longer
+  jumps up over it while it fades.
+- Charging effects: the preview's Lock screen / Always-on switch cross-fades
+  the two looks instead of cutting.
 - The Position tab no longer stutters as the sheet switches to or from it:
   its touch zone no longer changes size every frame, which made the sheet
   measure itself again on each one.
@@ -51,6 +58,20 @@
   notifications are turned on again), the clock no longer rises up to 100 px
   toward the scene's slide and then drops back in one frame: it waits for the
   slide and moves one way, straight to its place.
+
+### Performance
+
+- Picker pages: the Music visualizer and Charging effects previews ask for
+  60 frames a second (the full rate while the page scrolls), and the
+  visualizer preview draws nothing between plays; each of their frames
+  redraws the whole page. Music visualizer page, Pixel 8 Pro: median frame
+  9 ms to 5 ms, GPU about 2 ms instead of 4 to 7.
+- Start-up: the host check looks up each class and its methods by name once
+  instead of scanning every method per contract (SystemUI about 127 ms to
+  33 ms), and the compatibility report is written on a background thread.
+  Each process logs how long the check and the patches took.
+- The At a Glance preview formats its time once a minute, and the Charging
+  preview fits its line when it changes, not every frame.
 
 ### Changed
 

@@ -37,9 +37,14 @@ internal class PickerChargingPreview(context: Context) : View(context) {
     /** Whether the always-on display is previewed. */
     var dozing = false
         set(value) {
+            if (field == value) return
             field = value
+            switchedAt = if (isLaidOut) SystemClock.uptimeMillis() else 0L
             invalidate()
         }
+
+    /** When [dozing] last changed on screen: the two looks cross-fade from then, rather than cut. */
+    private var switchedAt = 0L
 
     private val state = ChargeState(
         plugged = true, level = batteryLevel(context), charging = true, full = false, watts = SAMPLE_WATTS,
@@ -65,40 +70,64 @@ internal class PickerChargingPreview(context: Context) : View(context) {
     /** Takes the settings as they stand now. */
     fun read(resolver: ContentResolver) {
         line = ChargeText.line(state, usb, ChargeDetail.shown(resolver))
+        fitLine()
         aodOn = ChargingAodSetting.isOn(resolver)
         invalidate()
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        fitLine()
+    }
+
+    /** Every detail on is a long line: narrowed to fit rather than cut at the card's edges; worked out as it changes, not per frame. */
+    private fun fitLine() {
+        val shown = line ?: return
+        text.textScaleX = 1f
+        if (width > 0) text.textScaleX = ((width - 2 * TEXT_SIDE_DP * density) / text.measureText(shown)).coerceAtMost(1f)
     }
 
     override fun onDraw(canvas: Canvas) {
         val now = SystemClock.uptimeMillis()
         val dt = VisualizerLevels.frameStep(now, lastFrame)
         lastFrame = now
-        if (dozing) canvas.drawColor(Color.BLACK)
+        val switched = if (switchedAt == 0L) 1f else ((now - switchedAt).toFloat() / SWITCH_MS).coerceAtMost(1f)
+        val doze = if (dozing) switched else 1f - switched
+        if (doze < 1f) drawAwake(canvas, now, dt)
+        if (doze > 0f) {
+            // Over the lock screen look while they cross; a layer only for those few frames.
+            val layer = if (doze < 1f) canvas.saveLayerAlpha(0f, 0f, width.toFloat(), height.toFloat(), (255 * doze).toInt()) else -1
+            drawDozing(canvas)
+            if (layer >= 0) canvas.restoreToCount(layer)
+        }
+        if (isShown && (doze < 1f)) postInvalidateOnAnimation()
+    }
+
+    private fun drawDozing(canvas: Canvas) {
+        canvas.drawColor(Color.BLACK)
+        val cx = width / 2f
+        val cy = height * ICON_HEIGHT_SHARE
+        val radius = PreviewLockIcon.RADIUS_DP * density
+        icon.draw(canvas, cx, cy, radius, withCircle = false)
+        if (aodOn) painter.ring(canvas, cx, cy, painter.ringRadius(radius), state, 1f, 1f, 0f, 0f, aod = true)
+    }
+
+    private fun drawAwake(canvas: Canvas, now: Long, dt: Float) {
         val cx = width / 2f
         val cy = height * ICON_HEIGHT_SHARE
         val radius = PreviewLockIcon.RADIUS_DP * density
         val ring = painter.ringRadius(radius)
-        if (dozing) {
-            icon.draw(canvas, cx, cy, radius, withCircle = false)
-            if (aodOn) painter.ring(canvas, cx, cy, ring, state, 1f, 1f, 0f, 0f, aod = true)
-            return
-        }
         val connecting = ((now - started) % CYCLE_MS).toFloat() / ChargePainter.CONNECT_MS
         phase = (phase + dt / 1000f * (ChargePainter.WAVE_REST + ChargePainter.WAVE_POWER * SAMPLE_WATTS / ChargePainter.FULL_POWER_W)) % Moments.TURN
         val fill = if (connecting < 1f) 1f - (1f - connecting).let { it * it * it } else 1f
         icon.draw(canvas, cx, cy, radius)
         painter.ring(canvas, cx, cy, ring, state, 1f, fill, phase, (now - started) / 1000f, aod = false)
         painter.ripple(canvas, cx, cy, ring, connecting)
-        line?.let {
-            // Every detail on is a long line: narrowed to fit rather than cut at the card's edges.
-            val fit = ((width - 2 * TEXT_SIDE_DP * density) / text.measureText(it)).coerceAtMost(1f)
-            text.textScaleX = fit
-            canvas.drawText(it, cx, height - TEXT_BOTTOM_DP * density, text)
-        }
-        if (isShown) postInvalidateOnAnimation()
+        line?.let { canvas.drawText(it, cx, height - TEXT_BOTTOM_DP * density, text) }
     }
 
     private companion object {
+        const val SWITCH_MS = 200f
         const val DESCRIPTION = "Charging effects preview"
         const val CORNER_DP = 24f
         const val ICON_HEIGHT_SHARE = 0.45f

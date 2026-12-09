@@ -247,7 +247,16 @@ internal class PickerPage(
         rows.paint(header, "colorSurfaceContainer", header::setBackgroundColor)
         body.addView(header, android.widget.FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, full))
         content.setPadding(content.paddingLeft, content.paddingTop + full, content.paddingRight, content.paddingBottom)
-        if (collapsing) scroll.setOnScrollChangeListener { _, _, y, _, _ -> header.collapse(y) }
+        // A live preview redraws the whole page each frame: 60 a second is smooth enough for it and halves that, but
+        // its vote holds the page there, a finger's drag included, so it asks for the full rate while the page moves.
+        preview.requestedFrameRate = View.REQUESTED_FRAME_RATE_CATEGORY_NORMAL
+        val settled = Runnable { preview.requestedFrameRate = View.REQUESTED_FRAME_RATE_CATEGORY_NORMAL }
+        scroll.setOnScrollChangeListener { _, _, y, _, _ ->
+            if (collapsing) header.collapse(y)
+            preview.requestedFrameRate = View.REQUESTED_FRAME_RATE_CATEGORY_HIGH
+            preview.removeCallbacks(settled)
+            preview.postDelayed(settled, SCROLL_SETTLE_MS)
+        }
     }
 
     /** Opens a page of this page's own, titled [title], over it: it slides away under the new one, as the picker does under this. */
@@ -267,6 +276,9 @@ internal class PickerPage(
             override fun onPreDraw(): Boolean {
                 root.viewTreeObserver.removeOnPreDrawListener(this)
                 transition.open()
+                // From now on, not while the page is built: sections and rows shown or hidden then glide rather than snap.
+                rows.animateChanges(content)
+                for (i in 0 until content.childCount) (content.getChildAt(i) as? LinearLayout)?.let(rows::animateChanges)
                 return true
             }
         })
@@ -314,6 +326,9 @@ internal class PickerPage(
     }
 
     companion object {
+        /** How long after the page last moved its live preview goes back to 60 a second. */
+        const val SCROLL_SETTLE_MS = 300L
+
         /** A screen preview's height as a share of the screen's: as tall as Wallpaper & style's own previews. */
         private const val PREVIEW_SHARE = 0.5f
         private const val PREVIEW_GAP_DP = 12f

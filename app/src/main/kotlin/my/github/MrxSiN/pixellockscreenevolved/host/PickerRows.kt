@@ -1,5 +1,6 @@
 package my.github.MrxSiN.pixellockscreenevolved.host
 
+import android.animation.LayoutTransition
 import android.content.Context
 import android.content.res.ColorStateList
 import android.util.TypedValue
@@ -125,6 +126,21 @@ internal class PickerRows(
         runCatching { dividerDrawable = context.getDrawable(resource(context, "drawable", "customization_option_entry_divider")) }
     }
 
+    /**
+     * Lets [group]'s children fade in and out and the rest slide into place, rather than jump, as they are shown and
+     * hidden; together, with no stagger, so a change is over in [CHANGE_MS].
+     */
+    fun animateChanges(group: ViewGroup) {
+        group.layoutTransition = LayoutTransition().apply {
+            // Changing too: a group growing or shrinking moves what is under it, which would otherwise jump.
+            enableTransitionType(LayoutTransition.CHANGING)
+            setDuration(CHANGE_MS)
+            for (type in intArrayOf(LayoutTransition.APPEARING, LayoutTransition.DISAPPEARING, LayoutTransition.CHANGE_APPEARING, LayoutTransition.CHANGE_DISAPPEARING, LayoutTransition.CHANGING)) {
+                setStartDelay(type, 0)
+            }
+        }
+    }
+
     /** Gives each visible row of [group] the picker's rounded corners for where it sits: top, middle, bottom or alone. */
     fun shape(group: ViewGroup) {
         val rows = (0 until group.childCount).map(group::getChildAt).filter { it.visibility != View.GONE }
@@ -158,7 +174,9 @@ internal class PickerRows(
 
     /** Greys out, and stops, [row] while it is not [enabled], as Material greys a disabled control. */
     fun setEnabled(row: Row, enabled: Boolean) {
-        row.view.alpha = if (enabled) 1f else UNAVAILABLE_ALPHA
+        val alpha = if (enabled) 1f else UNAVAILABLE_ALPHA
+        // Faded rather than flipped once on screen, so a switch greying the rows under it does not blink them.
+        if (row.view.isLaidOut) row.view.animate().alpha(alpha).setDuration(CHANGE_MS) else row.view.alpha = alpha
         row.view.isEnabled = enabled
         (0 until row.view.childCount).forEach { row.view.getChildAt(it).isEnabled = enabled }
     }
@@ -327,6 +345,9 @@ internal class PickerRows(
 
         /** How faded a row is while it cannot be changed, as Material fades a disabled control. */
         private const val UNAVAILABLE_ALPHA = 0.38f
+
+        /** How long a row takes to grey, fade in or out, or slide into its new place. */
+        const val CHANGE_MS = 200L
 
         /** A resource of the picker's own, by type and name. */
         fun resource(context: Context, type: String, name: String): Int = context.resources.getIdentifier(name, type, context.packageName)

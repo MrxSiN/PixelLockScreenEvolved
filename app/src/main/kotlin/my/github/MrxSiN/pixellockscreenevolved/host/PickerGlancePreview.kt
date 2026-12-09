@@ -75,6 +75,10 @@ internal class PickerGlancePreview(context: Context) : ScreenPreview(context, do
         }
     }
 
+    private var formattedMinute = -1L
+    private var clock = ""
+    private var headlineText = ""
+
     override fun drawScreen(canvas: Canvas) {
         super.drawScreen(canvas)
         val w = screenWidth
@@ -83,8 +87,15 @@ internal class PickerGlancePreview(context: Context) : ScreenPreview(context, do
         shade.color = Color.argb((doze * OPAQUE).toInt(), 0, 0, 0)
         canvas.drawRect(0f, 0f, w, h, shade)
 
-        val now = Calendar.getInstance()
-        val clock = DateFormat.format(if (DateFormat.is24HourFormat(context)) "HH:mm" else "h:mm", now).toString()
+        // Formatted once a minute, not on every frame of an easing change.
+        val minute = System.currentTimeMillis() / MS_PER_MINUTE
+        if (minute != formattedMinute) {
+            formattedMinute = minute
+            val now = Calendar.getInstance()
+            clock = DateFormat.format(if (DateFormat.is24HourFormat(context)) "HH:mm" else "h:mm", now).toString()
+            val date = DateFormat.format(DateFormat.getBestDateTimePattern(Locale.getDefault(), "EEEMMMd"), now)
+            headlineText = "$date · $SAMPLE_WEATHER"
+        }
         time.textSize = h * TIME_SIZE
         time.alpha = (OPAQUE * (1f - doze * (1f - AOD_TIME))).toInt()
         canvas.drawText(clock, w / 2, h * TIME_BASELINE, time)
@@ -97,9 +108,7 @@ internal class PickerGlancePreview(context: Context) : ScreenPreview(context, do
         detail.textSize = h * DETAIL_SIZE
         headline.alpha = (OPAQUE * shown).toInt()
         detail.alpha = (OPAQUE * shown * DETAIL_ALPHA).toInt()
-        val locale = Locale.getDefault()
-        val date = DateFormat.format(DateFormat.getBestDateTimePattern(locale, "EEEMMMd"), now).toString()
-        canvas.drawText("$date · $SAMPLE_WEATHER", left, top - headline.ascent(), headline)
+        canvas.drawText(headlineText, left, top - headline.ascent(), headline)
         canvas.drawText(SAMPLE_EVENT, left, top - headline.ascent() + headline.descent() - detail.ascent() + h * LINE_GAP, detail)
 
         // Notifications, awake only, moving up into the card's place as it goes.
@@ -170,5 +179,6 @@ internal class PickerGlancePreview(context: Context) : ScreenPreview(context, do
         const val NOTIFICATION_ALPHA = 0.92f
         const val TEXT_LINE = 0.009f
         const val LINE_ALPHA = 0.35f
+        const val MS_PER_MINUTE = 60_000L
     }
 }

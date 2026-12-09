@@ -50,9 +50,13 @@ internal class PickerVisualizerPreview(context: Context) : View(context) {
             override fun getOutline(view: View, outline: Outline) = outline.setRoundRect(0, 0, view.width, view.height, CORNER_DP * density)
         }
         contentDescription = DESCRIPTION
-        setOnClickListener { steps.hear(UnlockStep.SUCCEEDED, SystemClock.uptimeMillis()) }
+        setOnClickListener {
+            steps.hear(UnlockStep.SUCCEEDED, SystemClock.uptimeMillis())
+            invalidate()
+        }
         setOnLongClickListener {
             steps.hear(UnlockStep.FAILED, SystemClock.uptimeMillis())
+            invalidate()
             true
         }
     }
@@ -86,7 +90,11 @@ internal class PickerVisualizerPreview(context: Context) : View(context) {
         steps.apply(painter, now)
         painter.draw(canvas, cx, cy, radius, width / 2f - EDGE_DP * density, levels, presence, minimal * presence)
         icon.draw(canvas, cx, cy, radius, minimal * presence)
-        if (isShown) postInvalidateOnAnimation()
+        if (!isShown) return
+        val still = !playing && presence < STILL && minimal < STILL && painter.pulse !in 0f..1f &&
+            painter.ripple !in 0f..1f && painter.shake !in 0f..1f
+        // Between plays nothing moves: wait for the next one (a tap invalidates at once) rather than redraw the page each frame.
+        if (still) postInvalidateDelayed(CYCLE_MS - (now - started) % CYCLE_MS) else postInvalidateOnAnimation()
     }
 
     /** A made-up beat at 120 a minute: the bass thumping on it, the rest drifting, as the sensitivity scales it. */
@@ -110,6 +118,7 @@ internal class PickerVisualizerPreview(context: Context) : View(context) {
         const val THUMP_S = 0.11f
         const val PLAY_MS = 6000L
         const val CYCLE_MS = 7600L
+        const val STILL = 0.002f
     }
 }
 

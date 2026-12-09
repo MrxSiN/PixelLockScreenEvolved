@@ -51,9 +51,7 @@ class ContractAnalyzer(
 
     private fun declares(type: HostType, member: Member): Boolean = when (member) {
         is Member.Field -> member.name in type.fields
-        is Member.Method -> type.methods.any { method ->
-            method.name == member.name && (member.parameters == null || method.parameters == member.parameters)
-        }
+        is Member.Method -> type.declaresMethod(member.name, member.parameters)
     }
 }
 

@@ -55,7 +55,18 @@ class HostStartupReport(
         }
     }
 
+    /**
+     * Files the report off the host's main thread: reading the last one, the package version and writing this one are
+     * Binder calls that held up the host's start by about 80 ms (SystemUI) to 150 ms (Wallpaper & style). Nothing
+     * reads the report before the person opens a page, and the observer it registers posts to the main thread.
+     */
     private fun start(context: Context) {
+        Thread({
+            runCatching { report(context) }.onFailure { logger.warn("The compatibility report could not be filed", it) }
+        }, THREAD_NAME).apply { isDaemon = true }.start()
+    }
+
+    private fun report(context: Context) {
         val snapshots = SnapshotStore(context.contentResolver)
         val previous = snapshots.read(host)
         val current = publish(context, snapshots)
@@ -96,6 +107,8 @@ class HostStartupReport(
     }.getOrDefault("?")
 
     companion object {
+        private const val THREAD_NAME = "PixelLockScreenEvolved report"
+
         /** When the device booted, in wall-clock milliseconds. */
         fun bootedAt(): Long = System.currentTimeMillis() - SystemClock.elapsedRealtime()
     }

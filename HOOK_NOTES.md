@@ -2048,3 +2048,50 @@ and the full sample line, Always-on display and At a Glance side toggles
 ("Always-on" on one line, v267). NOT RUN: the clock's fade-in on arrival
 seen frame by frame, Pixel 11 Pro.
 
+
+## Optimisation and transition pass (2026-12-09, later)
+
+No new host members. Changes:
+
+- Start-up: `ReflectedHostTypes` caches each class lookup by name (misses
+  too) and answers `declaresMethod` from the class's declared methods
+  grouped by name, so a contract no longer scans every method.
+  `HostStartupReport` writes the snapshot from a daemon thread. `load()`
+  logs `host checked in X ms, patches installed in Y ms`, and each patch
+  slower than 8 ms by name.
+- Picker pages: `PickerRows.animateChanges` puts a `LayoutTransition`
+  (appearing, disappearing and changing, 200 ms, no stagger) on the page's
+  content and its groups once the page has opened, not while it is built;
+  `setEnabled` fades the row's alpha once laid out.
+- `pinPreview` votes `REQUESTED_FRAME_RATE_CATEGORY_NORMAL` for the pinned
+  preview, and `HIGH` while the page scrolls (back 300 ms after it stops).
+  `PickerVisualizerPreview` waits for the next play between plays instead of
+  invalidating each frame. `PickerChargingPreview` cross-fades its two looks
+  over 200 ms (a `saveLayerAlpha` only while they cross).
+
+Device (Pixel 8 Pro, v271 to v276, Android 17 QPR1 `CP4A.261205.008.B2`):
+
+- MEASURED, start-up from logcat. Wallpaper & style cold start: host check
+  7 to 18 ms, patches 11 to 25 ms (two runs each, noisy). SystemUI hot
+  reload: host check 127 ms before the lookup cache, 33 ms after; patches
+  105 to 135 ms before the report moved off the main thread. About 100 ms
+  between Vector loading the class and the module's first line is Vector
+  and ART loading the dex, outside the module.
+- MEASURED, `dumpsys gfxinfo` with the page idle or scrolled by
+  `input swipe`: Music visualizer page median frame 9 ms, GPU median 4 to
+  7 ms by colour (v271); 5 ms and 2 ms (v274, v276). Always-on display and
+  Visualizer pages: median 5 ms, no janky frames.
+- EXECUTED, screen recording at 120 fps and frame differences (a frame
+  whose change is over 2.5 times both neighbours' counts as a snap): every
+  page's open and close, Always-on display, At a Glance, diagnostics, Depth
+  effect: no snaps. Music visualizer style change and Charging effects
+  switch and detail switches snapped on v271; none on v274.
+- Not a module fault: during an `input swipe` drag the content changes
+  every other frame (60 a second) on the module's pages and on the picker's
+  own main page alike; the fling after it runs at 120. `input` injects the
+  drag's moves at that rate.
+- APK: 132 MB, of which the two ONNX models are 118.5 MB and ONNX Runtime
+  12 MB; classes.dex 0.72 MB. Unchanged: the models are what Depth effect
+  runs.
+- NOT RUN: a finger drag on the preview pages counted frame by frame,
+  Pixel 11 Pro (installed only).

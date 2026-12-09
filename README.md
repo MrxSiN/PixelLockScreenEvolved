@@ -93,7 +93,7 @@ Taken on a Pixel 8 Pro running Android 17 QPR1. Open a section to see it.
 
 <table>
 <tr>
-<td align="center" valign="top" width="25%"><img src="docs/screenshots/page-depth-effect.png" width="200" alt="Depth effect: subject, tilt, reprocess and edit"><br><sub><b>Depth effect</b><br>subject, tilt, reprocess and edit</sub></td>
+<td align="center" valign="top" width="25%"><img src="docs/screenshots/page-depth-effect.png" width="200" alt="Depth effect: preview, and Edit subject and Detect again buttons"><br><sub><b>Depth effect</b><br>Edit subject and Detect again buttons</sub></td>
 <td align="center" valign="top" width="25%"><img src="docs/screenshots/page-depth-effect-2.png" width="200" alt="Layout: depth map, readability and subjects"><br><sub><b>Layout</b><br>depth map, readability and subjects</sub></td>
 <td align="center" valign="top" width="25%"><img src="docs/screenshots/editor.jpg" width="200" alt="Edit subject: paint to add or erase"><br><sub><b>Edit subject</b><br>paint to add or erase</sub></td>
 <td align="center" valign="top" width="25%"><img src="docs/screenshots/editor-overlay.jpg" width="200" alt="Overlay: the subject tinted over the photo"><br><sub><b>Overlay</b><br>the subject tinted over the photo</sub></td>
@@ -147,11 +147,12 @@ Taken on a Pixel 8 Pro running Android 17 QPR1. Open a section to see it.
 <td align="center" valign="top" width="25%"><img src="docs/screenshots/picker-lock-screen.png" width="200" alt="Lock screen: the module's entries"><br><sub><b>Lock screen</b><br>the module's entries</sub></td>
 <td align="center" valign="top" width="25%"><img src="docs/screenshots/page-always-on-display.png" width="200" alt="Always-on display: pinned preview and appearance tiles"><br><sub><b>Always-on display</b><br>live preview and appearances</sub></td>
 <td align="center" valign="top" width="25%"><img src="docs/screenshots/page-diagnostics.png" width="200" alt="Diagnostics: every feature checked on your build"><br><sub><b>Diagnostics</b><br>every feature checked on your build</sub></td>
+<td align="center" valign="top" width="25%"><img src="docs/screenshots/page-visualizer.png" width="200" alt="Visualizer: Music visualizer and Charging effects, each with its switch"><br><sub><b>Visualizer</b><br>Music visualizer and Charging effects together</sub></td>
 </tr>
 <tr>
 <td align="center" valign="top" width="25%"><img src="docs/screenshots/page-music-visualizer.png" width="200" alt="Music visualizer: live preview, layout, style and colour"><br><sub><b>Music visualizer</b><br>live preview, layout, style and colour</sub></td>
-<td align="center" valign="top" width="25%"><img src="docs/screenshots/page-music-visualizer-2.png" width="200" alt="Tuning: size, thickness, spacing, sensitivity, smoothing"><br><sub><b>Tuning</b><br>size, thickness, spacing, sensitivity, smoothing</sub></td>
-<td align="center" valign="top" width="25%"><img src="docs/screenshots/page-charging-effects.png" width="200" alt="Charging effects: details and the always-on display"><br><sub><b>Charging effects</b><br>details and the always-on display</sub></td>
+<td align="center" valign="top" width="25%"><img src="docs/screenshots/page-music-visualizer-2.png" width="200" alt="Shape and Response: size, thickness and spacing in one card, sensitivity and smoothing in another"><br><sub><b>Shape and Response</b><br>grouped sliders; spacing only where the style draws apart lines</sub></td>
+<td align="center" valign="top" width="25%"><img src="docs/screenshots/page-charging-effects.png" width="200" alt="Charging effects: preview with a Lock screen / Always-on switch, and each charging detail its own switch"><br><sub><b>Charging effects</b><br>each charging detail its own switch</sub></td>
 </tr>
 </table>
 
