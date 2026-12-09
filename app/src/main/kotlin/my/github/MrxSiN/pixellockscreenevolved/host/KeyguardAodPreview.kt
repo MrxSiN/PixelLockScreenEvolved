@@ -11,10 +11,13 @@ import my.github.MrxSiN.pixellockscreenevolved.hook.Hooks
 import my.github.MrxSiN.pixellockscreenevolved.hook.HostPatch
 
 /**
- * Draws a lock screen preview the Always-on display page asks for ([PickerAodPreviewSurface]) as the always-on
+ * Draws a lock screen preview the Always-on display page asks for ([PickerPreviewSurface]) as the always-on
  * display shows the lock screen: SystemUI's own preview, the one Wallpaper & style shows, with its clock dozing and
  * without what only the awake lock screen shows.
  * The page marks its request with [REQUEST_KEY]; every other preview is left as it is.
+ *
+ * The Depth effect's Motion page marks its own with [MOTION_KEY]: that preview shows the lock screen as it stands,
+ * so its clock follows the tilt as the lock screen's does ([TiltPreviews], [DepthLayer]).
  */
 internal class KeyguardAodPreview(private val hooks: Hooks, private val logger: Logger) : HostPatch {
 
@@ -32,7 +35,9 @@ internal class KeyguardAodPreview(private val hooks: Hooks, private val logger: 
         hooks.after(api.clockAppearanceUpdated) { renderer, args ->
             val preview = renderer ?: return@after
             val controller = args.firstOrNull() ?: return@after
-            if (api.request(preview)?.getBoolean(REQUEST_KEY) != true) return@after
+            val request = api.request(preview)
+            if (request?.getBoolean(MOTION_KEY) == true) api.handler(preview).post { api.hostView(preview)?.let(TiltPreviews::mark) }
+            if (request?.getBoolean(REQUEST_KEY) != true) return@after
             api.handler(preview).post {
                 clocks.doze(controller)
                 val root = api.hostView(preview) ?: return@post
@@ -65,10 +70,25 @@ internal class KeyguardAodPreview(private val hooks: Hooks, private val logger: 
         /** The key that marks a preview request as the always-on display's. */
         const val REQUEST_KEY = "pixel_lock_screen_evolved_aod"
 
+        /** The key that marks a preview request as the Motion page's, whose clock follows the tilt. */
+        const val MOTION_KEY = "pixel_lock_screen_evolved_motion"
+
         /** SystemUI's names for the views shown only while awake. */
         private val AWAKE_ONLY = setOf("start_button", "end_button")
 
         /** SystemUI's fingerprint icon in a preview, whose parent draws the disc behind it. */
         private const val FINGERPRINT_ICON = "UdfpsLottieViewWrapper"
     }
+}
+
+/** The lock screen previews whose clock follows the tilt as the lock screen's does ([KeyguardAodPreview.MOTION_KEY]). */
+internal object TiltPreviews {
+    private val roots = Collections.synchronizedSet(Collections.newSetFromMap(WeakHashMap<View, Boolean>()))
+
+    fun mark(root: View) {
+        roots += root
+    }
+
+    /** Whether [view] is drawn in such a preview. */
+    fun contains(view: View): Boolean = roots.isNotEmpty() && generateSequence(view) { it.parent as? View }.any { it in roots }
 }

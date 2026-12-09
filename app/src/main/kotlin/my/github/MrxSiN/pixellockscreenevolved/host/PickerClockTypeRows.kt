@@ -10,16 +10,20 @@ import android.view.ViewGroup
 import android.widget.LinearLayout
 import android.widget.ScrollView
 
+import my.github.MrxSiN.pixellockscreenevolved.clock.ClockStyle
 import my.github.MrxSiN.pixellockscreenevolved.clock.ios.IosClockFont
 import my.github.MrxSiN.pixellockscreenevolved.core.Logger
 import my.github.MrxSiN.pixellockscreenevolved.font.ClockFontContract
 
 /**
- * The font and type rows of the clock sheet's Size tab, for clocks that take a [my.github.MrxSiN.pixellockscreenevolved.clock.ClockType]
- * (the iOS clock): a Font row, the sheet's own switch row with its switch hidden, which offers to import a font in the
- * module's app ([ClockFontContract]), to go back to the clock's own, or to reset the type; then one of the sheet's
- * own sliders per choice ([ClockTypeSettings]), each naming its stop beside its label. They scroll within a band of
- * the sheet, so the preview keeps its room. A choice applies at once, the preview and the lock screen with it.
+ * The clock sheet's Custom tab ([ClockSheetTab.CUSTOM]), for every one of this module's clocks that sets its time in
+ * a font ([ClockStyle.isTypeable]): a Font row, the sheet's own switch row with its switch hidden, which offers to
+ * import any TTF or OTF font in the module's app ([ClockFontContract]), to go back to the clock's own, or to reset the
+ * type; then one of the sheet's own sliders per choice ([ClockTypeSettings]), each naming its stop beside its label,
+ * those a style cannot draw ([ClockStyle.takesTypeEffects]: outline, gradient, alignment) left out for it. They scroll
+ * within a band of the sheet, so the preview keeps its room. A choice applies at once, the preview and the lock screen
+ * with it, and wins over what the other tabs set: a weight chosen here, say, over the Style tab's width preset.
+ * A style that sets no font (Dot) says so instead.
  */
 internal class PickerClockTypeRows(
     private val sheet: View,
@@ -33,17 +37,24 @@ internal class PickerClockTypeRows(
     private val module = IosClockFont.modulePackage
     private var fontRow: android.widget.TextView? = null
 
-    private val knobs = ClockTypeSettings.steps.map { Knob(it.title, it.labels, it::get, it::put, it.setting) } +
-        ClockTypeSettings.choices.map { Knob(it.title, it.labels, it::stop, it::putStop, it.setting) }
+    private val knobs = ClockTypeSettings.steps.map { Knob(it.title, it.labels, it::get, it::put, it.setting, effect = false) } +
+        ClockTypeSettings.choices.map { Knob(it.title, it.labels, it::stop, it::putStop, it.setting, effect = true) }
 
-    /** One choice as a slider: its [title], the name of each stop, and how its stop is read and stored. */
+    /** One choice as a slider: its [title], the name of each stop, how its stop is read and stored, and whether it is an [effect]. */
     private class Knob(
         val title: String,
         val labels: List<String>,
         val get: (android.content.ContentResolver) -> Int,
         val put: (android.content.ContentResolver, Int) -> Unit,
         val setting: SecureIntSetting,
+        val effect: Boolean,
     )
+
+    /** The sliders of the effects ([Knob.effect]), shown only for a style that draws them. */
+    private val effectRows = mutableListOf<View>()
+    private var column: LinearLayout? = null
+    /** Said in place of every row for a style that sets no font. */
+    private var none: View? = null
 
     private val observations = mutableListOf<AutoCloseable>()
 
@@ -51,10 +62,11 @@ internal class PickerClockTypeRows(
 
     private fun build(presetSlider: View): View? {
         val column = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
-        PickerSwitchRow.inflate(sheet, FONT_TITLE, OWN_FONT)?.let { (row, toggle) ->
+        this.column = column
+        PickerSwitchRow.inflate(sheet, FONT_TITLE, OWN_FONT)?.let { (row, toggle, description) ->
             toggle.visibility = View.GONE
             row.setOnClickListener { offerFonts() }
-            fontRow = ArrayList<View>().also { row.findViewsWithText(it, OWN_FONT, View.FIND_VIEWS_WITH_TEXT) }.firstOrNull() as? android.widget.TextView
+            fontRow = description
             column.addView(row)
         }
         for (knob in knobs) {
@@ -78,6 +90,7 @@ internal class PickerClockTypeRows(
                 show(stored)
             }
             column.addView(row)
+            if (knob.effect) effectRows += row
         }
         // The import is a screen of its own: as it closes, the picker's activity resumes and the font chosen is read.
         // What this sheet follows ends with the activity, not as the sheet is detached, which it is while covered.
@@ -94,10 +107,32 @@ internal class PickerClockTypeRows(
             override fun onActivitySaveInstanceState(saved: Activity, state: Bundle) = Unit
         })
         followFont()
+        none = PickerSwitchRow.inflate(sheet, NO_FONT_TITLE, NO_FONT)?.let { (row, toggle) ->
+            toggle.visibility = View.GONE
+            row.isClickable = false
+            row.visibility = View.GONE
+            column.addView(row)
+            row
+        }
         return ScrollView(context).apply {
             isVerticalScrollBarEnabled = true
             addView(column)
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, PickerRows.dp(context, BAND_DP))
+        }
+    }
+
+    /** Shows the rows [style], the clock previewed, can take: none but a word for one that sets no font. */
+    fun showFor(style: ClockStyle?) {
+        val column = column ?: return
+        val typeable = style?.isTypeable == true
+        for (i in 0 until column.childCount) {
+            val row = column.getChildAt(i)
+            val shown = when {
+                row === none -> !typeable
+                row in effectRows -> typeable && style?.takesTypeEffects == true
+                else -> typeable
+            }
+            row.visibility = if (shown) View.VISIBLE else View.GONE
         }
     }
 
@@ -152,6 +187,8 @@ internal class PickerClockTypeRows(
 
     private companion object {
         const val FONT_TITLE = "Font"
+        const val NO_FONT_TITLE = "No font to choose"
+        const val NO_FONT = "This clock draws its time in dots, not in a font"
         const val OWN_FONT = "The clock's own. Tap to import a TTF or OTF file"
         const val IMPORT = "Import a font file"
         const val OWN = "Use the clock's own font"

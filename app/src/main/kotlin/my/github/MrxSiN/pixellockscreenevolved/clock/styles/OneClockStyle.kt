@@ -22,6 +22,7 @@ class OneClockStyle : ClockStyle {
     override val name: String = "One"
     override val description: String = "Light stacked figures centred under the date, after One UI"
     override val isResizable: Boolean = true
+    override val isTypeable: Boolean = true
 
     override fun createFace(context: Context, size: FaceSize): ClockFace = when (size) {
         FaceSize.LARGE -> StackedNumeralsFace(

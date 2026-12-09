@@ -31,12 +31,7 @@ import my.github.MrxSiN.pixellockscreenevolved.motion.SystemMotion
  * depth effect's erasing ([DepthLayer]) and the card under it, neither of which
  * this reads. Only a large face moves ([movable]).
  *
- * A turned clock ([ClockPosition.rotation]) is placed by the box it covers
- * turned, so its corners stay in the band, and is scored by that box when
- * adaptive. Its turn is told before each frame ([rotation]) and applied about
- * the face's middle by the pin, so a turn never moves the clock's middle.
- *
- * A move or a turn once a clock is placed glides on the system's spatial
+ * A move once a clock is placed glides on the system's spatial
  * spring while the lock screen is up, awake and animating; otherwise it is
  * made at once.
  */
@@ -116,12 +111,9 @@ internal class ClockLayout(private val view: View, private val movable: Boolean)
     private var placed = false
     private var target = 0f
     private var from = 0f
-    private var turnTarget = 0f
-    private var turnFrom = 0f
     private var progress = 1f
     private var move: ValueAnimator? = null
     private var dragTop = Float.NaN
-    private var dragTurn = Float.NaN
 
     /**
      * Uses the depth effect's [cutout] of the photo [feed] places, or none,
@@ -146,67 +138,28 @@ internal class ClockLayout(private val view: View, private val movable: Boolean)
         if (!movable || !enabled) return top
         if (!chosenOnce || changed(top, bottom, left, right, height)) {
             remember(top, bottom, left, right, height)
-            // The face turns about its middle, so it is placed and scored by the box it covers turned.
-            val turned = position.rotation
-            val extentWidth = ClockRotation.extentWidth(right - left, height, turned)
-            val extent = ClockRotation.extentHeight(right - left, height, turned)
-            val middle = (left + right) / 2
             // Where the lock screen reads the photo, the adaptive anchor is kept chosen whatever position is
             // set, so the picker's preview can show it before Adaptive is applied.
             val adaptiveShare = if (feed != null || position.adaptive) {
-                chooseAdaptive(top, bottom, middle - extentWidth / 2, middle + extentWidth / 2, extent)
+                chooseAdaptive(top, bottom, left, right, height)
             } else {
                 0f
             }
             val share = if (position.adaptive) adaptiveShare else position.share
             subjectEdge = findEdge(top, bottom, left, right)
-            moveTo(ClockPosition.topAt(share, top, bottom, height, extent), turned, glide && dragTop.isNaN() && dragTurn.isNaN())
+            moveTo(ClockPosition.topAt(share, top, bottom, height), glide && dragTop.isNaN())
         }
         return if (dragTop.isNaN()) from + (target - from) * progress else dragTop
-    }
-
-    /**
-     * How far the face is turned now, in degrees clockwise: under a turning finger, gliding to a turn
-     * just chosen, or as its position turns it; upright where positions do not apply.
-     */
-    fun rotation(): Float = when {
-        !movable || !enabled -> 0f
-        !dragTurn.isNaN() -> dragTurn
-        else -> turnFrom + (turnTarget - turnFrom) * progress
     }
 
     /** Whether the face can be moved at all, as its style and the feature allow. */
     val isMovable: Boolean get() = movable && enabled
 
-    /** The top, in the pin's pixels, of the face upright when it stands at [share] of the band as its position turns it. */
-    fun topAt(share: Float): Float =
-        ClockPosition.topAt(share, bandTop, bandBottom, faceHeight, ClockRotation.extentHeight(faceRight - faceLeft, faceHeight, position.rotation))
+    /** The top, in the pin's pixels, of the face when it stands at [share] of the band. */
+    fun topAt(share: Float): Float = ClockPosition.topAt(share, bandTop, bandBottom, faceHeight)
 
-    /** The share of the band the face upright with its top at [top] stands at, as its position turns it; unclamped. */
-    fun shareAt(top: Float): Float =
-        ClockPosition.shareAt(top, bandTop, bandBottom, faceHeight, ClockRotation.extentHeight(faceRight - faceLeft, faceHeight, position.rotation))
-
-    /** Turns the face to [degrees] under a turning finger. On the main thread. */
-    fun turnTo(degrees: Float) {
-        move?.cancel()
-        move = null
-        dragTurn = degrees
-        view.invalidate()
-    }
-
-    /** Lets the face go from under a turning finger: it glides from there to what [position] turns it to. */
-    fun endTurn() {
-        if (dragTurn.isNaN()) return
-        val shownTop = from + (target - from) * progress
-        from = shownTop
-        target = shownTop
-        turnFrom = dragTurn
-        turnTarget = dragTurn
-        progress = 1f
-        dragTurn = Float.NaN
-        chosenOnce = false
-        view.invalidate()
-    }
+    /** The share of the band the face with its top at [top] stands at; unclamped. */
+    fun shareAt(top: Float): Float = ClockPosition.shareAt(top, bandTop, bandBottom, faceHeight)
 
     /** Holds the face's top at [top], in the pin's pixels, under a dragging finger. On the main thread. */
     fun dragTo(top: Float) {
@@ -219,11 +172,8 @@ internal class ClockLayout(private val view: View, private val movable: Boolean)
     /** Lets the face go from under the finger: it glides from there to where [position] puts it. */
     fun endDrag() {
         if (dragTop.isNaN()) return
-        val shownTurn = turnFrom + (turnTarget - turnFrom) * progress
         from = dragTop
         target = dragTop
-        turnFrom = shownTurn
-        turnTarget = shownTurn
         progress = 1f
         dragTop = Float.NaN
         chosenOnce = false
@@ -315,17 +265,14 @@ internal class ClockLayout(private val view: View, private val movable: Boolean)
         return if (edge.isNaN()) edge else placed.toScreenY(edge, photo.height)
     }
 
-    /** Glides from where the face stands now and how it is turned to [top] and [turn], or goes there at once. */
-    private fun moveTo(top: Float, turn: Float, glide: Boolean) {
-        if (placed && top == target && turn == turnTarget) return
+    /** Glides from where the face stands now to [top], or goes there at once. */
+    private fun moveTo(top: Float, glide: Boolean) {
+        if (placed && top == target) return
         val shown = from + (target - from) * progress
-        val shownTurn = turnFrom + (turnTarget - turnFrom) * progress
         move?.cancel()
         move = null
         from = shown
         target = top
-        turnFrom = shownTurn
-        turnTarget = turn
         progress = 1f
         val first = !placed
         placed = true

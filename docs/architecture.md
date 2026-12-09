@@ -37,7 +37,7 @@ name, APK size and modification time. It detects support for `HGHT` by
 measuring a zero at two axis values. `IosTimeView` uses that axis for tall
 figures when present and stretches glyphs in the view for other fonts.
 
-A font imported from the Size tab goes through the module's own app (`font/`):
+A font imported from the clock sheet's Custom tab goes through the module's own app (`font/`):
 `ClockFontImport` opens the system file picker, checks the file draws the time
 and keeps it; `ClockFontProvider` serves it read-only to SystemUI and Wallpaper
 & style alone. The picker opens the import for a result, which is what lets it

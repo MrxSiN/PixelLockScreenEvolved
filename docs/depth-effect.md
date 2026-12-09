@@ -216,6 +216,11 @@ as one edit to undo, kept with the brushed edits.
 
 ### Tilt motion and the moving photo
 
+Its settings are on a page of their own, **Depth effect → Motion**
+(`PickerDepthMotionPage`), above SystemUI's own lock screen preview asked
+with `KeyguardAodPreview.MOTION_KEY`: SystemUI lets that preview's clock follow
+the tilt, as on the lock screen, though without the subject cut-out.
+
 With **Tilt motion** on, `host/MotionParallax` reads the game rotation vector
 (no magnetometer), side to side and toward the face (`forwardTilt`), measured
 from how the phone has been held over the last couple of seconds, so only

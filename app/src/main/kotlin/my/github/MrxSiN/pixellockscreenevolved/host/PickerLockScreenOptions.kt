@@ -17,19 +17,22 @@ import my.github.MrxSiN.pixellockscreenevolved.hook.HostPatch
 
 /**
  * This module's entries at the end of Wallpaper & style's Lock screen list,
- * after Clock, Shortcuts and the rest:
+ * after Clock, Shortcuts and the rest, ordered from what the lock screen shows
+ * round the clock, to the lock icon, to the screen turned off:
  *
  * - Depth effect, with its switch beside it, opening its page
  *   ([PickerDepthEffectPage]) for how it stands and to find the subject again;
- * - Always-on display, saying what it shows, opening its page
- *   ([PickerAlwaysOnDisplayPage]) for the wallpaper and its appearance;
+ * - At a Glance, saying where it is hidden, opening its page ([PickerAtAGlancePage]);
  * - Music visualizer, with its switch beside it, opening its page
  *   ([PickerVisualizerPage]) for its style, colour and tuning;
  * - Charging effects, with its switch beside it, opening its page ([PickerChargingPage]);
- * - At a Glance, saying where it is hidden, opening its page ([PickerAtAGlancePage]);
+ * - Always-on display, saying what it shows, opening its page
+ *   ([PickerAlwaysOnDisplayPage]) for the wallpaper and its appearance;
  * - Double tap to turn off screen, a switch over the stock setting
  *   ([DoubleTapToSleep]);
- * - Compatibility & diagnostics, opening its page ([PickerDiagnosticsPage]).
+ *
+ * and, in a card of its own under them, as it is not something to customize,
+ * Compatibility & diagnostics, opening its page ([PickerDiagnosticsPage]).
  *
  * An entry SystemUI cannot take now, its internals changed or its feature
  * held off or stopped, is greyed out and says why in place of its description
@@ -49,7 +52,7 @@ internal class PickerLockScreenOptions(
 ) : HostPatch {
 
     private val followedLists = Collections.newSetFromMap(WeakHashMap<View, Boolean>())
-    private val tags = listOf(DEPTH_TAG, AOD_TAG, VISUALIZER_TAG, CHARGING_TAG, GLANCE_TAG, DOUBLE_TAP_TAG, DIAGNOSTICS_TAG)
+    private val tags = listOf(DEPTH_TAG, GLANCE_TAG, VISUALIZER_TAG, CHARGING_TAG, AOD_TAG, DOUBLE_TAP_TAG, DIAGNOSTICS_TAG)
 
     override fun install(classLoader: ClassLoader) {
         val fillList = try {
@@ -105,9 +108,9 @@ internal class PickerLockScreenOptions(
                 open { PickerDepthEffectPage(rows).show(context, availability().unavailableReason(Feature.DEPTH_EFFECT), ::refresh) }
             }
 
-            aod = append(AOD_TAG, PickerAlwaysOnDisplayPage.TITLE, "") ?: return
-            aod.view.setOnClickListener {
-                open { PickerAlwaysOnDisplayPage(rows).show(context, availability().unavailableReason(Feature.AOD_WALLPAPER), ::refresh) }
+            glance = append(GLANCE_TAG, PickerAtAGlancePage.TITLE, "") ?: return
+            glance.view.setOnClickListener {
+                open { PickerAtAGlancePage(rows).show(context, availability().unavailableReason(Feature.SMARTSPACE_PLACEMENT), ::refresh) }
             }
 
             visualizer = append(VISUALIZER_TAG, PickerVisualizerPage.TITLE, "") ?: return
@@ -122,16 +125,16 @@ internal class PickerLockScreenOptions(
                 open { PickerChargingPage(rows).show(context, availability().unavailableReason(Feature.LOCK_ICON_VISUALIZER), ::refresh) }
             }
 
-            glance = append(GLANCE_TAG, PickerAtAGlancePage.TITLE, "") ?: return
-            glance.view.setOnClickListener {
-                open { PickerAtAGlancePage(rows).show(context, availability().unavailableReason(Feature.SMARTSPACE_PLACEMENT), ::refresh) }
+            aod = append(AOD_TAG, PickerAlwaysOnDisplayPage.TITLE, "") ?: return
+            aod.view.setOnClickListener {
+                open { PickerAlwaysOnDisplayPage(rows).show(context, availability().unavailableReason(Feature.AOD_WALLPAPER), ::refresh) }
             }
 
             // ponytail: shown even where Google's Settings switch exists; both write the same setting.
             doubleTap = append(DOUBLE_TAP_TAG, DoubleTapToSleep.TITLE, DoubleTapToSleep.DESCRIPTION) ?: return
             doubleTapSwitch = rows.switchAtEnd(doubleTap, DoubleTapToSleep.isOn(resolver)) { DoubleTapToSleep.set(resolver, it) }
 
-            val diagnosticsRow = append(DIAGNOSTICS_TAG, DIAGNOSTICS_TITLE, DIAGNOSTICS_DESCRIPTION) ?: return
+            val diagnosticsRow = appendApart(DIAGNOSTICS_TAG, DIAGNOSTICS_TITLE, DIAGNOSTICS_DESCRIPTION) ?: return
             diagnosticsRow.view.setOnClickListener { open { diagnostics.show(context, rows, ::refresh) } }
             refresh()
         }
@@ -188,6 +191,16 @@ internal class PickerLockScreenOptions(
             list.addView(row.view)
             return row
         }
+
+        /** Adds an entry as a card of its own under the list, apart from the entries above it. */
+        private fun appendApart(tag: String, title: String, description: String): PickerRows.Row? {
+            val row = rows.row(list, title, description, tag) ?: return null
+            rows.setEntryBackground(row.view, "customization_option_entry_singleton_background")
+            list.addView(row.view, (row.view.layoutParams as? LinearLayout.LayoutParams ?: LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+            )).apply { topMargin += PickerRows.dp(context, APART_DP) })
+            return row
+        }
     }
 
     /**
@@ -231,6 +244,9 @@ internal class PickerLockScreenOptions(
         const val DOUBLE_TAP_TAG = "pixel_lock_screen_evolved_double_tap_to_sleep"
         const val DIAGNOSTICS_TAG = "pixel_lock_screen_evolved_diagnostics"
         const val DIAGNOSTICS_TITLE = PickerDiagnosticsPage.TITLE
+
+        /** The gap above an entry in a card of its own, as the picker spaces its own groups. */
+        const val APART_DP = 16f
         const val DIAGNOSTICS_DESCRIPTION = "Feature compatibility, hooks and Safe Mode"
     }
 }

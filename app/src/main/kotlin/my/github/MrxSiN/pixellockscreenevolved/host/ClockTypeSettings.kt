@@ -9,7 +9,7 @@ import my.github.MrxSiN.pixellockscreenevolved.clock.ClockOutline
 import my.github.MrxSiN.pixellockscreenevolved.clock.ClockType
 
 /**
- * What the clock sheet's Size tab chooses ([PickerClockTypeRows]) for the clocks that take a [ClockType],
+ * What the clock sheet's Custom tab chooses ([PickerClockTypeRows]) for the clocks that take a [ClockType],
  * each a secure setting under [PREFIX], so one observer hears them all ([ClockTypeLook]).
  */
 internal object ClockTypeSettings {

@@ -4,14 +4,17 @@
 
 ### Added
 
-- iOS clock: **its place on the always-on display**, on the Always-on display
-  page. **Top** (the default) keeps it where it stands on the lock screen, as
+- iOS clock: **its place on the always-on display**, in the clock sheet's
+  Position tab. **Top** (the default) keeps it where it stands on the lock screen, as
   iOS does, moved a few dp each minute against burn-in. **Middle** leaves it
   where Android puts its clocks, with At a Glance either under it, as before, or
   at the top, as Pixel's own clocks show it.
-- iOS clock: **your own font and type**, in the clock sheet's Size tab: import
-  a TTF or OTF font, and set the weight, height, width, spacing, opacity,
-  outline, gradient and alignment of the time. The preview and the lock screen
+- **Your own clock font and type**, in the clock sheet's new **Custom** tab, for
+  every module clock but Dot: import a TTF or OTF font, and set the weight,
+  height, width, spacing and opacity of the time; the iOS clock also takes an
+  outline, gradient and alignment. The Custom tab's weight wins over the
+  Style tab's width cut. Poster sets its time line in it and leaves its
+  height to the size slider. The preview and the lock screen
   follow each change at once.
 
 - Depth effect: **Clock depth** stands the clock in front of everything,
@@ -24,11 +27,16 @@
   rest as the lock screen goes; a still phone draws nothing.
 - The subject's editor has **Pick**: tap a whole subject to send it behind the
   clock or bring it back.
-- Picker pages: sections fold away under their titles, the Depth effect page
-  is grouped into Wallpaper subject, Layers and Motion with a live tilt
-  preview, and every page ends with **Reset to defaults**.
+- Picker pages: the Depth effect page is grouped into Wallpaper subject,
+  Layers and Motion, and every page ends with **Reset to defaults**.
 
 ### Fixed
+
+- The Position tab no longer stutters as the sheet switches to or from it:
+  its touch zone no longer changes size every frame, which made the sheet
+  measure itself again on each one.
+- Five tabs fit across the clock sheet's toolbar; the last one ran off its
+  end.
 
 - At a Glance under a large clock keeps to the clock frame by frame as the
   display goes into and out of the always-on display. It used to fall a third
@@ -45,6 +53,20 @@
   slide and moves one way, straight to its place.
 
 ### Changed
+
+- Settings pages are reorganised. The clock sheet has **Position** and
+  **Custom** tabs; the iOS clock's always-on place and its At a Glance there
+  moved from the Always-on display page into Position, and the Always-on
+  display page's clock colour is gone (the Clock sheet's Color tab sets it).
+  Sections no longer fold behind arrows. **Depth effect → Motion** is a page
+  of its own with SystemUI's own preview, tilting as the lock screen does.
+  The Always-on display preview shrinks as the page scrolls, as Wallpaper &
+  style's do; Music visualizer, Charging effects and At a Glance have pinned
+  previews. The Lock screen list reads Depth effect, At a Glance, Music
+  visualizer, Charging effects, Always-on display, Double tap, then
+  Compatibility & diagnostics apart.
+- Clock rotation is retired; a stored turn is ignored and the clock stands
+  upright.
 
 - Compatibility & diagnostics: a feature that works on the phone now reads
   **OK**, with "Works on SystemUI 37: every host API it needs was found",

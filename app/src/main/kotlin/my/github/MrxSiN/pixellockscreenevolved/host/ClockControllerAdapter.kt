@@ -41,7 +41,6 @@ internal class ClockControllerAdapter(
         large.setPosition(
             api.axis(settings, ClockAxes.POSITION_KEY),
             api.axis(settings, ClockAxes.POSITION_SHARE_KEY),
-            api.axis(settings, ClockAxes.ROTATION_KEY),
         )
         large.setSizeAdaptive(ClockAxes.isSizeAdaptive(api.axis(settings, ClockAxes.SIZE_ADAPTIVE_KEY)))
         if (context.packageName == ClockFaceAdapter.SYSTEMUI_PACKAGE) {

@@ -19,8 +19,10 @@ Wallpaper & style → Lock screen → Clock → **Position** tab, the last one
   it landed. There is no separate position row or list: the preview is the
   editor.
 
-- **Rotation** (slider row under Adaptive position, and a two-finger twist
-  of the preview clock): see [Rotation](#rotation) below.
+- **On always-on display** and **At a Glance on always-on display**
+  (`PickerPositionRows`), for the iOS clock only (`ClockStyle.choosesAodPlace`):
+  the rows open a single-choice list; they moved here from the Always-on
+  display page on 2026-12-09.
 
 Choices preview live and are stored on **Apply**, like the size; Back
 discards them.
@@ -176,7 +178,7 @@ with Headline at size 3: 13.8 ms a step, about 15 of 63 frames.
 
 The sheet's tabs are a fixed `ClockPickerViewModel.Tab` enum (Style, Color,
 Size), each with one content view and one recorded height. The Position tab
-rides the Size slot (`PickerPositionTab`):
+rides the Size slot (`PickerSheetTabs`, which since 2026-12-09 also carries the Custom tab):
 
 - the list handed to `FloatingToolbarTabAdapter.submitList` is rewritten on
   its way in: a Position tab (an `Icon$Loaded` drawn in code, as the picker
@@ -197,7 +199,12 @@ rides the Size slot (`PickerPositionTab`):
   animations are ended once the new list is laid out;
 - the tab is listed only while the previewed clock can be moved.
 
-## Rotation
+## Rotation (retired 2026-12-09)
+
+Retired at the owner's request: the slider, the twist, the double tap and
+every turn in the placement code are gone, and a stored
+`PIXEL_LOCK_SCREEN_EVOLVED_ROTATION` axis is ignored. What follows is the
+record of how it worked.
 
 The large clock can be turned about its middle, from 90 degrees left to 90
 degrees right, stored as axis `PIXEL_LOCK_SCREEN_EVOLVED_ROTATION` (degrees,

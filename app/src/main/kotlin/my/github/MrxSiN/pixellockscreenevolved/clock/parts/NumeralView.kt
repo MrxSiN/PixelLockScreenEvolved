@@ -8,6 +8,7 @@ import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.Rect
+import android.graphics.Typeface
 import android.view.Gravity
 import android.view.View
 import android.view.animation.PathInterpolator
@@ -15,6 +16,8 @@ import android.view.animation.PathInterpolator
 import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.min
+
+import my.github.MrxSiN.pixellockscreenevolved.clock.ClockType
 
 /**
  * One line of numerals in a [FlexCut], as tall as a face asks ([fit]).
@@ -59,6 +62,10 @@ class NumeralView(context: Context, private var cut: FlexCut) : View(context) {
 
     /** Space between the figures, in ems ([setTracking]). */
     private var tracking = 0f
+
+    /** The type chosen on the Custom tab, over the face's own cut; the default draws the face as designed. */
+    private var type = ClockType()
+    private var baseFill = 1f
 
     /** How much taller than the font designs them the numerals are drawn, from 1 ([fit]). */
     private var stretch = 1f
@@ -145,7 +152,8 @@ class NumeralView(context: Context, private var cut: FlexCut) : View(context) {
 
     /** Inks the numerals awake with a fill and an outline as opaque as [fill] and [outline] say ([DozeInk.awakeFill]). */
     fun setInk(fill: Float, outline: Float, outlineDp: Float = DozeInk.OUTLINE_DP) {
-        ink.awakeFill = fill
+        baseFill = fill
+        ink.awakeFill = fill * type.opacity
         ink.awakeOutline = outline
         ink.awakeOutlineDp = outlineDp
         requestLayout()
@@ -154,7 +162,25 @@ class NumeralView(context: Context, private var cut: FlexCut) : View(context) {
 
     /** How opaque the awake fill is, from 0 to 1, without laying the line out again: for a fill that animates. */
     fun setFill(fill: Float) {
-        ink.awakeFill = fill
+        baseFill = fill
+        ink.awakeFill = fill * type.opacity
+        invalidate()
+    }
+
+    /**
+     * Sets the line in [type], in [typeface] where one was imported or Roboto Flex otherwise: its weight wins over the
+     * face's cut, its height and width stretch the figures, its spacing adds to the face's and its opacity scales the fill.
+     */
+    fun setType(type: ClockType, typeface: Typeface?) {
+        val face = typeface ?: FlexCut.typeface
+        if (this.type == type && paint.typeface == face) return
+        this.type = type
+        listOf(paint, strokePaint).forEach {
+            it.typeface = face
+            it.textScaleX = type.width
+        }
+        ink.awakeFill = baseFill * type.opacity
+        resize()
         invalidate()
     }
 
@@ -222,7 +248,7 @@ class NumeralView(context: Context, private var cut: FlexCut) : View(context) {
      * The space between figures, in pixels at the text size set now. Added here rather than through the paint's
      * letter spacing, which Android measures and places differently, so the line is drawn exactly as wide as measured.
      */
-    private fun spacing(): Float = tracking * paint.textSize
+    private fun spacing(): Float = (tracking + type.spacing) * paint.textSize
 
     /** How wide [text] is set, the space between its figures included. */
     private fun widthOf(text: String): Float = paint.measureText(text) + spacing() * max(0, text.length - 1)
@@ -258,10 +284,13 @@ class NumeralView(context: Context, private var cut: FlexCut) : View(context) {
     private fun thinned(): Float = max(if (dozesAsOutline) 0f else doze, lift)
 
     /** The light cut the strokes thin toward. */
-    private fun lightCut(): FlexCut = cut.copy(weight = min(cut.weight, DOZE_WEIGHT))
+    private fun lightCut(): FlexCut = awakeCut().let { it.copy(weight = min(it.weight, DOZE_WEIGHT)) }
 
     /** The cut the strokes are drawn in now: the awake cut, thinned as far as the doze or a pulse takes it. */
-    private fun shownCut(): FlexCut = cut.toward(lightCut(), thinned())
+    private fun shownCut(): FlexCut = awakeCut().toward(lightCut(), thinned())
+
+    /** The awake cut, at the chosen weight where the Custom tab sets one. */
+    private fun awakeCut(): FlexCut = type.weight?.let { cut.copy(weight = it.toFloat()) } ?: cut
 
     /** Sets the text size for [numeralHeight] and [maxWidth] in the awake cut, and lays the numerals out again at once. */
     private fun resize() {
@@ -275,7 +304,7 @@ class NumeralView(context: Context, private var cut: FlexCut) : View(context) {
         ends = null
         tweened = null
         paint.fontVariationSettings = null
-        paint.fontVariationSettings = cut.settings
+        paint.fontVariationSettings = awakeCut().settings
         paint.textSize = PROBE_SIZE
         paint.getTextBounds(NUMERALS, 0, NUMERALS.length, numerals)
         val numeralPerSize = numerals.height() / PROBE_SIZE
@@ -283,7 +312,7 @@ class NumeralView(context: Context, private var cut: FlexCut) : View(context) {
         val widest = text.map { if (it.isDigit()) WIDE_DIGIT else it }.joinToString("")
         val widthPerSize = widthOf(widest) / PROBE_SIZE
         val fit = StretchFit.of(numeralHeight, maxWidth, numeralPerSize, widthPerSize, maxStretch)
-        stretch = fit.stretch
+        stretch = fit.stretch * type.height
         paint.textSize = fit.textSize.coerceAtLeast(1f)
         paint.getTextBounds(NUMERALS, 0, NUMERALS.length, numerals)
     }
@@ -303,7 +332,7 @@ class NumeralView(context: Context, private var cut: FlexCut) : View(context) {
      */
     private fun glyphs(): List<DigitRoll.Glyph> {
         // Both ends are built as the text or size changes, once a minute, so a doze never starts with building them.
-        val (awake, light) = ends ?: (glyphsIn(cut) to glyphsIn(lightCut())).also { ends = it }
+        val (awake, light) = ends ?: (glyphsIn(awakeCut()) to glyphsIn(lightCut())).also { ends = it }
         val t = thinned()
         if (t <= 0f) return awake
         if (t >= 1f) return light

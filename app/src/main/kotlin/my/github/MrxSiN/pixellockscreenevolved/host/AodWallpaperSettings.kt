@@ -106,25 +106,6 @@ internal object AodBrightness : SteppedSetting(
     fun level(stop: Int): Float = levels[stop.coerceIn(0, levels.size - 1)]
 }
 
-/** The clock's colour on the always-on display, apart from the lock screen's. */
-internal enum class AodClockColour(val value: Int, val title: String, val description: String) {
-    STOCK(0, "Default", "As SystemUI draws the clock on the always-on display"),
-    LOCK_SCREEN(1, "Lock screen", "The clock keeps its lock screen colour"),
-    WHITE(2, "White", "Plain white"),
-    ACCENT(3, "Accent", "A soft tint of your theme colour"),
-    ;
-
-    companion object {
-        val setting = SecureIntSetting("pixel_lock_screen_evolved_aod_clock_colour", STOCK.value)
-
-        fun get(resolver: ContentResolver): AodClockColour = entries.firstOrNull { it.value == setting.get(resolver) } ?: STOCK
-
-        fun put(resolver: ContentResolver, colour: AodClockColour) = setting.put(resolver, colour.value)
-
-        fun observe(resolver: ContentResolver, onChange: () -> Unit) = setting.observe(resolver, onChange)
-    }
-}
-
 /**
  * What the always-on display does with the wallpaper while the battery is low ([AodLook.batteryLow]): Battery
  * Saver on, or [LOW_LEVEL] or less and unplugged.

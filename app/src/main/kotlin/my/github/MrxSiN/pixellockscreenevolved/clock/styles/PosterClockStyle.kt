@@ -21,9 +21,12 @@ import java.util.Locale
 
 import my.github.MrxSiN.pixellockscreenevolved.clock.ClockFace
 import my.github.MrxSiN.pixellockscreenevolved.clock.ClockStyle
+import my.github.MrxSiN.pixellockscreenevolved.clock.ClockType
 import my.github.MrxSiN.pixellockscreenevolved.clock.DozingClockFace
 import my.github.MrxSiN.pixellockscreenevolved.clock.FaceSize
 import my.github.MrxSiN.pixellockscreenevolved.clock.ResizableClockFace
+import my.github.MrxSiN.pixellockscreenevolved.clock.TypedClockFace
+import my.github.MrxSiN.pixellockscreenevolved.clock.ios.IosClockFont
 import my.github.MrxSiN.pixellockscreenevolved.clock.parts.ClockThumbnail
 import my.github.MrxSiN.pixellockscreenevolved.clock.parts.TimeParts
 
@@ -39,6 +42,7 @@ class PosterClockStyle : ClockStyle {
     override val name: String = "Poster"
     override val description: String = "A bold title with a small serif time below, after HyperOS"
     override val isResizable: Boolean = true
+    override val isTypeable: Boolean = true
 
     override fun createFace(context: Context, size: FaceSize): ClockFace = when (size) {
         FaceSize.LARGE -> Large(context)
@@ -71,11 +75,18 @@ class PosterClockStyle : ClockStyle {
         }
     }
 
-    private abstract class Face(protected val context: Context) : ClockFace, DozingClockFace {
+    private abstract class Face(protected val context: Context) : ClockFace, DozingClockFace, TypedClockFace {
         protected val shortSide: Float = context.resources.displayMetrics.let { minOf(it.widthPixels, it.heightPixels) }.toFloat()
         protected val accent = HyperColors.accent(context)
         private var color = Color.WHITE
         private var doze = 0f
+        private var opacity = 1f
+
+        /** The time, the line the Custom tab's type sets. */
+        protected abstract val typed: TextView
+
+        /** Fits the face again once the time is set in another type. */
+        protected open fun retyped() = view.requestLayout()
 
         /** The lines drawn in the clock's colour, and those drawn in the accent. */
         protected abstract val plain: List<TextView>
@@ -102,6 +113,20 @@ class PosterClockStyle : ClockStyle {
             paint()
         }
 
+        /**
+         * Sets the time in [type]: the imported font, or the serif, at its weight; its spacing, width and awake
+         * opacity. Height is left to the size slider, as a text line cannot be stretched without its layout.
+         */
+        override fun setType(type: ClockType) {
+            val font = IosClockFont.imported(context) ?: SERIF
+            typed.typeface = type.weight?.let { Typeface.create(font, it.coerceIn(1, 1000), false) } ?: font
+            typed.letterSpacing = type.spacing
+            typed.textScaleX = type.width
+            opacity = type.opacity
+            paint()
+            retyped()
+        }
+
         override fun setDoze(fraction: Float) {
             doze = fraction
             paint()
@@ -117,6 +142,7 @@ class PosterClockStyle : ClockStyle {
             plain.forEach { it.setTextColor(color) }
             traced.forEach { (it as? OutlinedText)?.outlined = outline }
             accented.forEach { it.setTextColor(HyperColors.accented(color, accent, doze)) }
+            typed.alpha = if (outline) 1f else opacity
         }
     }
 
@@ -130,6 +156,7 @@ class PosterClockStyle : ClockStyle {
         override val plain = listOf(title)
         override val accented = listOf(date, clock, weekday)
         override val timeView: View get() = clock
+        override val typed: TextView get() = clock
 
         /** As on HyperOS, the subject stands in front of the title, and the time stays clear of it. */
         override val depthView: View get() = title
@@ -190,6 +217,11 @@ class PosterClockStyle : ClockStyle {
         /** Run across the column, the small time is large enough to trace on the always-on display too. */
         override val traced = listOf(clock)
         override val timeView: View get() = clock
+        override val typed: TextView get() = clock
+
+        override fun retyped() {
+            clock.setTextSize(TypedValue.COMPLEX_UNIT_PX, columnFilling(clock))
+        }
         override val drawsDate: Boolean = false
         override val view: View = clock
 

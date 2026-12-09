@@ -19,6 +19,7 @@ class IosClockStyle : ClockStyle {
     override val isResizable: Boolean = true
     override val isWidthAdjustable: Boolean = true
     override val isTypeable: Boolean = true
+    override val takesTypeEffects: Boolean = true
     override val choosesAodPlace: Boolean = true
 
     /** Four, from the iOS default clock to the tallest iOS 26 clock ([IosClockScale]). */

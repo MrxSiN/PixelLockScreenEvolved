@@ -41,14 +41,7 @@ internal class PickerVisualizerPreview(context: Context) : View(context) {
     private var presence = 0f
     private var lastFrame = 0L
 
-    private val circle = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = CIRCLE }
-    private val mark = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        color = Color.WHITE
-        strokeCap = Paint.Cap.ROUND
-    }
-    private val body = RectF()
-    private val shackle = RectF()
+    private val icon = PreviewLockIcon()
 
     init {
         setBackgroundColor(BACKGROUND)
@@ -92,24 +85,8 @@ internal class PickerVisualizerPreview(context: Context) : View(context) {
         val radius = ICON_RADIUS_DP * density
         steps.apply(painter, now)
         painter.draw(canvas, cx, cy, radius, width / 2f - EDGE_DP * density, levels, presence, minimal * presence)
-        icon(canvas, cx, cy, radius)
+        icon.draw(canvas, cx, cy, radius, minimal * presence)
         if (isShown) postInvalidateOnAnimation()
-    }
-
-    /** The lock screen's icon: a dark circle with an open padlock, the circle fading and the lock shrinking as it goes minimal. */
-    private fun icon(canvas: Canvas, cx: Float, cy: Float, radius: Float) {
-        val shrunk = minimal * presence
-        circle.alpha = (255 * (1f - shrunk)).toInt()
-        canvas.drawCircle(cx, cy, radius, circle)
-        val r = radius * lerp(1f, VisualizerPainter.GLYPH_SCALE, shrunk) * LOCK_SHARE
-        mark.strokeWidth = r * STROKE_SHARE
-        body.set(cx - r * 0.6f, cy - r * 0.1f, cx + r * 0.6f, cy + r * 0.85f)
-        canvas.drawRoundRect(body, r * 0.18f, r * 0.18f, mark)
-        // The shackle stands open, to the right, as SystemUI's unlocked glyph.
-        shackle.set(cx + r * 0.05f, cy - r * 0.85f, cx + r * 0.75f, cy - r * 0.15f)
-        canvas.drawArc(shackle, 180f, 180f, false, mark)
-        canvas.drawLine(cx + r * 0.75f, cy - r * 0.5f, cx + r * 0.75f, cy - r * 0.3f, mark)
-        canvas.drawCircle(cx, cy + r * 0.38f, r * 0.06f, mark)
     }
 
     /** A made-up beat at 120 a minute: the bass thumping on it, the rest drifting, as the sensitivity scales it. */
@@ -125,16 +102,50 @@ internal class PickerVisualizerPreview(context: Context) : View(context) {
 
     private companion object {
         const val DESCRIPTION = "Music visualizer preview. Tap to see an unlock, touch and hold to see a failed one."
-        const val BACKGROUND = 0xFF0E0E12.toInt()
-        const val CIRCLE = 0xFF1F1F1F.toInt()
+        const val BACKGROUND = PreviewLockIcon.BACKGROUND
         const val CORNER_DP = 24f
         const val EDGE_DP = 12f
-        const val ICON_RADIUS_DP = 36f
-        const val LOCK_SHARE = 0.42f
-        const val STROKE_SHARE = 0.16f
+        const val ICON_RADIUS_DP = PreviewLockIcon.RADIUS_DP
         const val BEAT_S = 0.5f
         const val THUMP_S = 0.11f
         const val PLAY_MS = 6000L
         const val CYCLE_MS = 7600L
+    }
+}
+
+/** The lock screen's icon as the previews draw it: a dark circle with an open padlock, the circle fading and the lock shrinking as it goes [minimal]. */
+internal class PreviewLockIcon {
+    private val circle = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = CIRCLE }
+    private val mark = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        color = Color.WHITE
+        strokeCap = Paint.Cap.ROUND
+    }
+    private val body = RectF()
+    private val shackle = RectF()
+
+    /** Draws the icon at ([cx], [cy]), its circle [radius] wide; [minimal] 0 as SystemUI draws it, 1 shrunk, [withCircle] false as on the always-on display. */
+    fun draw(canvas: Canvas, cx: Float, cy: Float, radius: Float, minimal: Float = 0f, withCircle: Boolean = true) {
+        if (withCircle) {
+            circle.alpha = (255 * (1f - minimal)).toInt()
+            canvas.drawCircle(cx, cy, radius, circle)
+        }
+        val r = radius * lerp(1f, VisualizerPainter.GLYPH_SCALE, minimal) * LOCK_SHARE
+        mark.strokeWidth = r * STROKE_SHARE
+        body.set(cx - r * 0.6f, cy - r * 0.1f, cx + r * 0.6f, cy + r * 0.85f)
+        canvas.drawRoundRect(body, r * 0.18f, r * 0.18f, mark)
+        // The shackle stands open, to the right, as SystemUI's unlocked glyph.
+        shackle.set(cx + r * 0.05f, cy - r * 0.85f, cx + r * 0.75f, cy - r * 0.15f)
+        canvas.drawArc(shackle, 180f, 180f, false, mark)
+        canvas.drawLine(cx + r * 0.75f, cy - r * 0.5f, cx + r * 0.75f, cy - r * 0.3f, mark)
+        canvas.drawCircle(cx, cy + r * 0.38f, r * 0.06f, mark)
+    }
+
+    companion object {
+        const val BACKGROUND = 0xFF0E0E12.toInt()
+        const val CIRCLE = 0xFF1F1F1F.toInt()
+        const val RADIUS_DP = 36f
+        private const val LOCK_SHARE = 0.42f
+        private const val STROKE_SHARE = 0.16f
     }
 }

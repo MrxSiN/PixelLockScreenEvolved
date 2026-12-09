@@ -20,11 +20,11 @@
 ## Features
 
 - **Eight clock styles** in Wallpaper & style → **Clock**, beside Google's own: iOS, Hyper, Headline, Poster, One, Horizon, Dot and Cinema, each with Google's Style, Color and Size tabs and its own small face.
-- **Clock width, size and position:** the iOS width cuts, a size slider for every style, adaptive size, and a Position tab to drag the clock, snap it or turn it up to 90°.
-- **Your own clock font and type:** import a TTF or OTF font for the iOS clock and set its weight, height, width, spacing, opacity, outline, gradient and alignment, all in the clock's Size tab.
+- **Clock width, size and position:** the iOS width cuts, a size slider for every style, adaptive size, and a Position tab to drag the clock and snap it, and to choose where the iOS clock stands on the always-on display.
+- **Your own clock font and type:** import a TTF or OTF font for any of the module's clocks but Dot and set its weight, height, width, spacing and opacity (on iOS also its outline, gradient and alignment), all in the clock's Custom tab.
 - **Depth effect:** the photo's subject stands in front of the time, found on the device. Optionally refined by a depth map, editable with a brush or by picking whole subjects, and the time comes forward when it would be hard to read. The clock can stand in front of everything, behind the subject or behind whatever is near it too. It works with Google's clocks too.
 - **2.5D parallax:** as the phone tilts, the clock and the photo's own layers (the subject, what the depth map finds near it, and the background) move at their own depths, smoothly and as strongly as you choose. The sensor runs only while the lock screen shows and the phone moves.
-- **Always-on display:** keep the lock screen photo, in colour, greys or sparse dots of a size you choose, and choose where the iOS clock stands there: at the top as on iOS, or in the middle with At a Glance under it or at the top.
+- **Always-on display:** keep the lock screen photo, in colour, greys or sparse dots of a size you choose, with a preview that shrinks as you scroll.
 - **Double tap** an empty space on the lock screen to turn the screen off.
 - **Music visualizer:** while media plays, the lock icon on the fingerprint sensor moves with the music, around it or across the screen, as bars, a wave or a halo, with a live preview, an optional minimal icon, and pulses, ripples and a shake for fingerprint and face unlock.
 - **Charging effects:** a Material wavy ring round the sensor filled to the battery's level, rippling faster with more power, with only what SystemUI's charging line does not say (power, current, temperature, USB mode and speed, port warnings) in one more line just above it, in its style, and a still arc on the always-on display.

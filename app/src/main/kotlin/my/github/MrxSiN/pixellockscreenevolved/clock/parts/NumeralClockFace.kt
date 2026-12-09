@@ -10,10 +10,13 @@ import java.util.Calendar
 import java.util.Locale
 
 import my.github.MrxSiN.pixellockscreenevolved.clock.ClockFace
+import my.github.MrxSiN.pixellockscreenevolved.clock.ClockType
 import my.github.MrxSiN.pixellockscreenevolved.clock.ClockWeather
 import my.github.MrxSiN.pixellockscreenevolved.clock.DozingClockFace
 import my.github.MrxSiN.pixellockscreenevolved.clock.ExpressiveClockFace
+import my.github.MrxSiN.pixellockscreenevolved.clock.TypedClockFace
 import my.github.MrxSiN.pixellockscreenevolved.clock.WeatherClockFace
+import my.github.MrxSiN.pixellockscreenevolved.clock.ios.IosClockFont
 
 /**
  * What every face drawn in [NumeralView]s shares: reading the time, colouring
@@ -30,7 +33,7 @@ abstract class NumeralClockFace(
     protected val context: Context,
     /** The face's own date line, or null for a face that leaves the date to SystemUI. */
     protected val date: DateLine?,
-) : ClockFace, DozingClockFace, ExpressiveClockFace, WeatherClockFace {
+) : ClockFace, DozingClockFace, ExpressiveClockFace, WeatherClockFace, TypedClockFace {
 
     protected val shortSide: Float = context.resources.displayMetrics.let { minOf(it.widthPixels, it.heightPixels) }.toFloat()
 
@@ -58,6 +61,12 @@ abstract class NumeralClockFace(
 
     override fun setDoze(fraction: Float) {
         numerals.forEach { it.setDoze(fraction) }
+    }
+
+    /** Sets every line in the Custom tab's [type], in the imported font where there is one. */
+    override fun setType(type: ClockType) {
+        val typeface = IosClockFont.imported(context)
+        numerals.forEach { it.setType(type, typeface) }
     }
 
     override fun enter() = numerals.forEach(NumeralView::playEnter)

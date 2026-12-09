@@ -4,7 +4,8 @@ import android.content.ContentResolver
 import android.content.Context
 
 /**
- * Wallpaper & style's At a Glance page: whether SystemUI's At a Glance card stays under this module's large clocks
+ * Wallpaper & style's At a Glance page, under a pinned preview of the lock screen and the always-on display as
+ * SystemUI draws them ([PickerScreenPreviews]): whether SystemUI's At a Glance card stays under this module's large clocks
  * on the lock screen ([HideGlanceOnLockSetting]) and on the always-on display ([HideGlanceOnAodSetting]). Beside
  * Google's clocks, and beside small clocks, the card is as SystemUI shows it.
  */
@@ -14,6 +15,8 @@ internal class PickerAtAGlancePage(private val rows: PickerRows) {
     fun show(context: Context, unavailable: String?, onClosed: () -> Unit) {
         val resolver = context.contentResolver
         val page = PickerPage(context, rows, TITLE, onClosed)
+        val preview = PickerScreenPreviews(context, rows, PREVIEW_DESCRIPTION)
+        preview.pin(page)
 
         page.content.addView(rows.sectionTitle(context, HEADING))
         val group = rows.group(context)
@@ -32,7 +35,12 @@ internal class PickerAtAGlancePage(private val rows: PickerRows) {
             HideGlanceOnLockSetting.isOn(resolver).let { if (lockSwitch.isChecked != it) lockSwitch.isChecked = it }
             HideGlanceOnAodSetting.isOn(resolver).let { if (aodSwitch.isChecked != it) aodSwitch.isChecked = it }
         }
-        listOf(HideGlanceOnLockSetting, HideGlanceOnAodSetting).forEach { page.keep(it.observe(resolver, ::render)) }
+        listOf(HideGlanceOnLockSetting, HideGlanceOnAodSetting).forEach {
+            page.keep(it.observe(resolver) {
+                render()
+                preview.reload()
+            })
+        }
         page.resetRow(TITLE, listOf(HideGlanceOnLockSetting, HideGlanceOnAodSetting))
         page.show()
     }
@@ -40,6 +48,7 @@ internal class PickerAtAGlancePage(private val rows: PickerRows) {
     companion object {
         const val TITLE = "At a Glance"
         private const val HEADING = "With large clocks"
+        private const val PREVIEW_DESCRIPTION = "At a Glance preview"
         private const val LOCK_TITLE = "Hide on lock screen"
         private const val LOCK_DESCRIPTION = "The large clock stands alone, and notifications move up under it"
         private const val AOD_TITLE = "Hide on always-on display"

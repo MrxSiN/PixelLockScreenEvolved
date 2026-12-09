@@ -18,39 +18,40 @@ import my.github.MrxSiN.pixellockscreenevolved.core.Logger
 import my.github.MrxSiN.pixellockscreenevolved.hook.Hooks
 
 /**
- * A Position tab in Wallpaper & style's clock sheet, last, after Size, for
- * this module's clocks.
+ * This module's own tabs in Wallpaper & style's clock sheet, after Size, for
+ * this module's clocks ([ClockSheetTab]): Position and Custom.
  *
  * The sheet's tabs are a fixed enum (Style, Color, Size), each owning one
- * content view and one recorded height. The Position tab rides on the Size
- * tab's slot: choosing it selects Size in the picker, so the sheet animates to
- * that content as it would, and the content shows the position controls
- * instead of the size controls ([PickerSizeTab], [PickerPositionRows]). The
- * tab list the sheet's adapter is handed is rewritten on its way in
- * (`FloatingToolbarTabAdapter.submitList`): a Position tab is added, built as
- * the picker builds its own, and while it is open it is the selected one and
- * Size is not. The tab is one object for as long as the sheet lives, so the
- * adapter's diff never sees it change but for its selection. Choosing Style, Color or Size runs the picker's own tab click
- * (`ClockPickerViewModel$tabs$1$1.invoke`), which closes Position; Size then
- * shows the size controls again.
+ * content view and one recorded height. These tabs ride on the Size tab's
+ * slot: choosing one selects Size in the picker, so the sheet animates to that
+ * content as it would, and the content shows the tab's controls instead of the
+ * size controls ([PickerSizeTab]: [PickerPositionRows], [PickerClockTypeRows]).
+ * The tab list the sheet's adapter is handed is rewritten on its way in
+ * (`FloatingToolbarTabAdapter.submitList`): the tabs are added, built as the
+ * picker builds its own, and while one is open it is the selected one and Size
+ * is not. Each tab is one object, open or closed, for as long as the sheet
+ * lives, so the adapter's diff never sees it change but for its selection.
+ * Choosing Style, Color or Size runs the picker's own tab click
+ * (`ClockPickerViewModel$tabs$1$1.invoke`), which closes the tab open; Size
+ * then shows the size controls again.
  *
  * While the tab is open, the preview's clock can be dragged ([PickerClockDrag]).
  *
  * The sheet's tab animator (`TabItemAnimator`) animates a tab being selected,
- * and nothing else: a tab added or removed through it, as this one is when
- * the clock previewed turns movable or not, left the removed tab's view
+ * and nothing else: a tab added or removed through it, as these are when
+ * the clock previewed turns to or from one of this module's, left the removed tab's view
  * behind, drawn over its neighbours and taking their taps (the Size tab that
  * could not be tapped). Once a list with another number of tabs has been laid
  * out, the animator's work is ended, so the tab comes or goes at once.
  *
  * The animator also never gives back a tab view it animated a selection on:
  * each selection change leaves the view marked not recyclable once more. The
- * picker never removes a tab, so it never shows; but a removed Position tab so
- * marked stayed in the list after its removal, drawn over the Position tab
- * added later (the "Position" written twice, slightly apart). Before a list
+ * picker never removes a tab, so it never shows; but a removed tab so marked
+ * stayed in the list after its removal, drawn over the one added later (the
+ * "Position" written twice, slightly apart). Before a list
  * that adds or removes a tab, the tab views are released ([Motion.release]).
  */
-internal class PickerPositionTab(
+internal class PickerSheetTabs(
     classLoader: ClassLoader,
     private val state: PickerClockState,
     private val logger: Logger,
@@ -68,14 +69,16 @@ internal class PickerPositionTab(
     /** Every click the picker's own tabs carried, compared by identity, so a view bound to an older list is still known. */
     private val pickerClicks: MutableSet<Any> = Collections.newSetFromMap(WeakHashMap())
     private var shownCount = -1
-    private var tabs: Pair<Any, Any>? = null
 
-    /** Whether the clock previewed can take a position; the tab is listed only then. */
+    /** Each of this module's tabs, closed and open, built once per sheet. */
+    private var tabs: Map<ClockSheetTab, Pair<Any, Any>>? = null
+
+    /** Whether the clock previewed is one of this module's; the tabs are listed only then. */
     var isAvailable = false
         set(value) {
             if (field == value) return
             field = value
-            if (!value) state.isEditingPosition = false
+            if (!value) state.openTab = null
             resubmit()
         }
 
@@ -94,18 +97,18 @@ internal class PickerPositionTab(
             listOf(rewritten)
         }
         // The sheet's adapter compares tabs by what they show, not by their clicks, so the Size tab's view
-        // keeps the click of whichever picker list bound it, from any earlier list, while Position is open.
-        // That click selects Size, which is selected already, so nothing would change: it closes Position here.
-        // Choosing Style or Color changes the selection, and the list that follows closes Position ([rewrite]).
+        // keeps the click of whichever picker list bound it, from any earlier list, while a tab of ours is open.
+        // That click selects Size, which is selected already, so nothing would change: it closes the tab here.
+        // Choosing Style or Color changes the selection, and the list that follows closes it ([rewrite]).
         // R8 merged the click with other lambdas, so only a click a picker tab held counts.
         api.tabClicked?.let { clicked ->
             hooks.after(clicked) { lambda, _ ->
-                if (state.isEditingPosition && lambda in pickerClicks && selectedTabName() == SIZE) close()
+                if (state.openTab != null && lambda in pickerClicks && selectedTabName() == SIZE) close()
             }
         }
     }
 
-    /** Whether the picker's Size tab, whose slot the Position tab rides on, is the one selected. */
+    /** Whether the picker's Size tab, whose slot these tabs ride on, is the one selected. */
     val isSizeSelected: Boolean get() = selectedTabName() == SIZE
 
     /** Follows the clock sheet [binding] binds into [sheet]: its tab adapter, the list showing it, and its clock picker. */
@@ -120,11 +123,42 @@ internal class PickerPositionTab(
         context = WeakReference(sheet.context)
         this.sheet = WeakReference(sheet)
         tabList.clear()
+        // Run once the sheet is in its window, where the tab list is found and kept fitting.
+        sheet.post { api.motion?.let(::tabList) }
     }
 
     /** The tab list showing the adapter, looked for once the sheet is in its window. */
     private fun tabList(motion: Motion): View? = tabList.get() ?: sheet.get()?.takeIf { it.isAttachedToWindow }?.let { sheet ->
-        findList(motion, sheet.rootView, PickerRows.resource(sheet.context, "id", TAB_LIST), adapter.get())?.also { tabList = WeakReference(it) }
+        findList(motion, sheet.rootView, PickerRows.resource(sheet.context, "id", TAB_LIST), adapter.get())?.also {
+            tabList = WeakReference(it)
+            keepTabsFitting(it)
+        }
+    }
+
+    /**
+     * Tightens the tabs' sides while the toolbar holds more than [ROOMY_TABS], so all five fit across it as the
+     * picker's four do: at the picker's own padding the last one ran off its end. A tab view the list binds again
+     * is tightened before it draws; each keeps its own padding in a tag, so it is put back when the count drops.
+     */
+    private fun keepTabsFitting(list: View) {
+        val list = list as? ViewGroup ?: return
+        val containerId = PickerRows.resource(list.context, "id", TAB_CONTAINER)
+        // Once per list: the sheet binds again over the same list as it reopens.
+        if (containerId == 0 || list.getTag(containerId) == true) return
+        list.setTag(containerId, true)
+        list.viewTreeObserver.addOnPreDrawListener {
+            val tight = list.childCount > ROOMY_TABS
+            var changed = false
+            for (i in 0 until list.childCount) {
+                val container = list.getChildAt(i).findViewById<View>(containerId) ?: continue
+                val own = container.getTag(containerId) as? Int ?: container.paddingStart.also { container.setTag(containerId, it) }
+                val side = if (tight) (own * TIGHT_SHARE).toInt() else own
+                if (container.paddingStart == side) continue
+                container.setPaddingRelative(side, container.paddingTop, side, container.paddingBottom)
+                changed = true
+            }
+            !changed
+        }
     }
 
     /** The tab list among [view] and its descendants that shows [adapter]. */
@@ -146,7 +180,7 @@ internal class PickerPositionTab(
      * Ends the tab animator's work before the first draw of the list once it
      * has laid out [count] tabs, so a tab added or removed comes or goes at
      * once instead of through an animator that only knows how to animate a
-     * selection ([PickerPositionTab]). A newer change of count supersedes it.
+     * selection. A newer change of count supersedes it.
      */
     private fun settleWithoutMotion(count: Int) {
         val motion = api.motion ?: return
@@ -165,38 +199,38 @@ internal class PickerPositionTab(
 
     private fun rewrite(tabs: List<*>): List<*> {
         if (!isAvailable) return tabs
-        if (selectedTabName() != SIZE) state.isEditingPosition = false
-        val editing = state.isEditingPosition
-        val rewritten = ArrayList<Any?>(tabs.size + 1)
+        if (selectedTabName() != SIZE) state.openTab = null
+        val open = state.openTab
+        val rewritten = ArrayList<Any?>(tabs.size + ClockSheetTab.entries.size)
         tabs.forEach { tab ->
-            rewritten += if (editing && tab != null && api.isSelected.getBoolean(tab)) api.tab(api.icon.get(tab), api.text.get(tab) as String, false, sizeClick) else tab
+            rewritten += if (open != null && tab != null && api.isSelected.getBoolean(tab)) api.tab(api.icon.get(tab), api.text.get(tab) as String, false, sizeClick) else tab
         }
-        positionTab(editing)?.let { rewritten += it }
+        ownTabs()?.forEach { (tab, built) -> rewritten += if (tab == open) built.second else built.first }
         return rewritten
     }
 
-    /** The Position tab, closed or open: built once per sheet, so every list hands the adapter the same two. */
-    private fun positionTab(editing: Boolean): Any? {
-        val built = tabs ?: run {
-            val context = context.get() ?: return null
-            val icon = api.loadedIcon(PositionIconDrawable(PickerRows.dp(context, ICON_DP)), TITLE) ?: return null
-            (api.tab(icon, TITLE, false, function(::open)) to api.tab(icon, TITLE, true, null)).also { tabs = it }
-        }
-        return if (editing) built.second else built.first
+    /** This module's tabs, closed and open: built once per sheet, so every list hands the adapter the same ones. */
+    private fun ownTabs(): Map<ClockSheetTab, Pair<Any, Any>>? = tabs ?: run {
+        val context = context.get() ?: return null
+        ClockSheetTab.entries.associateWith { tab ->
+            val glyph = if (tab == ClockSheetTab.POSITION) PositionIconDrawable.Glyph.TAB else PositionIconDrawable.Glyph.CUSTOM
+            val icon = api.loadedIcon(PositionIconDrawable(PickerRows.dp(context, ICON_DP), glyph), tab.title) ?: return null
+            api.tab(icon, tab.title, false, function { open(tab) }) to api.tab(icon, tab.title, true, null)
+        }.also { tabs = it }
     }
 
     /**
-     * The Size tab's click while Position is open. The adapter's diff does not
-     * compare clicks, so the Size tab's view can keep it after Position has
+     * The Size tab's click while a tab of ours is open. The adapter's diff does
+     * not compare clicks, so the Size tab's view can keep it after the tab has
      * closed (Style tapped, say); it then selects Size, as the picker's own
-     * click would. Before, it closed a Position that was no longer open, and
-     * Size could not be tapped.
+     * click would. Before, it closed a tab that was no longer open, and Size
+     * could not be tapped.
      */
-    private val sizeClick: Any by lazy { function { if (state.isEditingPosition) close() else selectSize() } }
+    private val sizeClick: Any by lazy { function { if (state.openTab != null) close() else selectSize() } }
 
-    /** Opens the Position tab: the picker selects Size, whose content shows the position controls. */
-    private fun open() {
-        state.isEditingPosition = true
+    /** Opens [tab]: the picker selects Size, whose content shows the tab's controls. */
+    private fun open(tab: ClockSheetTab) {
+        state.openTab = tab
         if (selectedTabName() == SIZE) resubmit() else selectSize()
     }
 
@@ -208,9 +242,9 @@ internal class PickerPositionTab(
             .onFailure { logger.warn("The clock sheet's Size tab could not be selected", it) }
     }
 
-    /** Goes from Position back to the size controls, the picker's Size tab still selected. */
+    /** Goes from the tab open back to the size controls, the picker's Size tab still selected. */
     private fun close() {
-        state.isEditingPosition = false
+        state.openTab = null
         resubmit()
     }
 
@@ -310,10 +344,14 @@ internal class PickerPositionTab(
     }
 
     private companion object {
-        const val TITLE = "Position"
         const val ICON_DP = 24f
         const val SIZE = "SIZE"
         const val TAB_LIST = "tab_list"
+        const val TAB_CONTAINER = "tab_container"
+
+        /** How many tabs the toolbar holds at the picker's own padding; more are tightened to [TIGHT_SHARE] of it. */
+        const val ROOMY_TABS = 4
+        const val TIGHT_SHARE = 0.6f
         const val RECYCLER_VIEW = "androidx.recyclerview.widget.RecyclerView"
         const val ITEM_ANIMATOR = "androidx.recyclerview.widget.DefaultItemAnimator"
         const val TAB_ADAPTER = "com.android.wallpaper.picker.customization.ui.view.adapter.FloatingToolbarTabAdapter"

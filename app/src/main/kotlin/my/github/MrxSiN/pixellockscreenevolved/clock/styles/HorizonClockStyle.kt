@@ -21,6 +21,7 @@ class HorizonClockStyle : ClockStyle {
     override val name: String = "Horizon"
     override val description: String = "A wide hairline time on one line, after ColorOS and OxygenOS"
     override val isResizable: Boolean = true
+    override val isTypeable: Boolean = true
 
     override fun createFace(context: Context, size: FaceSize): ClockFace = when (size) {
         FaceSize.LARGE -> LineNumeralsFace(

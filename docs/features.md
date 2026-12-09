@@ -64,28 +64,25 @@ the bottom, and keeps clear of the fingerprint sensor and the smartspace card.
 A hint beside the preview says so. Apply stores the place as a share of the
 screen, so it holds at every resolution.
 
-**Rotation** turns the clock up to 90° either way: twist it with two fingers
-anywhere around the preview (the empty sides too, not just on the clock), or
-use the Rotation slider under Adaptive position. One finger anywhere there
-drags the clock. The turn pulls
-gently onto upright, 15°, 30°, 45° and on its side, with a tick; a double tap,
-or **Reset** beside the Rotation label, stands the clock upright again. A turned clock is placed by the box it covers,
-so its corners never run under the status bar or onto the fingerprint sensor,
-and the depth effect and the card under the clock follow it. The always-on
-display shows the clock upright, and it turns into its tilt as the screen
-wakes.
+For the iOS clock the tab also chooses **On always-on display** (Top, as iOS
+keeps it, or Middle) and, in the middle, **At a Glance on always-on display**
+(under the clock or at the top). Rotation was retired on 2026-12-09; a turn
+stored before then is ignored.
 
 </details>
 
-### iOS clock font
+### Clock font
 
 SystemUI and Wallpaper & style load AXS66Clock from the module APK by
 default. Its `HGHT` axis draws tall figures and positions the colon, and the
 **Clock face width** slider controls the weight. Inter Display is the fallback.
 
-**Your own font and type** live in the clock sheet's **Size** tab while the
-iOS clock is chosen, under the size slider (they scroll within a band, so the
-preview keeps its room):
+**Your own font and type** live in the clock sheet's **Custom** tab, for every
+module clock but Dot (a dot matrix has no font). They scroll within a band, so
+the preview keeps its room, and they win over the other tabs' font choices:
+the Weight row over the Style tab's width cut. Outline, Gradient and Alignment
+are the iOS clock's alone; Poster sets only its time line and leaves its height
+to the size slider.
 
 | Row | What it does |
 |---|---|
@@ -104,7 +101,7 @@ setting, also before the phone is first unlocked.
 
 A font placed by hand in each host's files folder as
 `pixel_lock_screen_evolved_clock_font` (restart both hosts) is still used and
-left alone until a font is imported in the Size tab. To go back to the bundled
+left alone until a font is imported in the Custom tab. To go back to the bundled
 font, move those files out and restart both hosts.
 
 ```sh

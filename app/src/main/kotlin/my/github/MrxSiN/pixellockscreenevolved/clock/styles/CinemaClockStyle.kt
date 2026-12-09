@@ -23,6 +23,7 @@ class CinemaClockStyle : ClockStyle {
     override val name: String = "Cinema"
     override val description: String = "Towering condensed figures, a title card for the depth effect"
     override val isResizable: Boolean = true
+    override val isTypeable: Boolean = true
 
     override fun createFace(context: Context, size: FaceSize): ClockFace = when (size) {
         FaceSize.LARGE -> LineNumeralsFace(

@@ -57,6 +57,7 @@ class HyperClockStyle : ClockStyle {
     override val name: String = "Hyper"
     override val description: String = "Outlined hour over minute down the whole screen, after HyperOS"
     override val isResizable: Boolean = true
+    override val isTypeable: Boolean = true
 
     override fun createFace(context: Context, size: FaceSize): ClockFace = when (size) {
         FaceSize.LARGE -> Face(context)

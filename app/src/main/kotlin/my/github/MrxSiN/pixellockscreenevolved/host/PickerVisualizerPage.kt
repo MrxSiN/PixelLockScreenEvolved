@@ -7,8 +7,9 @@ import android.view.ViewGroup
 import android.widget.LinearLayout
 
 /**
- * Wallpaper & style's Music visualizer page: the switch ([VisualizerSetting]), then, while it is on, a live preview
- * ([PickerVisualizerPreview]) above where it runs ([VisualizerLayout]), how it draws ([VisualizerStyle]), its colour
+ * Wallpaper & style's Music visualizer page, under a pinned live preview ([PickerVisualizerPreview]) that stays in
+ * view as the page scrolls, so each change shows without scrolling back: the switch ([VisualizerSetting]), then,
+ * while it is on, where it runs ([VisualizerLayout]), how it draws ([VisualizerStyle]), its colour
  * ([VisualizerColor]), whether the icon goes minimal ([VisualizerMinimalIcon]) and its size, thickness, spacing,
  * sensitivity and smoothing ([VisualizerStep]). The preview and SystemUI both follow each change at once.
  */
@@ -22,6 +23,9 @@ internal class PickerVisualizerPage(private val rows: PickerRows) {
             bottomMargin = PickerRows.dp(context, bottom)
         }
 
+        val preview = PickerVisualizerPreview(context)
+        page.pinPreview(preview, height = PickerRows.dp(context, PREVIEW_HEIGHT_DP))
+
         val main = rows.group(context)
         val switchRow = rows.row(main, SWITCH_TITLE, unavailable ?: DESCRIPTION) ?: return
         main.addView(switchRow.view)
@@ -30,10 +34,6 @@ internal class PickerVisualizerPage(private val rows: PickerRows) {
         val toggle = rows.switchAtEnd(switchRow, VisualizerSetting.isOn(resolver)) { VisualizerSetting.set(resolver, it) }
         rows.setEnabled(switchRow, unavailable == null)
 
-        val preview = PickerVisualizerPreview(context)
-        page.content.addView(preview, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, PickerRows.dp(context, PREVIEW_HEIGHT_DP)).apply {
-            topMargin = PickerRows.dp(context, PREVIEW_GAP_DP)
-        })
         val layouts = page.choices(LAYOUT_TITLE, VisualizerLayout.entries, { it.title }, { it.description }) { VisualizerLayout.put(resolver, it) }
         val styles = page.choices(STYLE_TITLE, VisualizerStyle.entries, { it.title }, { it.description }) { VisualizerStyle.put(resolver, it) }
         val colors = page.choices(COLOR_TITLE, VisualizerColor.entries, { it.title }, { it.description }) { VisualizerColor.put(resolver, it) }
@@ -64,8 +64,7 @@ internal class PickerVisualizerPage(private val rows: PickerRows) {
                 })
             }
         }
-        // Fine tuning is folded away at first: the look is chosen above it.
-        val tuning = page.section(TUNING_TITLE, *cards.map { it.view }.toTypedArray(), collapsed = true)
+        val tuning = page.section(TUNING_TITLE, *cards.map { it.view }.toTypedArray())
         page.resetRow(TITLE, listOf(
             VisualizerLayout.setting, VisualizerStyle.setting, VisualizerColor.setting, VisualizerMinimalIcon, VisualizerAodSetting,
         ) + VisualizerStep.all.map { it.setting })
@@ -80,7 +79,6 @@ internal class PickerVisualizerPage(private val rows: PickerRows) {
             layouts.render(VisualizerLayout.get(resolver), shown)
             styles.render(VisualizerStyle.get(resolver), shown)
             colors.render(VisualizerColor.get(resolver), shown)
-            preview.visibility = shown
             icon.shown = shown == View.VISIBLE
             tuning.shown = shown == View.VISIBLE
             preview.read(resolver)
@@ -106,7 +104,6 @@ internal class PickerVisualizerPage(private val rows: PickerRows) {
         private const val AOD_DESCRIPTION = "A dim, still visualizer while music plays"
         private const val TUNING_TITLE = "Tuning"
         private const val PREVIEW_HEIGHT_DP = 220f
-        private const val PREVIEW_GAP_DP = 16f
         private const val CARD_GAP_DP = 2f
 
         /** What the Lock screen list says of the visualizer: "Circular · Bars · Wallpaper", or that it is off. */

@@ -36,7 +36,7 @@ import my.github.MrxSiN.pixellockscreenevolved.motion.SystemMotion
  * is hidden. It goes back to drawing itself only once the spring has settled and the scene has stopped moving it,
  * the two then drawing the same pixels, so the hand-over shows nothing.
  *
- * A face turned by its position ([ClockLayout.rotation]) turns on the way, as it moves and resizes.
+ * A face drawn turned turns on the way, as it moves and resizes.
  */
 internal class ComposedClockSizeMorph {
 

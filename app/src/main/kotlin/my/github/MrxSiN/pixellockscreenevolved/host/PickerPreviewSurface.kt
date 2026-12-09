@@ -14,12 +14,20 @@ import android.view.SurfaceView
 
 /**
  * SystemUI's own lock screen preview, the one Wallpaper & style shows, asked for as Wallpaper & style asks
- * (`PreviewUtils.renderPreview`) and marked as the always-on display's, so SystemUI draws it dozing
+ * (`PreviewUtils.renderPreview`); where [dozing], marked as the always-on display's, so SystemUI draws it dozing
  * ([KeyguardAodPreview]). It is transparent where nothing is drawn, so the wallpaper drawn under it shows through.
- * [onFailed] hears when SystemUI gives no preview.
+ * [onFailed] hears when SystemUI gives no preview. [reload] asks for it afresh, for a setting SystemUI reads only as
+ * it builds a preview.
  */
 @SuppressLint("ViewConstructor")
-internal class PickerAodPreviewSurface(context: Context, private val onFailed: () -> Unit) : SurfaceView(context), SurfaceHolder.Callback {
+internal class PickerPreviewSurface(
+    context: Context,
+    private val dozing: Boolean,
+    /** Whether the clock follows the phone's tilt, as the Motion page shows it ([KeyguardAodPreview.MOTION_KEY]). */
+    private val tilting: Boolean,
+    private val onFailed: () -> Unit,
+) :
+    SurfaceView(context), SurfaceHolder.Callback {
 
     private val main = Handler(Looper.getMainLooper())
 
@@ -33,13 +41,24 @@ internal class PickerAodPreviewSurface(context: Context, private val onFailed: (
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
     }
 
-    override fun surfaceCreated(holder: SurfaceHolder) {
+    override fun surfaceCreated(holder: SurfaceHolder) = request()
+
+    /** Ends the preview SystemUI draws now and asks for a new one, which then replaces it. */
+    fun reload() {
+        if (!holder.surface.isValid) return
+        end(cleanUp)
+        cleanUp = null
+        request()
+    }
+
+    private fun request() {
         val request = Bundle().apply {
             putBinder(HOST_TOKEN, hostToken)
             putInt(DISPLAY_ID, display?.displayId ?: 0)
             putInt(WIDTH, width)
             putInt(HEIGHT, height)
-            putBoolean(KeyguardAodPreview.REQUEST_KEY, true)
+            putBoolean(KeyguardAodPreview.REQUEST_KEY, dozing)
+            putBoolean(KeyguardAodPreview.MOTION_KEY, tilting)
         }
         val resolver = context.contentResolver
         Thread {
@@ -59,6 +78,8 @@ internal class PickerAodPreviewSurface(context: Context, private val onFailed: (
             return
         }
         setChildSurfacePackage(surface)
+        // Two asks answered in turn: the older preview ends as the newer replaces it.
+        end(cleanUp)
         cleanUp = callback
     }
 

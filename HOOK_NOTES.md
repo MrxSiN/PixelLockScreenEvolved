@@ -1939,3 +1939,47 @@ wake recordings of every layout show the clock moving smoothly. The card itself
 was NOT RUN on the phone: after midnight At a Glance had nothing to show (the
 stock clock showed only its date row), so there was no card to film.
 
+## Settings reorganised (`CP4A.261205.008.B2`, 2026-12-09)
+
+New host members: none in Wallpaper & style. SystemUI's preview provider
+(`content://com.android.systemui.customization/preview`, `get_preview`) is asked
+as before; `PickerPreviewSurface` (was `PickerAodPreviewSurface`) adds a second
+request flag, `pixel_lock_screen_evolved_motion` (`KeyguardAodPreview.MOTION_KEY`).
+SystemUI marks the preview's host view in `TiltPreviews`, and `DepthLayer.place`
+lets a marked preview's clock follow `MotionParallax`, which a preview of the
+current wallpaper never did (it needs `isInNotificationShade`). The subject
+cut-out is not drawn there.
+
+- `AodClockLook` and the AOD clock colour (`AodClockColour`) are deleted: the
+  clock sheet's Color tab is the one clock colour. A stored
+  `pixel_lock_screen_evolved_aod_clock_colour` is ignored.
+- Rotation is deleted from `ClockPosition`, `ClockLayout`, `ClockFacePlacement`,
+  `ClockAxes` and the picker; a stored `PIXEL_LOCK_SCREEN_EVOLVED_ROTATION` is
+  ignored.
+- `PickerSheetTabs` (was `PickerPositionTab`) adds Position and Custom on the
+  Size slot. With more than four tabs it trims each `id/tab_container`'s side
+  padding to 60% (resource looked up by name; a missing id leaves the picker's
+  padding), found from the sheet's `id/tab_list` once the sheet is attached.
+  MEASURED on the Pixel 8 Pro: at the picker's padding Custom ended at x 1260
+  of a 1260 list clipped mid-word; trimmed, all five fit (Custom 1051-1213).
+- `PickerSizeTab` keeps a tab view's own height (the Custom band, 240 dp): the
+  slot's constraint params had made it wrap, and the band covered the preview.
+- Stutter: `PickerGestureZone` changed its height on every pre-draw as the
+  sheet animated, so each frame requested a layout, the slot's global-layout
+  listener ran `showFor` (reflection) and measured the tab content again. The
+  zone is now full size and only records the card's bounds; the slot caches
+  its measurement by width, style and tab. NOT MEASURED with frame stats.
+- `TypedClockFace` now covers `NumeralClockFace` (Headline, Hyper, Cinema,
+  Horizon, One) through `NumeralView.setType` (typeface, `textScaleX` width,
+  weight over the cut, stretch, tracking, fill) and Poster's time line; the
+  imported font comes from `IosClockFont.imported`, without the bundled
+  fallback, so a phone with no imported font keeps Roboto Flex.
+
+Device (Pixel 8 Pro, v261): EXECUTED. Lock screen list order; Always-on display
+preview shrinking with Normal / Low battery kept full size beside it; Motion
+page showing SystemUI's preview; At a Glance, Charging effects and Music
+visualizer previews pinned; Position tab with the AOD rows; Custom tab under
+the preview; Hyper drawn Bold from the Custom tab's Weight (restored to 0
+afterwards). NOT RUN: a real tilt on the Motion page (the phone lay flat),
+frame timing of the tab switch, an imported font on a numeral clock, the
+Pixel 11 Pro (not connected).

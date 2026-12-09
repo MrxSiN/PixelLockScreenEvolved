@@ -160,7 +160,6 @@ internal class ClockFaceAdapter(
         ModuleClockFaces.track(face.view, size, face.drawsDate, choosesAodPlace) { dozeFraction }
         if (choosesAodPlace && context.packageName == SYSTEMUI_PACKAGE) IosAodLayout.follow(context)
         (face as? TypedClockFace)?.let { ClockTypeLook.follow(context, it) }
-        if (context.packageName == SYSTEMUI_PACKAGE) AodClockLook.follow(context, this) { adapter -> adapter.face.view.post { adapter.recolor() } }
         // The rows under a small clock are spaced against SystemUI's own band for it ([LockScreenInsets]).
         if (size == FaceSize.SMALL) face.view.minimumHeight = LockScreenInsets.smallClockHeight(context)
         if (api.elements != null && context.packageName == SYSTEMUI_PACKAGE) {
@@ -302,14 +301,13 @@ internal class ClockFaceAdapter(
         api.axisOf(axisStyle, ClockAxes.SIZE_KEY)?.let(::setSizeStep)
         val mode = api.axisOf(axisStyle, ClockAxes.POSITION_KEY)
         val share = api.axisOf(axisStyle, ClockAxes.POSITION_SHARE_KEY)
-        val rotation = api.axisOf(axisStyle, ClockAxes.ROTATION_KEY)
-        if (mode != null || share != null || rotation != null) setPosition(mode, share, rotation)
+        if (mode != null || share != null) setPosition(mode, share)
         api.axisOf(axisStyle, ClockAxes.SIZE_ADAPTIVE_KEY)?.let { setSizeAdaptive(ClockAxes.isSizeAdaptive(it)) }
     }
 
-    /** Places and turns the large face as stored position values choose ([ClockPosition]). */
-    fun setPosition(mode: Float?, share: Float?, rotation: Float?) {
-        clockLayout.position = ClockPosition.of(mode, share, rotation)
+    /** Places the large face as stored position values choose ([ClockPosition]). */
+    fun setPosition(mode: Float?, share: Float?) {
+        clockLayout.position = ClockPosition.of(mode, share)
     }
 
     /**
@@ -344,9 +342,7 @@ internal class ClockFaceAdapter(
 
     private fun recolor() {
         val colors = api.colors(theme, context)
-        // In SystemUI the always-on colour is the person's own ([AodClockLook]); previews keep SystemUI's.
-        val dozing = if (context.packageName == SYSTEMUI_PACKAGE) AodClockLook.dozing(colors.normal, colors.doze) else colors.doze
-        color = COLOR_EVALUATOR.evaluate(dozeFraction, colors.normal, dozing) as Int
+        color = COLOR_EVALUATOR.evaluate(dozeFraction, colors.normal, colors.doze) as Int
         face.setColor(color)
     }
 

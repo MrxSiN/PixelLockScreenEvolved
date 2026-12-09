@@ -47,9 +47,22 @@ internal object IosClockFont {
         }
     }
 
-    /** Forgets the font loaded, so the next face loads the own font again, as one is imported or removed. */
+    @Volatile
+    private var imported: Typeface? = null
+
+    /**
+     * The owner's imported font alone, with no bundled fallback, for the faces drawn in Roboto Flex: null keeps
+     * their own numerals.
+     */
+    fun imported(context: Context): Typeface? {
+        imported?.let { return it }
+        return synchronized(this) { imported ?: own(context)?.typeface?.also { imported = it } }
+    }
+
+    /** Forgets the fonts loaded, so the next face loads the own font again, as one is imported or removed. */
     fun reload() {
         loaded = null
+        imported = null
     }
 
     /** Where this host keeps the owner's own font. */

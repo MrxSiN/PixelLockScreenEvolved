@@ -1,6 +1,5 @@
 package my.github.MrxSiN.pixellockscreenevolved.host
 
-import android.animation.ArgbEvaluator
 import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.app.WallpaperManager
@@ -112,7 +111,6 @@ internal data class AodPreviewState(
     val brightness: Float,
     val cellDp: Float,
     val subjectOnly: Boolean,
-    val clock: AodClockColour,
     val lowBattery: AodLowBattery,
     val batteryLow: Boolean,
 ) {
@@ -121,28 +119,22 @@ internal data class AodPreviewState(
 }
 
 /**
- * The always-on display in miniature, at the top of its page, as Wallpaper & style previews the lock screen: a card
- * of the screen's proportions and rounded corners, the wallpaper under SystemUI's own lock screen preview
- * ([PickerAodPreviewSurface]), which SystemUI draws dozing. The wallpaper is drawn by the always-on display's own
- * shader at its real size and scaled down with the screen. Every change to it eases in as the always-on display
- * itself would show it: a new appearance grows out of the photo from the middle of the screen; brightness, dot size
- * and the subject ease to their new values; the wallpaper fades away and back.
+ * The always-on display in miniature, at the top of its page: the lock screen's [ScreenPreview], which SystemUI
+ * draws dozing, over the wallpaper as the always-on display draws it, by its own shader at its real size and scaled
+ * down with the screen. Every change to it eases in as the always-on display itself would show it: a new appearance
+ * grows out of the photo from the middle of the screen; brightness, dot size and the subject ease to their new
+ * values; the wallpaper fades away and back.
  *
- * Where SystemUI gives no preview, a thin time and date in the clock's colour stand in. Where the subject is to be
- * drawn alone, the picker has no cut-out of it (the depth effect finds it in SystemUI), so a soft oval round the
- * middle stands in.
+ * Where SystemUI gives no preview, a thin time and date stand in. Where the subject is to be drawn alone, the picker
+ * has no cut-out of it (the depth effect finds it in SystemUI), so a soft oval round the middle stands in.
  */
-internal class AodScreenPreview(context: Context) : android.widget.FrameLayout(context) {
+internal class AodScreenPreview(context: Context) : ScreenPreview(context, dozing = true) {
 
     private val renderer = AodWallpaperPaint(context.resources)
     private val metrics = context.resources.displayMetrics
-    private val screenWidth = minOf(metrics.widthPixels, metrics.heightPixels).toFloat()
-    private val screenHeight = maxOf(metrics.widthPixels, metrics.heightPixels).toFloat()
     private val density = metrics.density
     private val ease = PathInterpolator(0.2f, 0f, 0f, 1f)
-    private val colours = ArgbEvaluator()
 
-    private var photo: Bitmap? = null
     private var placed: Shader? = null
     private var fallback: Shader? = null
     private var subject: Shader? = null
@@ -155,38 +147,21 @@ internal class AodScreenPreview(context: Context) : android.widget.FrameLayout(c
     private var brightness = AodBrightness.level(AodBrightness.default)
     private var subjectAmount = 0f
     private var wallpaperAmount = 1f
-    private var clockColour = Color.WHITE
     private val animators = mutableMapOf<String, ValueAnimator>()
 
-    private val frame = RectF()
-    private val screenCorner = runCatching {
-        context.display?.getRoundedCorner(android.view.RoundedCorner.POSITION_TOP_LEFT)?.radius?.toFloat()
-    }.getOrNull()?.takeIf { it > 0f } ?: DEFAULT_CORNER_DP * density
-    private var corner = 0f
-    private var surfaceFailed = false
-    private val surface = PickerAodPreviewSurface(context) {
-        surfaceFailed = true
-        invalidate()
-    }.apply {
-        outlineProvider = object : android.view.ViewOutlineProvider() {
-            override fun getOutline(view: View, outline: android.graphics.Outline) =
-                outline.setRoundRect(0, 0, view.width, view.height, corner)
-        }
-        clipToOutline = true
-    }
-    private val black = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.BLACK }
-    private val clip = android.graphics.Path()
     private val time = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeWidth = CLOCK_STROKE_DP * density
         textSize = sp(CLOCK_SP)
         typeface = Typeface.create("google-sans-flex", Typeface.NORMAL)
         textAlign = Paint.Align.CENTER
+        color = Color.WHITE
     }
     private val date = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         textSize = sp(DATE_SP)
         typeface = Typeface.create("google-sans-text", Typeface.NORMAL)
         textAlign = Paint.Align.CENTER
+        color = Color.WHITE
     }
     private fun sp(value: Float) = android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP, value, metrics)
 
@@ -195,15 +170,8 @@ internal class AodScreenPreview(context: Context) : android.widget.FrameLayout(c
         scheduleTick()
     }
 
-    init {
-        setWillNotDraw(false)
-        importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES
-        addView(surface)
-        PickerAodWallpaper.read(context) { read ->
-            photo = read
-            placed = null
-            invalidate()
-        }
+    override fun onPhoto() {
+        placed = null
     }
 
     /** Shows [next], easing everything that changed. */
@@ -211,7 +179,6 @@ internal class AodScreenPreview(context: Context) : android.widget.FrameLayout(c
         val previous = state
         state = next
         val look = next.look
-        val clock = clockColourOf(next.clock)
         if (previous == null || !ValueAnimator.areAnimatorsEnabled()) {
             shownStyle = look.style ?: next.style
             progress = 1f
@@ -219,7 +186,6 @@ internal class AodScreenPreview(context: Context) : android.widget.FrameLayout(c
             renderer.cellDp = next.cellDp
             subjectAmount = if (look.subjectOnly) 1f else 0f
             wallpaperAmount = if (look.style != null) 1f else 0f
-            clockColour = clock
         } else {
             val style = look.style
             if (style != null && style != shownStyle) {
@@ -232,10 +198,6 @@ internal class AodScreenPreview(context: Context) : android.widget.FrameLayout(c
             if (subjectTarget != subjectAmount) animate("subject", subjectAmount, subjectTarget, EASE_MS) { subjectAmount = it }
             val wallpaperTarget = if (style != null) 1f else 0f
             if (wallpaperTarget != wallpaperAmount) animate("wallpaper", wallpaperAmount, wallpaperTarget, EASE_MS) { wallpaperAmount = it }
-            if (clock != clockColour) {
-                val from = clockColour
-                animate("clock", 0f, 1f, EASE_MS) { clockColour = colours.evaluate(it, from, clock) as Int }
-            }
         }
         contentDescription = describe(next)
         invalidate()
@@ -254,29 +216,6 @@ internal class AodScreenPreview(context: Context) : android.widget.FrameLayout(c
         }
     }
 
-    override fun onInterceptTouchEvent(event: android.view.MotionEvent): Boolean = true
-
-    /** The stand-in clock's colour: SystemUI's usual colours for each choice. */
-    private fun clockColourOf(choice: AodClockColour): Int = when (choice) {
-        AodClockColour.STOCK, AodClockColour.WHITE -> Color.WHITE
-        AodClockColour.LOCK_SCREEN -> context.getColor(android.R.color.system_accent1_200)
-        AodClockColour.ACCENT -> context.getColor(android.R.color.system_accent1_100)
-    }
-
-    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-        // As tall as given, as wide as the screen's proportions make that.
-        val height = MeasureSpec.getSize(heightMeasureSpec)
-        val width = (height * screenWidth / screenHeight).roundToInt()
-        setMeasuredDimension(resolveSize(width, widthMeasureSpec), height)
-        surface.measure(MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(height, MeasureSpec.EXACTLY))
-    }
-
-    override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
-        // SystemUI's preview covers the screen's card exactly.
-        val x = (right - left - surface.measuredWidth) / 2
-        surface.layout(x, 0, x + surface.measuredWidth, surface.measuredHeight)
-    }
-
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
         scheduleTick()
@@ -293,29 +232,7 @@ internal class AodScreenPreview(context: Context) : android.widget.FrameLayout(c
         postDelayed(tick, MS_PER_MINUTE - System.currentTimeMillis() % MS_PER_MINUTE)
     }
 
-    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
-        super.onSizeChanged(w, h, oldw, oldh)
-        // The screen's card, its scale and its rounded outline, worked out once per size rather than per frame.
-        val frameWidth = h * screenWidth / screenHeight
-        val left = (w - frameWidth) / 2f
-        frame.set(left, 0f, left + frameWidth, h.toFloat())
-        scale = h / screenHeight
-        corner = screenCorner * scale
-        clip.reset()
-        clip.addRoundRect(frame, corner, corner, android.graphics.Path.Direction.CW)
-        surface.invalidateOutline()
-    }
-
-    private var scale = 0f
-
-    override fun dispatchDraw(canvas: Canvas) {
-        if (scale <= 0f) return
-        canvas.save()
-        canvas.clipPath(clip)
-        canvas.drawRect(frame, black)
-        canvas.translate(frame.left, frame.top)
-        canvas.scale(scale, scale)
-        // From here on, the phone's own pixels.
+    override fun drawScreen(canvas: Canvas) {
         val current = state
         if (wallpaperAmount > 0f && current != null) {
             // An offscreen layer only while the wallpaper fades; at rest it is drawn straight on.
@@ -327,8 +244,6 @@ internal class AodScreenPreview(context: Context) : android.widget.FrameLayout(c
             if (checkpoint >= 0) canvas.restoreToCount(checkpoint)
         }
         if (surfaceFailed) drawClock(canvas)
-        canvas.restore()
-        super.dispatchDraw(canvas)
     }
 
     /** The time and date where a large clock stands, thin as the always-on display draws it. */
@@ -344,11 +259,9 @@ internal class AodScreenPreview(context: Context) : android.widget.FrameLayout(c
                 .apply { setContext(DisplayContext.CAPITALIZATION_FOR_STANDALONE) }
                 .format(now)
         }
-        time.color = clockColour
         val x = screenWidth / 2f
         val y = screenHeight * CLOCK_TOP
         canvas.drawText(timeText, x, y, time)
-        date.color = clockColour
         canvas.drawText(dateText, x, y + date.textSize * DATE_GAP, date)
     }
 
@@ -379,11 +292,10 @@ internal class AodScreenPreview(context: Context) : android.widget.FrameLayout(c
         val look = state.look
         val wallpaper = look.style?.let { "${it.title} wallpaper" } ?: "No wallpaper"
         val battery = if (state.batteryLow) ", as with a low battery" else ""
-        return "Always-on display preview: $wallpaper, ${state.clock.title} clock$battery"
+        return "Always-on display preview: $wallpaper$battery"
     }
 
     private companion object {
-        const val DEFAULT_CORNER_DP = 40f
         const val OPAQUE = 255f
         const val STYLE_MS = 900L
         const val EASE_MS = 320L

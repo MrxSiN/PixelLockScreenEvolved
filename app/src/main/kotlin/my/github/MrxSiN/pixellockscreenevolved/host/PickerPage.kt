@@ -27,7 +27,7 @@ import android.widget.Toolbar
  * going back. Its [content] is laid out as the picker lays out its option list.
  *
  * It opens and closes with Android 17 Settings' shared X axis motion, the
- * picker sliding away under it ([SharedAxisTransition]), and a back gesture
+ * picker (or the page it opened from, [subpage]) sliding away under it ([SharedAxisTransition]), and a back gesture
  * previews the close as predictive back does.
  *
  * [onClosed] runs once the page is gone, for whatever it opened to follow.
@@ -41,11 +41,15 @@ internal class PickerPage(
     private val rows: PickerRows,
     title: String,
     private val onClosed: () -> Unit = {},
+    /** The page this one opens from, which slides away under it; the picker itself where null. */
+    parent: PickerPage? = null,
 ) {
 
     private val dialog = Dialog(context, android.R.style.Theme_DeviceDefault_NoActionBar)
     private val closers = mutableListOf<AutoCloseable>()
     private val root: LinearLayout
+    private val body = android.widget.FrameLayout(context)
+    private val scroll = ScrollView(context)
     private var bar: Toolbar? = null
     private val transition: SharedAxisTransition
     private var closing = false
@@ -65,10 +69,9 @@ internal class PickerPage(
         root = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             addView(toolbar(context, title))
-            addView(
-                ScrollView(context).apply { addView(content) },
-                LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f),
-            )
+            scroll.addView(content)
+            body.addView(scroll)
+            addView(body, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
             setOnApplyWindowInsetsListener { view, insets ->
                 val bars = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
                 view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
@@ -88,7 +91,7 @@ internal class PickerPage(
             setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
             clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
         }
-        val under = activity?.findViewById<View>(android.R.id.content)
+        val under = parent?.root ?: activity?.findViewById<View>(android.R.id.content)
         transition = SharedAxisTransition(root, under)
         // Where the picker has predictive back the gesture previews the close; where it has not, going back
         // arrives as the back key, which would otherwise dismiss the page at once, without its motion.
@@ -115,7 +118,6 @@ internal class PickerPage(
         entries: List<T>,
         titleOf: (T) -> String,
         descriptionOf: (T) -> String,
-        collapsed: Boolean = false,
         onChosen: (T) -> Unit,
     ): Choices<T> {
         val group = rows.group(content.context)
@@ -125,7 +127,7 @@ internal class PickerPage(
             entry to rows.radioAtEnd(row, false) { onChosen(entry) }
         }
         rows.shape(group)
-        return Choices(section(title, group, collapsed = collapsed), radios)
+        return Choices(section(title, group), radios)
     }
 
     class Choices<T>(val section: Section, private val radios: List<Pair<T, android.widget.RadioButton>>) {
@@ -135,75 +137,28 @@ internal class PickerPage(
         }
     }
 
-    /**
-     * A section of the page: its [title], which folds the [body] under it away and back, as Material's
-     * expandable list headers do, with a chevron turning to say which; [collapsed] at first. Added to [content].
-     */
-    fun section(title: String, vararg body: View, collapsed: Boolean = false): Section {
-        val context = content.context
-        val label = rows.sectionTitle(context, title)
-        val chevron = android.widget.ImageView(context).apply {
-            val drawable = ChevronDrawable(context)
-            setImageDrawable(drawable)
-            rows.paint(this, "colorPrimary") { drawable.color = it }
-            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-        }
-        val heading = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = android.view.Gravity.CENTER_VERTICAL
-            addView(label, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-            addView(chevron, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                marginEnd = PickerRows.dp(context, CHEVRON_END_DP)
-            })
-            isClickable = true
-            isFocusable = true
+    /** A section of the page: its [title] as a heading, as Material's lists head a group, over the [body] under it. Added to [content]. */
+    fun section(title: String, vararg body: View): Section {
+        val heading = rows.sectionTitle(content.context, title).apply {
             accessibilityDelegate = object : View.AccessibilityDelegate() {
                 override fun onInitializeAccessibilityNodeInfo(host: View, info: android.view.accessibility.AccessibilityNodeInfo) {
                     super.onInitializeAccessibilityNodeInfo(host, info)
-                    info.className = android.widget.Button::class.java.name
                     info.isHeading = true
                 }
             }
         }
         content.addView(heading)
         body.forEach(content::addView)
-        return Section(heading, chevron, body.toList(), collapsed).also { section ->
-            heading.setOnClickListener {
-                section.collapsed = !section.collapsed
-                it.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
-            }
-        }
+        return Section(listOf(heading) + body)
     }
 
-    /**
-     * A section's heading and the views under it: shown or gone as a whole ([shown], such as while its
-     * feature is off), and its body folded away while [collapsed].
-     */
-    class Section(private val heading: View, private val chevron: View, private val body: List<View>, collapsed: Boolean) {
+    /** A section's heading and the views under it, shown or gone as a whole ([shown]), such as while its feature is off. */
+    class Section(private val views: List<View>) {
         var shown = true
             set(value) {
                 field = value
-                apply(animate = false)
+                views.forEach { it.visibility = if (value) View.VISIBLE else View.GONE }
             }
-
-        var collapsed = collapsed
-            set(value) {
-                field = value
-                apply(animate = true)
-            }
-
-        init {
-            apply(animate = false)
-        }
-
-        private fun apply(animate: Boolean) {
-            heading.visibility = if (shown) View.VISIBLE else View.GONE
-            body.forEach { it.visibility = if (shown && !collapsed) View.VISIBLE else View.GONE }
-            // The chevron points to the end while folded and down while open, as Android's settings turn it.
-            val turn = if (collapsed) 0f else QUARTER_TURN * if (chevron.layoutDirection == View.LAYOUT_DIRECTION_RTL) -1 else 1
-            if (animate) chevron.animate().rotation(turn).setDuration(TURN_MS).start() else chevron.rotation = turn
-            heading.stateDescription = if (collapsed) "Collapsed" else "Expanded"
-        }
     }
 
     /**
@@ -260,8 +215,30 @@ internal class PickerPage(
         return true
     }
 
-    /** Pins [view] under the toolbar, over the scrolling [content]. */
-    fun pin(view: View) = root.addView(view, 1)
+    /**
+     * Pins [preview] under the toolbar, [height] tall (by default as tall as Wallpaper & style's own previews,
+     * [previewHeight]), centred, with [beside] at its end, such as what it previews ([PickerSegmented]); over the
+     * scrolling [content], which starts under it. As the content scrolls up it shrinks ([CollapsingHeader]), as
+     * Wallpaper & style shrinks its own previews, and scrolling back down grows it again.
+     */
+    fun pinPreview(preview: View, beside: View? = null, height: Int = previewHeight(content.context)) {
+        val context = content.context
+        val gap = PickerRows.dp(context, PREVIEW_GAP_DP)
+        val holder = android.widget.FrameLayout(context).apply {
+            setPadding(gap, 0, gap, gap)
+            addView(preview, android.widget.FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, height, android.view.Gravity.CENTER_HORIZONTAL))
+            beside?.let { addView(it, android.widget.FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, android.view.Gravity.END or android.view.Gravity.CENTER_VERTICAL)) }
+        }
+        val full = height + gap
+        val header = CollapsingHeader(context, holder, preview, beside, full)
+        rows.paint(header, "colorSurfaceContainer", header::setBackgroundColor)
+        body.addView(header, android.widget.FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, full))
+        content.setPadding(content.paddingLeft, content.paddingTop + full, content.paddingRight, content.paddingBottom)
+        scroll.setOnScrollChangeListener { _, _, y, _, _ -> header.collapse(y) }
+    }
+
+    /** Opens a page of this page's own, titled [title], over it: it slides away under the new one, as the picker does under this. */
+    fun subpage(title: String, onClosed: () -> Unit = {}): PickerPage = PickerPage(content.context, rows, title, onClosed, parent = this)
 
     /** Keeps [handle], such as a settings observer, open while the page is, and closes it with the page. */
     fun keep(handle: AutoCloseable) {
@@ -323,14 +300,28 @@ internal class PickerPage(
         type.getDeclaredMethod("updateIcon", Boolean::class.javaPrimitiveType).apply { isAccessible = true }.invoke(button, true)
     }
 
-    private companion object {
-        const val FALLBACK_PADDING_DP = 16f
-        const val CHEVRON_END_DP = 20f
-        const val QUARTER_TURN = 90f
-        const val TURN_MS = 200L
-        const val RESET_TOP_DP = 24f
-        const val RESET_TITLE = "Reset to defaults"
-        const val RESET_CONFIRM = "Reset"
-        const val BOTTOM_PADDING_DP = 24f
+    companion object {
+        /** A screen preview's height as a share of the screen's: as tall as Wallpaper & style's own previews. */
+        private const val PREVIEW_SHARE = 0.5f
+        private const val PREVIEW_GAP_DP = 12f
+
+        /** How tall a pinned screen preview stands ([pinPreview]). */
+        fun previewHeight(context: Context): Int {
+            val screen = context.resources.displayMetrics
+            return (maxOf(screen.widthPixels, screen.heightPixels) * PREVIEW_SHARE).toInt()
+        }
+
+        /** How wide what stands beside a pinned screen preview may be ([pinPreview]). */
+        fun besideWidth(context: Context): Int {
+            val screen = context.resources.displayMetrics
+            val previewWidth = previewHeight(context) * minOf(screen.widthPixels, screen.heightPixels) / maxOf(screen.widthPixels, screen.heightPixels)
+            return (screen.widthPixels - previewWidth) / 2 - 2 * PickerRows.dp(context, PREVIEW_GAP_DP)
+        }
+
+        private const val FALLBACK_PADDING_DP = 16f
+        private const val RESET_TOP_DP = 24f
+        private const val RESET_TITLE = "Reset to defaults"
+        private const val RESET_CONFIRM = "Reset"
+        private const val BOTTOM_PADDING_DP = 24f
     }
 }

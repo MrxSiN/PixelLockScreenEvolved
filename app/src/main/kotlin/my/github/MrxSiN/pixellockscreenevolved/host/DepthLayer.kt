@@ -242,6 +242,13 @@ internal class DepthLayer(
             return
         }
         previewing = overOtherWallpaper()
+        // The Motion page's preview shows the clock tilting; the subject it does not erase, standing off the screen's place.
+        if (!previewing && TiltPreviews.contains(faceView)) {
+            val tilting = face.followsMotion && face.dozeFraction == 0f && MotionParallax.ask(faceView)
+            follow(if (tilting) MotionParallax.shiftX(DepthPlanes.clock(plane), faceView.resources.displayMetrics.density) else 0f)
+            detach()
+            return
+        }
         val picture = if (previewing) preview else cutout
         if (picture == null || !(previewing || faceView.isInNotificationShade())) {
             follow(0f)

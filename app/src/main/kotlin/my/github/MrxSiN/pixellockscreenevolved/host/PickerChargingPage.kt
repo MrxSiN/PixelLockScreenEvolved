@@ -4,7 +4,8 @@ import android.content.ContentResolver
 import android.content.Context
 
 /**
- * Wallpaper & style's Charging effects page: the switch ([ChargingEffectsSetting]), then, while it is on, whether
+ * Wallpaper & style's Charging effects page, under a pinned live preview ([PickerChargingPreview]) of the lock screen
+ * or, as chosen beside it, the always-on display: the switch ([ChargingEffectsSetting]), then, while it is on, whether
  * the line above SystemUI's charging line tells the power, current, temperature and the USB link ([ChargingDetailsSetting]) and whether the always-on
  * display shows the ring too ([ChargingAodSetting]). Kept to these on purpose: the look follows the music visualizer's colour.
  */
@@ -14,6 +15,9 @@ internal class PickerChargingPage(private val rows: PickerRows) {
     fun show(context: Context, unavailable: String?, onClosed: () -> Unit) {
         val resolver = context.contentResolver
         val page = PickerPage(context, rows, TITLE, onClosed)
+        val preview = PickerChargingPreview(context)
+        val shownOn = PickerSegmented(context, rows, listOf(LOCK, AOD), PickerPage.besideWidth(context)) { preview.dozing = it == 1 }
+        page.pinPreview(preview, shownOn.view, height = PickerRows.dp(context, PREVIEW_HEIGHT_DP))
 
         val main = rows.group(context)
         val switchRow = rows.row(main, SWITCH_TITLE, unavailable ?: DESCRIPTION) ?: return
@@ -41,6 +45,7 @@ internal class PickerChargingPage(private val rows: PickerRows) {
             ChargingAodSetting.isOn(resolver).let { if (aodSwitch.isChecked != it) aodSwitch.isChecked = it }
             val shown = if (on && unavailable == null) android.view.View.VISIBLE else android.view.View.GONE
             section.shown = shown == android.view.View.VISIBLE
+            preview.read(resolver)
         }
         listOf(ChargingEffectsSetting, ChargingDetailsSetting, ChargingAodSetting).forEach { page.keep(it.observe(resolver, ::render)) }
         page.show()
@@ -51,6 +56,9 @@ internal class PickerChargingPage(private val rows: PickerRows) {
         const val DESCRIPTION = "A wavy ring round the fingerprint sensor, filled to the battery's level and to the 80% limit or Adaptive Charging where on"
         private const val SWITCH_TITLE = "Show charging on the lock icon"
         private const val SHOW_TITLE = "Show"
+        private const val LOCK = "Lock screen"
+        private const val AOD = "Always-on"
+        private const val PREVIEW_HEIGHT_DP = 220f
         private const val DETAILS_TITLE = "Detailed information"
         private const val DETAILS_DESCRIPTION = "Power, current, temperature and the USB mode and speed, above the charging line. Your lock screen already shows the percentage and time to full"
         private const val AOD_TITLE = "On always-on display"
