@@ -32,7 +32,7 @@ class ChargeStateTest {
     @Test
     fun unpluggedIsNothing() {
         assertEquals(ChargeState.UNPLUGGED, state(plugged = 0))
-        assertNull(ChargeText.line(state(plugged = 0), UsbLink.NONE, true))
+        assertNull(ChargeText.line(state(plugged = 0), UsbLink.NONE, ALL))
     }
 
     @Test
@@ -48,18 +48,21 @@ class ChargeStateTest {
     fun theLineSaysOnlyWhatSystemUiDoesNot() {
         val usb = UsbLink("File transfer", 5000, false)
         // Percentage, speed and time to full are SystemUI's own line; the battery's warnings too.
-        assertNull(ChargeText.line(state(), usb, detailed = false))
-        assertEquals("18 W · 4.5 A · File transfer · 5 Gbps", ChargeText.line(state(), usb, detailed = true))
-        assertEquals("18 W · 4.5 A", ChargeText.line(state(), UsbLink(UsbLink.CHARGING_ONLY, 480, false), detailed = true))
+        assertNull(ChargeText.line(state(), usb, emptySet()))
+        assertEquals("18 W · 4.5 A · File transfer · 5 Gbps", ChargeText.line(state(), usb, ALL))
+        assertEquals("18 W · 4.5 A", ChargeText.line(state(), UsbLink(UsbLink.CHARGING_ONLY, 480, false), ALL))
         // No current reading: no watts either, as they would be the charger's rating, not what flows.
-        assertEquals("31 °C", ChargeText.line(state(currentUa = 0, temperature = 312), UsbLink.NONE, true))
+        assertEquals("31 °C", ChargeText.line(state(currentUa = 0, temperature = 312), UsbLink.NONE, ALL))
         // Full: only the temperature is left to say.
-        assertEquals("30 °C", ChargeText.line(state(status = 5, level = 100, temperature = 304), UsbLink.NONE, true))
-        assertNull(ChargeText.line(state(status = 5, level = 100), UsbLink.NONE, true))
-        assertNull(ChargeText.line(state(health = 3), UsbLink.NONE, true))
+        assertEquals("30 °C", ChargeText.line(state(status = 5, level = 100, temperature = 304), UsbLink.NONE, ALL))
+        assertNull(ChargeText.line(state(status = 5, level = 100), UsbLink.NONE, ALL))
+        assertNull(ChargeText.line(state(health = 3), UsbLink.NONE, ALL))
         // The port's own warnings SystemUI does not tell, so they always show.
-        assertEquals(ChargeWarning.PORT_WET.text, ChargeText.line(state(port = ChargeWarning.PORT_WET), UsbLink.NONE, detailed = false))
-        assertEquals("Powering accessory", ChargeText.line(state(status = 3, currentUa = 0), UsbLink(null, null, true), true))
+        assertEquals(ChargeWarning.PORT_WET.text, ChargeText.line(state(port = ChargeWarning.PORT_WET), UsbLink.NONE, emptySet()))
+        assertEquals("Powering accessory", ChargeText.line(state(status = 3, currentUa = 0), UsbLink(null, null, true), ALL))
+        // Only the details chosen.
+        assertEquals("4.5 A · File transfer · 5 Gbps", ChargeText.line(state(), UsbLink("File transfer", 5000, false), setOf(ChargeDetail.CURRENT, ChargeDetail.USB)))
+        assertEquals("18 W", ChargeText.line(state(), UsbLink("File transfer", 5000, false), setOf(ChargeDetail.POWER)))
     }
 
     @Test
@@ -75,14 +78,14 @@ class ChargeStateTest {
     @Test
     fun theLineMovesItsFiguresOnlyEveryFewSecondsAsTheirMean() {
         val pacer = ChargeLinePacer(15_000)
-        assertEquals("18 W · 4.5 A", pacer.line(state(maxCurrentUa = 0), UsbLink.NONE, true, now = 0))
+        assertEquals("18 W · 4.5 A", pacer.line(state(maxCurrentUa = 0), UsbLink.NONE, ALL, now = 0))
         // Within the window the figures hold, whatever the readings.
-        assertEquals("18 W · 4.5 A", pacer.line(state(maxCurrentUa = 0, currentUa = -2_000_000), UsbLink.NONE, true, now = 5_000))
+        assertEquals("18 W · 4.5 A", pacer.line(state(maxCurrentUa = 0, currentUa = -2_000_000), UsbLink.NONE, ALL, now = 5_000))
         // Past it, the mean of the readings since: 8 W at 2 A, then 16 W at 4 A.
-        assertEquals("12 W · 3 A", pacer.line(state(maxCurrentUa = 0, currentUa = -4_000_000), UsbLink.NONE, true, now = 15_000))
+        assertEquals("12 W · 3 A", pacer.line(state(maxCurrentUa = 0, currentUa = -4_000_000), UsbLink.NONE, ALL, now = 15_000))
         // What the line says, not how much, changes at once.
-        assertEquals("16 W · 4 A · File transfer", pacer.line(state(maxCurrentUa = 0, currentUa = -4_000_000), UsbLink("File transfer", null, false), true, now = 16_000))
-        assertEquals(null, pacer.line(state(plugged = 0), UsbLink.NONE, true, now = 17_000))
+        assertEquals("16 W · 4 A · File transfer", pacer.line(state(maxCurrentUa = 0, currentUa = -4_000_000), UsbLink("File transfer", null, false), ALL, now = 16_000))
+        assertEquals(null, pacer.line(state(plugged = 0), UsbLink.NONE, ALL, now = 17_000))
     }
 
     @Test
@@ -118,5 +121,9 @@ class ChargeStateTest {
         // At the cap the wave ends on the stop; past it (the limit turned on above 80%) the reserve starts after the wave.
         assertTrue(ChargeArcs.of(0.8f, 0.8f, gap).reached)
         assertEquals(turn * 0.1f - 2 * gap, ChargeArcs.of(0.9f, 0.8f, gap).reserveSweep, 1e-5f)
+    }
+
+    private companion object {
+        val ALL = ChargeDetail.entries.toSet()
     }
 }

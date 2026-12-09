@@ -38,6 +38,10 @@ import my.github.MrxSiN.pixellockscreenevolved.host.ConstraintParams.validate
  * fading this slot out. Swapping its rows then, and recording the size rows'
  * height under the picker's own animation, cut that fade short: the sheet
  * jumped straight to the other tab. The swap waits until the slot is hidden.
+ *
+ * The picker fades the old tab's slot out as the sheet resizes, then shows the
+ * new one at once (`FloatingSheetHeightAnimationBinder`), so the new tab's
+ * content popped in. A slot the picker shows is faded in ([fadeInShownSlots]).
  */
 internal class PickerSizeTab(
     private val content: ViewGroup,
@@ -57,6 +61,9 @@ internal class PickerSizeTab(
 
     private val originalRows = (0 until content.childCount).map(content::getChildAt)
     private var heightFailureReported = false
+
+    /** Whether each of the sheet's slots (Style, Color, Size: [content]'s siblings) was shown at the last layout. */
+    private val slotsShown = HashMap<View, Boolean>()
     private var shown: ClockStyle? = null
     private var shownTab: ClockSheetTab? = null
     private var shownOnce = false
@@ -75,6 +82,7 @@ internal class PickerSizeTab(
         content.viewTreeObserver.addOnGlobalLayoutListener {
             showFor(previewed())
             keepHeight()
+            fadeInShownSlots()
         }
         showFor(previewed())
     }
@@ -108,6 +116,20 @@ internal class PickerSizeTab(
     fun invalidateHeight() {
         measuredFor = null
         keepHeight(glide = content.isShown && !SystemMotion.isReduced)
+    }
+
+    /** Fades in each slot the picker has just shown, which it shows at full strength once the old one has faded. */
+    private fun fadeInShownSlots() {
+        val sheet = content.parent as? ViewGroup ?: return
+        for (i in 0 until sheet.childCount) {
+            val slot = sheet.getChildAt(i)
+            val shownNow = slot.visibility == View.VISIBLE
+            val was = slotsShown.put(slot, shownNow)
+            if (was != false || !shownNow || !sheet.isShown || SystemMotion.isReduced) continue
+            slot.animate().cancel()
+            slot.alpha = 0f
+            slot.animate().alpha(1f).setDuration(FADE_IN_MS).start()
+        }
     }
 
     /** Fades [leaving] out where it stands and [coming] in, as the picker fades its own tabs' content. */

@@ -62,15 +62,27 @@
   of its own with SystemUI's own preview, tilting as the lock screen does.
   The Always-on display preview shrinks as the page scrolls, as Wallpaper &
   style's do; Music visualizer, Charging effects and At a Glance have pinned
-  previews, and pages that preview more than one screen label them over the
-  preview as Wallpaper & style does. The Depth effect page pins SystemUI's
+  previews, and pages that preview more than one screen choose it with a
+  toggle at the preview's right. The Depth effect page pins SystemUI's
   lock screen preview with the subject in front of the clock, so each choice
   shows at once, and its sections read Subject, Clock layer, Foreground,
   Subjects, Readability and Motion. At a Glance previews a sample card, so
   hiding it always shows. Music visualizer and Charging effects sit together
-  under **Lock icon**, and their small previews stay whole as the page
-  scrolls. The Lock screen list reads Depth effect, At a Glance, Lock icon,
+  under **Visualizer**, and their small previews stay whole as the page
+  scrolls. The Lock screen list reads Depth effect, At a Glance, Visualizer,
   Always-on display, Double tap, then Compatibility & diagnostics apart.
+- Depth effect: the Subject section is a status card with **Edit subject**
+  and **Detect again** buttons, in place of rows that looked like settings.
+- Music visualizer: the five tuning sliders are two cards, **Shape** (size,
+  thickness, and spacing for the styles it changes) and **Response**
+  (sensitivity, smoothing).
+- Charging effects: **Show charging details** has a switch for each detail:
+  power, current, battery temperature and USB connection.
+- Smoother transitions: a clock sheet tab now fades in rather than appearing at
+  once once the old one has faded, and choosing a tab no longer makes the tab
+  bar jump. Opening and closing a page fades SystemUI's preview with the page
+  (it stood over the main screen during the slide), the preview opens on the
+  wallpaper rather than black, and SystemUI's clock fades in when it arrives.
 - Clock rotation is retired; a stored turn is ignored and the clock stands
   upright.
 

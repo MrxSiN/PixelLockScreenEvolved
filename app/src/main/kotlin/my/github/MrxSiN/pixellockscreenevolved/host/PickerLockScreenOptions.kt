@@ -23,7 +23,7 @@ import my.github.MrxSiN.pixellockscreenevolved.hook.HostPatch
  * - Depth effect, with its switch beside it, opening its page
  *   ([PickerDepthEffectPage]) for how it stands and to find the subject again;
  * - At a Glance, saying where it is hidden, opening its page ([PickerAtAGlancePage]);
- * - Lock icon, saying which of its effects are on, opening its page ([PickerLockIconPage]) for the
+ * - Visualizer, saying which of its effects are on, opening its page ([PickerLockIconPage]) for the
  *   Music visualizer and Charging effects;
  * - Always-on display, saying what it shows, opening its page
  *   ([PickerAlwaysOnDisplayPage]) for the wallpaper and its appearance;
@@ -98,6 +98,8 @@ internal class PickerLockScreenOptions(
         private lateinit var doubleTapSwitch: android.widget.CompoundButton
 
         fun add() {
+            // Read now, so the pages' previews open on the wallpaper rather than black until it is read.
+            PickerAodWallpaper.read(context) {}
             depth = append(DEPTH_TAG, PickerDepthEffectPage.TITLE, PickerDepthEffectPage.DESCRIPTION) ?: return
             depthSwitch = rows.switchAtEnd(depth, DepthEffectSetting.isOn(resolver), opensPage = true) { DepthEffectSetting.set(resolver, it) }
             depth.view.setOnClickListener {

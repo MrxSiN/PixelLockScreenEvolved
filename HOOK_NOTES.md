@@ -2018,3 +2018,33 @@ on Charging effects and Always-on display. v264 (small previews lined up with
 the rows, two-line Always-on caption, smaller sample clock, Display headings):
 NOT RUN, the phone stayed locked. NOT RUN: tilt, transition frame timing,
 Pixel 11 Pro.
+
+## Picker transitions, preview surfaces and clock sheet tabs (2026-12-09, later)
+
+No new host members. Found by screen recording on the Pixel 8 Pro:
+
+- Clock sheet tabs: the picker's `FloatingSheetHeightAnimationBinder` fades
+  the old slot out while the sheet's height animates (200 ms), then shows the
+  new slot at full alpha in one frame, so the new tab popped in.
+  `PickerSizeTab` now fades in any of the sheet's three slots
+  (`id/floating_sheet_content_container`'s children) that turns visible.
+  The five-tab padding (`keepTabsFitting`) no longer holds a frame back in
+  pre-draw: it is applied as the list adds a tab view, before it is measured.
+- Page transitions: SystemUI's preview is a `SurfaceView` over the window;
+  Android 17's `SurfaceView.updateSurface` applies the view's own alpha to the
+  surface, not its parents'. The page faded in and out around it, so its clock
+  stood over the main screen while the page opened and stayed after it
+  closed. `SharedAxisTransition` now sets each `PickerPreviewSurface`'s alpha
+  with its page. The wallpaper under it is read when the Lock screen list
+  binds, so a page no longer opens on black.
+
+Device (Pixel 8 Pro, v265 to v267): EXECUTED. Nine tab switches: janky
+frames 14 of 529 (2.65%), against 18 of 438 (4.11%) on v264; the new tab's
+content rises over about 20 recorded frames instead of in one. Depth effect
+and At a Glance open and close: no doubled clock, wallpaper from the first
+frame. Screenshots: Depth Subject card with its buttons, Visualizer page,
+Music visualizer Shape and Response cards, Charging effects detail switches
+and the full sample line, Always-on display and At a Glance side toggles
+("Always-on" on one line, v267). NOT RUN: the clock's fade-in on arrival
+seen frame by frame, Pixel 11 Pro.
+

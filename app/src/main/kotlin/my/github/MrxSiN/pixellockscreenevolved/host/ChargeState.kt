@@ -174,24 +174,24 @@ internal data class UsbLink(val mode: String?, val mbps: Int?, val powerOut: Boo
 internal object ChargeText {
 
     /**
-     * A warning from the USB port, always; nothing beside the battery's own warnings; otherwise, where [detailed],
-     * the power and current flowing in, the battery's temperature and what the USB link carries; null where there is
-     * nothing SystemUI does not say. Only the power that flows now: the charger's rating is not shown, as what it
+     * A warning from the USB port, always; nothing beside the battery's own warnings; otherwise those of the power
+     * and current flowing in, the battery's temperature and what the USB link carries that are among [details];
+     * null where there is nothing SystemUI does not say. Only the power that flows now: the charger's rating is not shown, as what it
      * reports is not what it delivers.
      */
-    fun line(state: ChargeState, usb: UsbLink, detailed: Boolean): String? {
+    fun line(state: ChargeState, usb: UsbLink, details: Set<ChargeDetail>): String? {
         if (!state.plugged) return null
         // SystemUI tells the battery's own warnings; the port's it does not.
         state.warning?.let { return if (it.fromPort) it.text else null }
-        if (!detailed) return null
+        val usbShown = ChargeDetail.USB in details
         return listOfNotNull(
             // Measured power only: with no current reading, [ChargeState.watts] is the charger's rating.
-            watts(state.watts).takeIf { state.charging && state.amps > 0f },
-            amps(state.amps).takeIf { state.charging },
-            state.celsius?.let { "$it °C" },
-            usb.mode?.takeIf { usb.carriesData },
-            usb.mbps?.takeIf { usb.carriesData }?.let(::speed),
-            "Powering accessory".takeIf { usb.powerOut },
+            watts(state.watts).takeIf { ChargeDetail.POWER in details && state.charging && state.amps > 0f },
+            amps(state.amps).takeIf { ChargeDetail.CURRENT in details && state.charging },
+            state.celsius?.takeIf { ChargeDetail.TEMPERATURE in details }?.let { "$it °C" },
+            usb.mode?.takeIf { usbShown && usb.carriesData },
+            usb.mbps?.takeIf { usbShown && usb.carriesData }?.let(::speed),
+            "Powering accessory".takeIf { usbShown && usb.powerOut },
         ).joinToString(" · ").ifEmpty { null }
     }
 
@@ -222,14 +222,14 @@ internal class ChargeLinePacer(private val everyMs: Long) {
     private var count = 0
 
     /** The line to show at [now] (ms) for this reading; [force] shows it as it is, as after a setting changes. */
-    fun line(state: ChargeState, usb: UsbLink, detailed: Boolean, now: Long, force: Boolean = false): String? {
+    fun line(state: ChargeState, usb: UsbLink, details: Set<ChargeDetail>, now: Long, force: Boolean = false): String? {
         if (state.plugged) {
             watts += state.watts
             amps += state.amps
             count++
         }
         val mean = if (count > 0) state.copy(watts = ChargeState.tenths(watts / count), amps = ChargeState.tenths(amps / count)) else state
-        val text = ChargeText.line(mean, usb, detailed)
+        val text = ChargeText.line(mean, usb, details)
         val previous = shown
         val due = force || text == null || previous == null || now - shownAt >= everyMs || shape(text) != shape(previous)
         if (due) {

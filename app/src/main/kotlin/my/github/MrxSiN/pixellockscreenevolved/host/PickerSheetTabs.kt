@@ -137,8 +137,10 @@ internal class PickerSheetTabs(
 
     /**
      * Tightens the tabs' sides while the toolbar holds more than [ROOMY_TABS], so all five fit across it as the
-     * picker's four do: at the picker's own padding the last one ran off its end. A tab view the list binds again
-     * is tightened before it draws; each keeps its own padding in a tag, so it is put back when the count drops.
+     * picker's four do: at the picker's own padding the last one ran off its end. A tab view is tightened as the
+     * list adds it, before it is measured; each keeps its own padding in a tag, so it is put back when the count
+     * drops. Tightened only after it was laid out, as a pre-draw check that held the frame back did, a rebound tab
+     * jumped in width as the picker animated the selection, every time a tab was chosen.
      */
     private fun keepTabsFitting(list: View) {
         val list = list as? ViewGroup ?: return
@@ -146,18 +148,23 @@ internal class PickerSheetTabs(
         // Once per list: the sheet binds again over the same list as it reopens.
         if (containerId == 0 || list.getTag(containerId) == true) return
         list.setTag(containerId, true)
-        list.viewTreeObserver.addOnPreDrawListener {
+        fun fit() {
             val tight = list.childCount > ROOMY_TABS
-            var changed = false
             for (i in 0 until list.childCount) {
                 val container = list.getChildAt(i).findViewById<View>(containerId) ?: continue
                 val own = container.getTag(containerId) as? Int ?: container.paddingStart.also { container.setTag(containerId, it) }
                 val side = if (tight) (own * TIGHT_SHARE).toInt() else own
-                if (container.paddingStart == side) continue
-                container.setPaddingRelative(side, container.paddingTop, side, container.paddingBottom)
-                changed = true
+                if (container.paddingStart != side) container.setPaddingRelative(side, container.paddingTop, side, container.paddingBottom)
             }
-            !changed
+        }
+        list.setOnHierarchyChangeListener(object : ViewGroup.OnHierarchyChangeListener {
+            override fun onChildViewAdded(parent: View, child: View) = fit()
+            override fun onChildViewRemoved(parent: View, child: View) = Unit
+        })
+        // A tab removed (heard before it leaves) or one the list re-attaches without adding: never holds the frame.
+        list.viewTreeObserver.addOnPreDrawListener {
+            fit()
+            true
         }
     }
 

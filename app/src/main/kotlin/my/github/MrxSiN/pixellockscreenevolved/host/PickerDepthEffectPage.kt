@@ -9,9 +9,9 @@ import android.view.View
  * shows as it is made: the effect's switch, then its options in sections:
  *
  * - **Subject**: where the effect stands with the current lock screen photo as SystemUI reports it
- *   ([DepthStatus]), a way to have the photo's subject found again ([DepthReprocessRequest]) where the cut-out
- *   came out wrong or none was found, and to correct it by hand or pick which subjects stand in front
- *   ([DepthEditRequest]);
+ *   ([DepthStatus]), over buttons, as these are actions rather than settings: one to correct the subject by hand
+ *   or pick which subjects stand in front ([DepthEditRequest]), one to have it found again
+ *   ([DepthReprocessRequest]) where the cut-out came out wrong or none was found;
  * - **Clock layer**, **Foreground**, **Subjects** and **Readability**: the depth the clock stands at among the
  *   photo's layers ([DepthClockPlane]), what stands in front of it ([DepthLayers]), which subjects
  *   ([DepthSubjects]) and how the clock and the subject share the screen ([DepthOcclusion]);
@@ -35,19 +35,11 @@ internal class PickerDepthEffectPage(private val rows: PickerRows) {
 
         val status = rows.group(context)
         val state = rows.row(status, "", null) ?: return
-        val action = rows.row(status, "", null) ?: return
-        val edit = rows.row(status, EDIT_TITLE, EDIT_DESCRIPTION) ?: return
         status.addView(state.view)
-        status.addView(action.view)
-        status.addView(edit.view)
-        edit.view.setOnClickListener {
-            if (edit.view.isEnabled) DepthEditRequest.ask(resolver)
-        }
-        val subject = page.section(STATUS_TITLE, status)
-        action.view.setOnClickListener {
-            if (!action.view.isEnabled) return@setOnClickListener
+        val edit = pillButton(context, EDIT_TITLE, filled = true) { DepthEditRequest.ask(resolver) }
+        val action = pillButton(context, "", filled = false) {
             // A subject already found, and any edits to it, are thrown away by a reprocess: asked first.
-            if (DepthStatus.get(resolver) != DepthStatus.READY) return@setOnClickListener DepthReprocessRequest.ask(resolver)
+            if (DepthStatus.get(resolver) != DepthStatus.READY) return@pillButton DepthReprocessRequest.ask(resolver)
             android.app.AlertDialog.Builder(context)
                 .setTitle(REPROCESS_TITLE)
                 .setMessage(REPROCESS_MESSAGE)
@@ -55,7 +47,17 @@ internal class PickerDepthEffectPage(private val rows: PickerRows) {
                 .setPositiveButton(REPROCESS_CONFIRM) { _, _ -> DepthReprocessRequest.ask(resolver) }
                 .show()
         }
-
+        val buttons = android.widget.LinearLayout(context).apply {
+            val padding = PickerRows.dp(context, BUTTONS_PADDING_DP)
+            setPadding(padding, padding / 2, padding, padding)
+            val gap = PickerRows.dp(context, BUTTON_GAP_DP)
+            addView(edit, android.widget.LinearLayout.LayoutParams(0, PickerRows.dp(context, BUTTON_HEIGHT_DP), 1f).apply { marginEnd = gap })
+            addView(action, android.widget.LinearLayout.LayoutParams(0, PickerRows.dp(context, BUTTON_HEIGHT_DP), 1f))
+        }
+        status.addView(buttons)
+        // One card: the status and its buttons, not two rows.
+        status.showDividers = android.widget.LinearLayout.SHOW_DIVIDER_NONE
+        val subject = page.section(STATUS_TITLE, status)
         val plane = page.choices(PLANE_TITLE, DepthClockPlane.entries, { it.title }, { it.description }) {
             DepthClockPlane.put(resolver, it)
         }
@@ -85,11 +87,12 @@ internal class PickerDepthEffectPage(private val rows: PickerRows) {
             val text = StatusText.of(found)
             state.title.text = text.headline
             rows.describe(state, text.detail)
-            action.title.text = text.action.orEmpty()
-            rows.describe(action, text.actionDetail)
-            action.view.visibility = if (text.action == null) View.GONE else View.VISIBLE
-            rows.setEnabled(action, found != DepthStatus.FINDING)
-            edit.view.visibility = if (found == DepthStatus.READY) View.VISIBLE else View.GONE
+            action.text = text.action.orEmpty()
+            action.visibility = if (text.action == null) View.GONE else View.VISIBLE
+            action.isEnabled = found != DepthStatus.FINDING
+            action.alpha = if (action.isEnabled) 1f else UNAVAILABLE_ALPHA
+            edit.visibility = if (found == DepthStatus.READY) View.VISIBLE else View.GONE
+            buttons.visibility = if (action.visibility == View.GONE && edit.visibility == View.GONE) View.GONE else View.VISIBLE
             rows.shape(status)
             val usable = on && unavailable == null
             val shown = if (usable) View.VISIBLE else View.GONE
@@ -119,8 +122,30 @@ internal class PickerDepthEffectPage(private val rows: PickerRows) {
         page.show()
     }
 
+    /**
+     * A Material 3 button, a pill [BUTTON_HEIGHT_DP] tall: [filled] in the primary colour for the main action,
+     * otherwise tonal, in the secondary container's, as Wallpaper & style's own buttons are.
+     */
+    private fun pillButton(context: Context, label: String, filled: Boolean, onClick: () -> Unit) = android.widget.TextView(context).apply {
+        text = label
+        gravity = android.view.Gravity.CENTER
+        maxLines = 1
+        ellipsize = android.text.TextUtils.TruncateAt.END
+        setTextAppearance(android.R.style.TextAppearance_DeviceDefault_Widget_Button)
+        isAllCaps = false
+        val padding = PickerRows.dp(context, BUTTON_PADDING_DP)
+        setPadding(padding, 0, padding, 0)
+        val shape = android.graphics.drawable.GradientDrawable().apply { cornerRadius = PickerRows.dp(context, BUTTON_CORNER_DP).toFloat() }
+        val ripple = android.content.res.ColorStateList.valueOf(0x33FFFFFF)
+        background = android.graphics.drawable.RippleDrawable(ripple, shape, null)
+        rows.paint(this, if (filled) "colorPrimary" else "colorSecondaryContainer", shape::setColor)
+        rows.paint(this, if (filled) "colorOnPrimary" else "colorOnSecondaryContainer", ::setTextColor)
+        isClickable = true
+        setOnClickListener { if (isEnabled) onClick() }
+    }
+
     /** What the page says for one [DepthStatus], and the action it offers, if any. */
-    private class StatusText(val headline: String, val detail: String, val action: String? = null, val actionDetail: String? = null) {
+    private class StatusText(val headline: String, val detail: String, val action: String? = null) {
         companion object {
             fun of(status: DepthStatus): StatusText = when (status) {
                 DepthStatus.NONE -> StatusText(
@@ -131,19 +156,16 @@ internal class PickerDepthEffectPage(private val rows: PickerRows) {
                     "Detecting subject…",
                     "This can take up to 30 seconds",
                     DETECT_AGAIN,
-                    "Available when detection finishes",
                 )
                 DepthStatus.READY -> StatusText(
                     "Subject found",
-                    "Shown in front of the clock on your lock screen",
+                    "Shown in front of the clock. Edit it, or detect again if the outline looks wrong",
                     DETECT_AGAIN,
-                    "Use a more thorough pass if the outline looks wrong",
                 )
                 DepthStatus.NO_SUBJECT -> StatusText(
                     "No subject found",
-                    "Nothing in this wallpaper could be separated",
+                    "Nothing in this wallpaper could be separated. A more thorough pass may find one",
                     "Try again",
-                    "Use a more thorough pass",
                 )
             }
         }
@@ -160,7 +182,12 @@ internal class PickerDepthEffectPage(private val rows: PickerRows) {
         private const val OCCLUSION_TITLE = "Readability"
         private const val MOTION_SECTION = "Motion"
         private const val EDIT_TITLE = "Edit subject"
-        private const val EDIT_DESCRIPTION = "Add to or remove from the subject, or choose which subjects to keep"
+        private const val BUTTON_HEIGHT_DP = 40f
+        private const val BUTTON_GAP_DP = 8f
+        private const val BUTTONS_PADDING_DP = 16f
+        private const val BUTTON_CORNER_DP = 20f
+        private const val BUTTON_PADDING_DP = 16f
+        private const val UNAVAILABLE_ALPHA = 0.38f
         private const val DETECT_AGAIN = "Detect again"
         private const val REPROCESS_TITLE = "Detect subject again?"
         private const val REPROCESS_MESSAGE = "A more thorough detection runs, taking up to 30 seconds. Your edits to the subject will be lost."

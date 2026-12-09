@@ -78,6 +78,11 @@ internal class PickerPreviewSurface(
             return
         }
         setChildSurfacePackage(surface)
+        // SystemUI answers a moment after the page opens: its first preview fades in rather than popping over the wallpaper.
+        if (cleanUp == null && isShown) {
+            alpha = 0f
+            animate().alpha(1f).setDuration(FADE_IN_MS).start()
+        }
         // Two asks answered in turn: the older preview ends as the newer replaces it.
         end(cleanUp)
         cleanUp = callback
@@ -105,5 +110,6 @@ internal class PickerPreviewSurface(
         const val HEIGHT = "height"
         const val SURFACE_PACKAGE = "surface_package"
         const val CALLBACK = "callback"
+        const val FADE_IN_MS = 200L
     }
 }

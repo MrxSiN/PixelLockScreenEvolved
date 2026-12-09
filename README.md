@@ -26,8 +26,8 @@
 - **2.5D parallax:** as the phone tilts, the clock and the photo's own layers (the subject, what the depth map finds near it, and the background) move at their own depths, smoothly and as strongly as you choose. The sensor runs only while the lock screen shows and the phone moves.
 - **Always-on display:** keep the lock screen photo, in colour, greys or sparse dots of a size you choose, with a preview that shrinks as you scroll.
 - **Double tap** an empty space on the lock screen to turn the screen off.
-- **Music visualizer** (under **Lock icon**): while media plays, the lock icon on the fingerprint sensor moves with the music, around it or across the screen, as bars, a wave or a halo, with a live preview, an optional minimal icon, and pulses, ripples and a shake for fingerprint and face unlock.
-- **Charging effects** (under **Lock icon**): a Material wavy ring round the sensor filled to the battery's level, rippling faster with more power, with only what SystemUI's charging line does not say (power, current, temperature, USB mode and speed, port warnings) in one more line just above it, in its style, and a still arc on the always-on display.
+- **Music visualizer** (under **Visualizer**): while media plays, the lock icon on the fingerprint sensor moves with the music, around it or across the screen, as bars, a wave or a halo, with a live preview, an optional minimal icon, and pulses, ripples and a shake for fingerprint and face unlock.
+- **Charging effects** (under **Visualizer**): a Material wavy ring round the sensor filled to the battery's level, rippling faster with more power, with only what SystemUI's charging line does not say (power, current, temperature, USB mode and speed, each its own switch, and port warnings) in one more line just above it, in its style, and a still arc on the always-on display.
 - **Compatibility & diagnostics:** every host member checked on the phone before anything installs, per-feature fallbacks, and Safe Mode after repeated crashes.
 
 Every setting in detail: [features](docs/features.md).

@@ -255,15 +255,16 @@ internal class StepSlider(context: Context, private val stops: Int, initial: Int
 
 /**
  * A stepped setting in a card of the picker's own: its title, and the name of the stop it is on, over a
- * [StepSlider], with what each end means under it and [top], such as a preview, above everything.
+ * [StepSlider], with what each end means under it where [low] and [high] are given, and [top], such as a preview,
+ * above everything.
  */
 internal class StepSliderCard(
     rows: PickerRows,
     context: Context,
     title: String,
     private val labels: List<String>,
-    low: String,
-    high: String,
+    low: String?,
+    high: String?,
     initial: Int,
     top: View? = null,
 ) {
@@ -283,8 +284,10 @@ internal class StepSliderCard(
         }
         val ends = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
-            addView(text(context, low, END_SP, REGULAR), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-            addView(text(context, high, END_SP, REGULAR).apply { gravity = android.view.Gravity.END })
+            if (low != null && high != null) {
+                addView(text(context, low, END_SP, REGULAR), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                addView(text(context, high, END_SP, REGULAR).apply { gravity = android.view.Gravity.END })
+            }
         }
         if (top != null) addView(top)
         addView(heading, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {

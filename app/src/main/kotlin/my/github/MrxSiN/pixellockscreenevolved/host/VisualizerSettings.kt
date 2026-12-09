@@ -71,7 +71,7 @@ internal enum class VisualizerColor(val value: Int, val title: String, val descr
  * One of the visualizer's stepped settings: a stop from 0 to [STOPS] - 1, the middle by default, read back
  * clamped, as anything that can write secure settings could store any number.
  */
-internal class VisualizerStep(key: String, val title: String, val labels: List<String>, val low: String, val high: String) {
+internal class VisualizerStep(key: String, val title: String, val labels: List<String>) {
     val setting = SecureIntSetting(key, STOPS / 2)
 
     fun get(resolver: ContentResolver): Int = setting.get(resolver).coerceIn(0, STOPS - 1)
@@ -85,23 +85,23 @@ internal class VisualizerStep(key: String, val title: String, val labels: List<S
 
         val SIZE = VisualizerStep(
             "pixel_lock_screen_evolved_visualizer_size", "Size",
-            listOf("Smallest", "Small", "Medium", "Large", "Largest"), "Close to the icon", "Reaches further",
+            listOf("Smallest", "Small", "Medium", "Large", "Largest"),
         )
         val THICKNESS = VisualizerStep(
             "pixel_lock_screen_evolved_visualizer_thickness", "Thickness",
-            listOf("Hairline", "Thin", "Medium", "Thick", "Bold"), "Finer", "Bolder",
+            listOf("Hairline", "Thin", "Medium", "Thick", "Bold"),
         )
         val SPACING = VisualizerStep(
             "pixel_lock_screen_evolved_visualizer_spacing", "Spacing",
-            listOf("Tightest", "Tight", "Medium", "Loose", "Loosest"), "More bars", "Fewer bars",
+            listOf("Tightest", "Tight", "Medium", "Loose", "Loosest"),
         )
         val SENSITIVITY = VisualizerStep(
             "pixel_lock_screen_evolved_visualizer_sensitivity", "Sensitivity",
-            listOf("Lowest", "Low", "Medium", "High", "Highest"), "Calmer", "Livelier",
+            listOf("Lowest", "Low", "Medium", "High", "Highest"),
         )
         val SMOOTHING = VisualizerStep(
             "pixel_lock_screen_evolved_visualizer_smoothing", "Smoothing",
-            listOf("Snappiest", "Snappy", "Balanced", "Smooth", "Smoothest"), "Follows every beat", "Flows",
+            listOf("Snappiest", "Snappy", "Balanced", "Smooth", "Smoothest"),
         )
         val all = listOf(SIZE, THICKNESS, SPACING, SENSITIVITY, SMOOTHING)
     }
@@ -112,6 +112,23 @@ internal object ChargingEffectsSetting : SecureSwitch("pixel_lock_screen_evolved
 
 /** Whether a line over the charging ring tells the watts and the USB link, which SystemUI's own charging line does not. */
 internal object ChargingDetailsSetting : SecureSwitch("pixel_lock_screen_evolved_charging_details", onByDefault = true)
+
+/** Each figure the charging line can tell ([ChargeText.line]), each on until turned off. */
+internal enum class ChargeDetail(key: String, val title: String, val example: String) {
+    POWER("power", "Power", "18 W"),
+    CURRENT("current", "Current", "2.1 A"),
+    TEMPERATURE("temperature", "Battery temperature", "31 °C"),
+    USB("usb", "USB connection", "File transfer · 5 Gbps"),
+    ;
+
+    val setting = SecureSwitch("pixel_lock_screen_evolved_charging_detail_$key", onByDefault = true)
+
+    companion object {
+        /** The figures the line tells now: none while it is off ([ChargingDetailsSetting]). */
+        fun shown(resolver: ContentResolver): Set<ChargeDetail> =
+            if (!ChargingDetailsSetting.isOn(resolver)) emptySet() else entries.filterTo(java.util.EnumSet.noneOf(ChargeDetail::class.java)) { it.setting.isOn(resolver) }
+    }
+}
 
 /** Whether the always-on display shows the charge too: a thin, still arc at the level, without words. */
 internal object ChargingAodSetting : SecureSwitch("pixel_lock_screen_evolved_charging_aod", onByDefault = true)

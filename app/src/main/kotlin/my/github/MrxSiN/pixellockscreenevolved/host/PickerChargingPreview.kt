@@ -31,7 +31,7 @@ internal class PickerChargingPreview(context: Context) : View(context) {
     private val started = SystemClock.uptimeMillis()
     private var lastFrame = 0L
     private var phase = 0f
-    private var detailed = false
+    private var line: String? = null
     private var aodOn = false
 
     /** Whether the always-on display is previewed. */
@@ -45,7 +45,8 @@ internal class PickerChargingPreview(context: Context) : View(context) {
         plugged = true, level = batteryLevel(context), charging = true, full = false, watts = SAMPLE_WATTS,
         warning = null, amps = SAMPLE_AMPS, celsius = SAMPLE_CELSIUS,
     )
-    private val line = ChargeText.line(state, UsbLink.NONE, detailed = true)
+    /** A sample USB link, so the USB detail shows as it would. */
+    private val usb = UsbLink("File transfer", SAMPLE_MBPS, false)
     private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.WHITE
         textAlign = Paint.Align.CENTER
@@ -63,7 +64,7 @@ internal class PickerChargingPreview(context: Context) : View(context) {
 
     /** Takes the settings as they stand now. */
     fun read(resolver: ContentResolver) {
-        detailed = ChargingDetailsSetting.isOn(resolver)
+        line = ChargeText.line(state, usb, ChargeDetail.shown(resolver))
         aodOn = ChargingAodSetting.isOn(resolver)
         invalidate()
     }
@@ -88,7 +89,12 @@ internal class PickerChargingPreview(context: Context) : View(context) {
         icon.draw(canvas, cx, cy, radius)
         painter.ring(canvas, cx, cy, ring, state, 1f, fill, phase, (now - started) / 1000f, aod = false)
         painter.ripple(canvas, cx, cy, ring, connecting)
-        if (detailed && line != null) canvas.drawText(line, cx, height - TEXT_BOTTOM_DP * density, text)
+        line?.let {
+            // Every detail on is a long line: narrowed to fit rather than cut at the card's edges.
+            val fit = ((width - 2 * TEXT_SIDE_DP * density) / text.measureText(it)).coerceAtMost(1f)
+            text.textScaleX = fit
+            canvas.drawText(it, cx, height - TEXT_BOTTOM_DP * density, text)
+        }
         if (isShown) postInvalidateOnAnimation()
     }
 
@@ -102,6 +108,8 @@ internal class PickerChargingPreview(context: Context) : View(context) {
         const val SAMPLE_WATTS = 18f
         const val SAMPLE_AMPS = 2.1f
         const val SAMPLE_CELSIUS = 31
+        const val SAMPLE_MBPS = 5000
+        const val TEXT_SIDE_DP = 16f
 
         /** The phone's battery level now, 0 to 1; half where it cannot be read. */
         fun batteryLevel(context: Context): Float {

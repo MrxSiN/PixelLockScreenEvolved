@@ -45,7 +45,7 @@ internal class PickerAlwaysOnDisplayPage(private val rows: PickerRows) {
         var brightnessStop = AodBrightness.get(resolver)
         var cellStop = AodDotDensity.get(resolver)
         lateinit var refresh: () -> Unit
-        val battery = PickerPreviewTabs(context, rows, listOf(NORMAL, LOW_BATTERY)) {
+        val battery = PickerSegmented(context, rows, listOf(NORMAL, LOW_BATTERY)) {
             batteryLow = it == 1
             refresh()
         }

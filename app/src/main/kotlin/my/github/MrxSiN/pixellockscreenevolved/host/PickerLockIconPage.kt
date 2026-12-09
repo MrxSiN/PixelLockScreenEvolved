@@ -4,7 +4,7 @@ import android.content.ContentResolver
 import android.content.Context
 
 /**
- * Wallpaper & style's Lock icon page: what the lock icon on the fingerprint sensor shows beyond the stock icon, one
+ * Wallpaper & style's Visualizer page: what the lock icon on the fingerprint sensor shows beyond the stock icon, one
  * row each with its switch, opening its own page: the Music visualizer ([PickerVisualizerPage]) and Charging effects
  * ([PickerChargingPage]). Both draw on the same icon and share its look, so they sit together, one entry in the
  * Lock screen list.
@@ -39,7 +39,7 @@ internal class PickerLockIconPage(private val rows: PickerRows) {
     }
 
     companion object {
-        const val TITLE = "Lock icon"
+        const val TITLE = "Visualizer"
 
         /** What the Lock screen list says of the lock icon: which of its effects are on. */
         fun summary(resolver: ContentResolver): String {

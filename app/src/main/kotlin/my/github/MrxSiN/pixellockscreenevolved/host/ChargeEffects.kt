@@ -38,7 +38,7 @@ internal class ChargeEffects(
     /** Whether the effects are on, so the view knows to listen for the screen. */
     var enabled = false
         private set
-    private var detailed = true
+    private var details: Set<ChargeDetail> = ChargeDetail.entries.toSet()
     private var onAod = true
     private var dozing = false
     private var primed = false
@@ -58,11 +58,11 @@ internal class ChargeEffects(
 
     fun readSettings() {
         enabled = ChargingEffectsSetting.isOn(resolver)
-        detailed = ChargingDetailsSetting.isOn(resolver)
+        details = ChargeDetail.shown(resolver)
         onAod = ChargingAodSetting.isOn(resolver)
         if (enabled) {
             watcher.start()
-            say(pacer.line(state, watcher.usb, detailed, SystemClock.uptimeMillis(), force = true))
+            say(pacer.line(state, watcher.usb, details, SystemClock.uptimeMillis(), force = true))
             keepLive()
         } else {
             detach()
@@ -102,7 +102,7 @@ internal class ChargeEffects(
         }
         primed = true
         state = new
-        say(pacer.line(new, usb, detailed, now))
+        say(pacer.line(new, usb, details, now))
         keepLive()
         invalidate()
     }

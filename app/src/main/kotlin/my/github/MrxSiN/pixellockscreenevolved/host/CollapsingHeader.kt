@@ -13,7 +13,7 @@ import kotlin.math.roundToInt
  * A page's pinned preview ([PickerPage.pinPreview]), [fullHeight] tall, that shrinks as the page scrolls under it
  * ([collapse]), as Wallpaper & style's own previews shrink: the [preview] in [holder] is scaled down about its top
  * middle rather than laid out again, so SystemUI's preview surface in it keeps its size, while the [fixed] pixels of
- * the holder that are not the preview (its tabs above, its gap below) keep theirs. Only the part the header still
+ * the holder that are not the preview (its gap below) keep theirs, and [beside] it stays centred on what is shown. Only the part the header still
  * covers draws and takes touches. Nothing under it moves while it shrinks: the page's content is padded by
  * [fullHeight] and scrolls up exactly as the header gives way.
  */
@@ -22,6 +22,7 @@ internal class CollapsingHeader(
     context: Context,
     holder: View,
     private val preview: View,
+    private val beside: View?,
     private val fixed: Int,
     private val fullHeight: Int,
 ) : FrameLayout(context) {
@@ -56,6 +57,7 @@ internal class CollapsingHeader(
         preview.pivotY = 0f
         preview.scaleX = scale
         preview.scaleY = scale
+        beside?.translationY = (shown - fullHeight) / 2f
         shownArea.set(0, 0, width, shown)
         clipBounds = shownArea
     }

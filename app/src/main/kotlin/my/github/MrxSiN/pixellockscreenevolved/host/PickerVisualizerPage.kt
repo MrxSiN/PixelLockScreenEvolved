@@ -3,14 +3,15 @@ package my.github.MrxSiN.pixellockscreenevolved.host
 import android.content.ContentResolver
 import android.view.View
 import android.view.ViewGroup
-import android.widget.LinearLayout
 
 /**
- * The Music visualizer page, opened from the Lock icon page ([PickerLockIconPage]), under a pinned live preview ([PickerVisualizerPreview]) that stays in
+ * The Music visualizer page, opened from the Visualizer page ([PickerLockIconPage]), under a pinned live preview ([PickerVisualizerPreview]) that stays in
  * view as the page scrolls, so each change shows without scrolling back: the switch ([VisualizerSetting]), then,
- * while it is on, where it runs ([VisualizerLayout]), how it draws ([VisualizerStyle]), its colour
- * ([VisualizerColor]), whether the icon goes minimal ([VisualizerMinimalIcon]) and its size, thickness, spacing,
- * sensitivity and smoothing ([VisualizerStep]). The preview and SystemUI both follow each change at once.
+ * while it is on, where it runs ([VisualizerLayout]), how it draws ([VisualizerStyle]) and its shape beside that
+ * (size, thickness and, where the style draws apart lines, spacing), its colour ([VisualizerColor]), how it responds
+ * to the music (sensitivity and smoothing: [VisualizerStep]), and the lock icon's display ([VisualizerMinimalIcon],
+ * [VisualizerAodSetting]). Each group of sliders is one card, as the picker groups its rows. The preview and SystemUI
+ * both follow each change at once.
  */
 internal class PickerVisualizerPage(private val rows: PickerRows) {
 
@@ -19,9 +20,6 @@ internal class PickerVisualizerPage(private val rows: PickerRows) {
         val context = parent.content.context
         val resolver = context.contentResolver
         val page = parent.subpage(TITLE, onClosed)
-        fun matchWidth(bottom: Float) = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-            bottomMargin = PickerRows.dp(context, bottom)
-        }
 
         val preview = PickerVisualizerPreview(context)
         // Already small: it stays whole as the page scrolls.
@@ -35,9 +33,34 @@ internal class PickerVisualizerPage(private val rows: PickerRows) {
         val toggle = rows.switchAtEnd(switchRow, VisualizerSetting.isOn(resolver)) { VisualizerSetting.set(resolver, it) }
         rows.setEnabled(switchRow, unavailable == null)
 
+        /** One card of [steps]' sliders, each named with the stop it is on. */
+        fun sliders(title: String, steps: List<VisualizerStep>): Pair<PickerPage.Section, Map<VisualizerStep, View>> {
+            val group = rows.group(context)
+            val views = steps.associateWith { step ->
+                val card = StepSliderCard(rows, context, step.title, step.labels, null, null, step.get(resolver))
+                // The name follows every stop the finger crosses; the setting, and so the preview and the lock screen, the one let go on.
+                card.slider.onStop = card::show
+                card.slider.onChosen = { step.put(resolver, it) }
+                page.keep(step.observe(resolver) {
+                    val stored = step.get(resolver)
+                    if (!card.slider.isDragging && stored != card.slider.stop) {
+                        card.slider.moveTo(stored, animate = true)
+                        card.show(stored)
+                    }
+                    preview.read(resolver)
+                })
+                group.addView(card.view)
+                card.view
+            }
+            rows.shape(group)
+            return page.section(title, group) to views
+        }
+
         val layouts = page.choices(LAYOUT_TITLE, VisualizerLayout.entries, { it.title }, { it.description }) { VisualizerLayout.put(resolver, it) }
         val styles = page.choices(STYLE_TITLE, VisualizerStyle.entries, { it.title }, { it.description }) { VisualizerStyle.put(resolver, it) }
+        val (shape, shapeSliders) = sliders(SHAPE_TITLE, listOf(VisualizerStep.SIZE, VisualizerStep.THICKNESS, VisualizerStep.SPACING))
         val colors = page.choices(COLOR_TITLE, VisualizerColor.entries, { it.title }, { it.description }) { VisualizerColor.put(resolver, it) }
+        val (response, _) = sliders(RESPONSE_TITLE, listOf(VisualizerStep.SENSITIVITY, VisualizerStep.SMOOTHING))
 
         val iconGroup = rows.group(context)
         val minimalRow = rows.row(iconGroup, MINIMAL_TITLE, MINIMAL_DESCRIPTION) ?: return
@@ -49,23 +72,6 @@ internal class PickerVisualizerPage(private val rows: PickerRows) {
         val minimalSwitch = rows.switchAtEnd(minimalRow, VisualizerMinimalIcon.isOn(resolver)) { VisualizerMinimalIcon.set(resolver, it) }
         val aodSwitch = rows.switchAtEnd(aodRow, VisualizerAodSetting.isOn(resolver)) { VisualizerAodSetting.set(resolver, it) }
 
-        val cards = VisualizerStep.all.map { step ->
-            StepSliderCard(rows, context, step.title, step.labels, step.low, step.high, step.get(resolver)).also { card ->
-                // The name follows every stop the finger crosses; the setting, and so the preview and the lock screen, the one let go on.
-                card.slider.onStop = card::show
-                card.slider.onChosen = { step.put(resolver, it) }
-                card.view.layoutParams = matchWidth(CARD_GAP_DP)
-                page.keep(step.observe(resolver) {
-                    val stored = step.get(resolver)
-                    if (!card.slider.isDragging && stored != card.slider.stop) {
-                        card.slider.moveTo(stored, animate = true)
-                        card.show(stored)
-                    }
-                    preview.read(resolver)
-                })
-            }
-        }
-        val tuning = page.section(TUNING_TITLE, *cards.map { it.view }.toTypedArray())
         page.resetRow(TITLE, listOf(
             VisualizerLayout.setting, VisualizerStyle.setting, VisualizerColor.setting, VisualizerMinimalIcon, VisualizerAodSetting,
         ) + VisualizerStep.all.map { it.setting })
@@ -81,7 +87,13 @@ internal class PickerVisualizerPage(private val rows: PickerRows) {
             styles.render(VisualizerStyle.get(resolver), shown)
             colors.render(VisualizerColor.get(resolver), shown)
             icon.shown = shown == View.VISIBLE
-            tuning.shown = shown == View.VISIBLE
+            shape.shown = shown == View.VISIBLE
+            response.shown = shown == View.VISIBLE
+            // Spacing parts the bars, and a horizontal halo's lines; the other styles draw nothing apart.
+            val style = VisualizerStyle.get(resolver)
+            val spaced = style == VisualizerStyle.BARS || (style == VisualizerStyle.HALO && VisualizerLayout.get(resolver) == VisualizerLayout.HORIZONTAL)
+            shapeSliders.getValue(VisualizerStep.SPACING).visibility = if (spaced) View.VISIBLE else View.GONE
+            rows.shape(shapeSliders.values.first().parent as ViewGroup)
             preview.read(resolver)
         }
         listOf(VisualizerSetting, VisualizerMinimalIcon, VisualizerAodSetting).forEach { page.keep(it.observe(resolver, ::render)) }
@@ -103,9 +115,9 @@ internal class PickerVisualizerPage(private val rows: PickerRows) {
         private const val MINIMAL_DESCRIPTION = "The circle fades and the lock shrinks. Both come back for fingerprint and face unlock"
         private const val AOD_TITLE = "On always-on display"
         private const val AOD_DESCRIPTION = "A dim, still visualizer while music plays"
-        private const val TUNING_TITLE = "Tuning"
+        private const val SHAPE_TITLE = "Shape"
+        private const val RESPONSE_TITLE = "Response"
         private const val PREVIEW_HEIGHT_DP = 220f
-        private const val CARD_GAP_DP = 2f
 
         /** What the Lock screen list says of the visualizer: "Circular · Bars · Wallpaper", or that it is off. */
         fun summary(resolver: ContentResolver): String = if (VisualizerSetting.isOn(resolver)) {

@@ -16,7 +16,7 @@ internal class PickerAtAGlancePage(private val rows: PickerRows) {
         val resolver = context.contentResolver
         val page = PickerPage(context, rows, TITLE, onClosed)
         val preview = PickerGlancePreview(context)
-        val shownOn = PickerPreviewTabs(context, rows, listOf(LOCK, AOD)) { preview.dozing = it == 1 }
+        val shownOn = PickerSegmented(context, rows, listOf(LOCK, AOD)) { preview.dozing = it == 1 }
         page.pinPreview(preview, shownOn.view)
 
         page.content.addView(rows.sectionTitle(context, HEADING))
@@ -59,7 +59,7 @@ internal class PickerAtAGlancePage(private val rows: PickerRows) {
         const val TITLE = "At a Glance"
         private const val HEADING = "With large clocks"
         private const val LOCK = "Lock screen"
-        private const val AOD = "Always-on display"
+        private const val AOD = "Always-on"
         private const val LOCK_TITLE = "Hide on lock screen"
         private const val LOCK_DESCRIPTION = "The large clock stands alone, and notifications move up under it"
         private const val AOD_TITLE = "Hide on always-on display"
