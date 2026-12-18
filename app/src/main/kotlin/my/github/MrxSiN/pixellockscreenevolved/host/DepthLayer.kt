@@ -253,7 +253,9 @@ internal class DepthLayer(
         if (inPreview && !inModulePreview) AndroidLogger.info("Depth effect shown in a Depth effect preview (subject ${cutout != null})")
         inModulePreview = inPreview
         val picture = if (previewing) preview else cutout
-        if (picture == null || !(previewing || inModulePreview || faceView.isInNotificationShade())) {
+        // Over the album art ([NowPlayingBackdrop]) the subject's hole would show the art, so the clock stands whole.
+        val overArt = NowPlayingBackdrop.covering && !previewing && !inModulePreview
+        if (picture == null || overArt || !(previewing || inModulePreview || faceView.isInNotificationShade())) {
             follow(0f)
             detach()
             return

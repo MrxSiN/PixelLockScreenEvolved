@@ -41,8 +41,6 @@ internal class LockIconVisualizer(
     private lateinit var iconType: Class<*>
     private var badge: java.lang.reflect.Field? = null
     private var glyph: java.lang.reflect.Field? = null
-    private var windowViews: Method? = null
-    private var windowManager: Any? = null
     private var indication: IndicationLine.Api? = null
 
     // Posted from hooks, often (a face being looked for reports many times a second): made once, not per call.
@@ -82,7 +80,7 @@ internal class LockIconVisualizer(
     /** Puts a ring on each lock screen icon that has none of this code's own; posted ([adopt]), so outside any hook's guard. */
     private fun adoptIcons() {
         if (rings.any { it.isAttachedToWindow }) return
-        for (root in windowViews()) {
+        for (root in WindowRoots.all()) {
             if (!root.isInNotificationShade()) continue
             icons(root) { icon ->
                 val children = (0 until icon.childCount).map(icon::getChildAt)
@@ -103,24 +101,13 @@ internal class LockIconVisualizer(
         if (view is ViewGroup) for (i in 0 until view.childCount) icons(view.getChildAt(i), found)
     }
 
-    /** The process's window roots, through `WindowManagerGlobal`, looked up the first time only. */
-    @Suppress("UNCHECKED_CAST")
-    private fun windowViews(): List<View> {
-        val method = windowViews ?: Class.forName(WINDOW_MANAGER_GLOBAL).let { global ->
-            windowManager = global.getMethod("getInstance").invoke(null)
-            global.getMethod("getWindowViews").also { windowViews = it }
-        }
-        // A copy already: getWindowViews hands out a new list.
-        return method.invoke(windowManager) as? List<View> ?: emptyList()
-    }
-
-    private companion object {
+    companion object {
+        /** SystemUI's lock icon, on the fingerprint sensor; the large media player ends above it ([LockScreenLargePlayer]). */
         const val ICON_VIEW = "com.android.systemui.keyguard.ui.view.DeviceEntryIconView"
-        const val FINGERPRINT_RECEIVER = "android.hardware.fingerprint.FingerprintManager\$FingerprintServiceReceiver"
-        const val FACE_RECEIVER = "android.hardware.face.FaceManager\$FaceServiceReceiver"
-        const val WINDOW_MANAGER_GLOBAL = "android.view.WindowManagerGlobal"
+        private const val FINGERPRINT_RECEIVER = "android.hardware.fingerprint.FingerprintManager\$FingerprintServiceReceiver"
+        private const val FACE_RECEIVER = "android.hardware.face.FaceManager\$FaceServiceReceiver"
 
         /** `FINGERPRINT_ERROR_LOCKOUT` and `_LOCKOUT_PERMANENT`, and the same codes for face. */
-        val LOCKOUTS = setOf(7, 9)
+        private val LOCKOUTS = setOf(7, 9)
     }
 }

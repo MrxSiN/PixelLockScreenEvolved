@@ -40,4 +40,17 @@ class VisualizerPainterTest {
         envelope.step(dt = 90f, smoothing = balanced, duck = 0f)
         assertTrue(envelope.levels[0] < 0.2f)
     }
+
+    @Test
+    fun successBringsTheFullIconBackButLeavesTheMusicForItsBurst() {
+        val steps = UnlockSteps()
+        steps.hear(UnlockStep.SUCCEEDED, now = 1_000L)
+        assertEquals(1f, steps.duck(1_000L), 0f)
+        assertEquals(0f, steps.quiet(1_000L), 0f)
+        assertTrue(steps.active(1_500L))
+        assertTrue(!steps.active(1_000L + VisualizerPainter.SUCCESS_MS))
+
+        steps.hear(UnlockStep.FAILED, now = 3_000L)
+        assertEquals(1f, steps.quiet(3_000L), 0f)
+    }
 }

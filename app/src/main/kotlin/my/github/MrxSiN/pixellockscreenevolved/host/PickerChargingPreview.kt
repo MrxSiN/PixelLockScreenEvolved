@@ -19,13 +19,16 @@ import android.view.ViewOutlineProvider
  * The Charging effects page's live preview: the lock icon with the charge ring round it, drawn by the lock screen's
  * own [ChargePainter], at the phone's own battery level, plugged in over and over so the ring's fill and ripple can
  * be seen; with the detailed line under it where that is on ([ChargingDetailsSetting]), and as the always-on display
- * draws it, a thin still arc, where [dozing]. The power and readings in the line are made up: Wallpaper & style is not
+ * draws it, a thin still arc, where [dozing]. A tap plays the unlock's success round the ring, a long press its
+ * failure, drawn by the music visualizer's own [VisualizerPainter] as on the lock screen. The power and readings in the line are made up: Wallpaper & style is not
  * charging the phone. It runs only while shown.
  */
 @SuppressLint("ViewConstructor")
 internal class PickerChargingPreview(context: Context) : View(context) {
 
     private val painter = ChargePainter(context)
+    private val stepsPainter = VisualizerPainter(context)
+    private val steps = UnlockSteps()
     private val icon = PreviewLockIcon()
     private val density = resources.displayMetrics.density
     private val started = SystemClock.uptimeMillis()
@@ -65,10 +68,20 @@ internal class PickerChargingPreview(context: Context) : View(context) {
             override fun getOutline(view: View, outline: Outline) = outline.setRoundRect(0, 0, view.width, view.height, CORNER_DP * density)
         }
         contentDescription = DESCRIPTION
+        setOnClickListener {
+            steps.hear(UnlockStep.SUCCEEDED, SystemClock.uptimeMillis())
+            invalidate()
+        }
+        setOnLongClickListener {
+            steps.hear(UnlockStep.FAILED, SystemClock.uptimeMillis())
+            invalidate()
+            true
+        }
     }
 
     /** Takes the settings as they stand now. */
     fun read(resolver: ContentResolver) {
+        stepsPainter.read(resolver)
         line = ChargeText.line(state, usb, ChargeDetail.shown(resolver))
         fitLine()
         aodOn = ChargingAodSetting.isOn(resolver)
@@ -120,9 +133,15 @@ internal class PickerChargingPreview(context: Context) : View(context) {
         val connecting = ((now - started) % CYCLE_MS).toFloat() / ChargePainter.CONNECT_MS
         phase = (phase + dt / 1000f * (ChargePainter.WAVE_REST + ChargePainter.WAVE_POWER * SAMPLE_WATTS / ChargePainter.FULL_POWER_W)) % Moments.TURN
         val fill = if (connecting < 1f) 1f - (1f - connecting).let { it * it * it } else 1f
+        steps.apply(stepsPainter, now)
+        val burst = VisualizerPainter.burstSeconds(stepsPainter.ripple)
         icon.draw(canvas, cx, cy, radius)
-        painter.ring(canvas, cx, cy, ring, state, 1f, fill, phase, (now - started) / 1000f, aod = false)
+        painter.ring(
+            canvas, cx, cy, ring + radius * VisualizerPainter.burstThrow(burst), state, VisualizerPainter.burstLeft(burst),
+            fill, phase, (now - started) / 1000f, aod = false,
+        )
         painter.ripple(canvas, cx, cy, ring, connecting)
+        stepsPainter.drawSteps(canvas, cx, cy, radius, ring)
         line?.let { canvas.drawText(it, cx, height - TEXT_BOTTOM_DP * density, text) }
     }
 

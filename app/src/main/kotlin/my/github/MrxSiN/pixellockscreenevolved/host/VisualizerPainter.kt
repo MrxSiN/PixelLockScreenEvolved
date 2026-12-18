@@ -38,9 +38,10 @@ import my.github.MrxSiN.pixellockscreenevolved.motion.SystemMotion
  *   narrowing at the screen's edge.
  *
  * The bass stands nearest the top of the sensor (or nearest it, in rows). Arriving, the music rises from the top
- * down both sides; leaving, it sinks the same way ([presence] in [draw]). Unlock steps play over it: a breathing ring
- * while a finger or a face is checked ([pulse]), one ripple out on success ([ripple]), a shake in the error colour
- * on failure ([shake]). Nothing is allocated per frame: a gradient only when the geometry it spans moves.
+ * down both sides; leaving, it sinks the same way ([presence] in [draw]). Unlock steps play over it: a scalloped
+ * ring that breathes while a finger or a face is checked ([pulse]), a burst on success ([ripple], [burst]), a shake
+ * in the error colour on failure ([shake]). Nothing is allocated per frame: a gradient only when the geometry it
+ * spans moves.
  */
 internal class VisualizerPainter(context: Context) {
 
@@ -89,6 +90,9 @@ internal class VisualizerPainter(context: Context) {
     private var wavePhase = 0f
     private lateinit var source: FloatArray
 
+    /** Seconds into the success burst this frame, or below 0 when none plays. */
+    private var burstSeconds = -1f
+
     /** Takes the look chosen in Wallpaper & style. */
     fun read(resolver: ContentResolver) {
         layout = VisualizerLayout.get(resolver)
@@ -130,6 +134,7 @@ internal class VisualizerPainter(context: Context) {
         val edge = halfWidth - stroke
         val span = if (layout == VisualizerLayout.HORIZONTAL) lerp(edge, min(edge, rowStart() + radius + reach), ambient) else edge
         if (ambient < 1f) shaders(span)
+        burst(radius)
 
         canvas.save()
         if (ambient == 0f && shake in 0f..1f && !SystemMotion.isReduced) {
@@ -276,26 +281,71 @@ internal class VisualizerPainter(context: Context) {
         }
     }
 
-    /** A finger or a face being checked: the ring breathes. Success: one ripple out. Failure: an error ring as it shakes. */
+    /**
+     * Success: the music eases out a little from the icon as it fades, then grows back out of it. Moves the whole
+     * drawing, so every layout and style does the same. A larger burst, a thrown spring with a bloom and scalloped
+     * rings round it, read as too big and cheap on the phone; this is all of it now.
+     */
+    private fun burst(radius: Float) {
+        burstSeconds = if (ambient == 0f) burstSeconds(ripple) else -1f
+        val s = burstSeconds
+        if (s < 0f) return
+        inner += radius * burstThrow(s)
+        val left = burstLeft(s)
+        fade *= left
+        if (s >= RETURN_S) reach *= left
+    }
+
+    /**
+     * The unlock steps' shapes alone ([unlockSteps]) round a ring at [ring] about ([centreX], [centreY]), an icon
+     * [radius] across: for the charging ring, which bursts the same way ([burstThrow], [burstLeft]).
+     */
+    fun drawSteps(canvas: Canvas, centreX: Float, centreY: Float, radius: Float, ring: Float) {
+        cx = centreX
+        cy = centreY
+        inner = ring
+        presence = 1f
+        ambient = 0f
+        burstSeconds = burstSeconds(ripple)
+        canvas.save()
+        if (shake in 0f..1f && !SystemMotion.isReduced) {
+            canvas.translate(sin(shake * SHAKE_TURNS * 2 * PI.toFloat()) * (1f - shake) * SHAKE_DP * density, 0f)
+        }
+        unlockSteps(canvas, radius)
+        canvas.restore()
+    }
+
+    /**
+     * A finger or a face being checked: a ring of soft scallops round the sensor, Material's cookie shape, that
+     * breathes out of a circle and back and turns a little. Success: a tonal bloom swells out on a spring while two
+     * scalloped rings, one inside the other, open out and turn opposite ways as they fade. Failure: an error ring as
+     * it shakes.
+     */
     private fun unlockSteps(canvas: Canvas, radius: Float) {
         paint.shader = null
-        paint.strokeWidth = PULSE_DP * density
         if (pulse in 0f..1f) {
+            val breath = sin(PI.toFloat() * pulse)
+            paint.style = Paint.Style.STROKE
+            paint.strokeWidth = PULSE_DP * density
             paint.color = accent
-            paint.alpha = (255 * presence * (1f - pulse) * sin(PI.toFloat() * min(1f, pulse * 4f + 0.25f))).toInt().coerceIn(0, 255)
-            canvas.drawCircle(cx, cy, inner, paint)
-        }
-        if (ripple in 0f..1f) {
-            val eased = 1f - (1f - ripple).pow(3)
-            paint.color = if (color == VisualizerColor.WHITE) Color.WHITE else accent
-            paint.alpha = (255 * presence * (1f - ripple)).toInt()
-            canvas.drawCircle(cx, cy, inner + radius * (RIPPLE_REACH - 1f) * eased, paint)
+            paint.alpha = (255 * presence * min(1f, pulse * 6f) * (1f - pulse * pulse)).toInt().coerceIn(0, 255)
+            scallops(inner * (1f + PULSE_SWELL * breath), COOKIE_DEPTH * breath, PULSE_TURN * pulse)
+            canvas.drawPath(path, paint)
         }
         if (shake in 0f..1f) {
+            paint.style = Paint.Style.STROKE
+            paint.strokeWidth = PULSE_DP * density
             paint.color = error
             paint.alpha = (255 * presence * (1f - shake)).toInt()
             canvas.drawCircle(cx, cy, inner, paint)
         }
+        paint.style = Paint.Style.STROKE
+    }
+
+    /** Writes into [path] a closed ring of [lobes] soft scallops [radius] round the centre, [depth] of it deep, turned [turn] radians. */
+    private fun scallops(radius: Float, depth: Float, turn: Float, lobes: Int = COOKIE_LOBES) {
+        path.wavyArc(cx, cy, radius, lobes, -lobes * turn, 0f, 2 * PI.toFloat()) { radius * depth }
+        path.close()
     }
 
     /** Sets the paint's colour, [shader] and alpha, [share] of the visualizer's; white and still on the always-on display. */
@@ -416,7 +466,39 @@ internal class VisualizerPainter(context: Context) {
         private const val WAVE_STEP_DP = 1.5f
 
         private const val PULSE_DP = 3f
-        private const val RIPPLE_REACH = 2.6f
+        private const val PULSE_SWELL = 0.12f
+        private const val PULSE_TURN = 0.5f
+
+        /** Material's cookie: soft scallops round a circle, their depth as a share of its radius. */
+        private const val COOKIE_LOBES = 9
+        private const val COOKIE_DEPTH = 0.07f
+
+        /** How long the success burst plays, in ms. */
+        const val SUCCESS_MS = 1000L
+
+        /** Seconds into the success burst at [ripple] (0 to 1 of [SUCCESS_MS]), or -1 where none plays. */
+        fun burstSeconds(ripple: Float): Float = if (ripple in 0f..1f && !SystemMotion.isReduced) ripple * SUCCESS_MS / 1000f else -1f
+
+        /** How far out what stands round the icon has eased at [s] seconds into success, as a share of the icon's radius. */
+        fun burstThrow(s: Float): Float = if (s < 0f || s >= RETURN_S) 0f else OUT_REACH * decelerate(s / OUT_S)
+
+        /** How much is left of what eased out at [s] seconds in: fading as it goes, grown back once home. */
+        fun burstLeft(s: Float): Float = when {
+            s < 0f -> 1f
+            s >= RETURN_S -> smooth((s - RETURN_S) / (SUCCESS_MS / 1000f - RETURN_S))
+            else -> 1f - decelerate(s / OUT_S)
+        }
+
+        /** Material's emphasized decelerate, near enough: quick to start, settling gently. */
+        private fun decelerate(t: Float): Float = 1f - (1f - t.coerceIn(0f, 1f)).pow(3)
+
+        /** Success: how far the music eases out, over how long, and when it grows back. */
+        private const val OUT_REACH = 0.18f
+        private const val OUT_S = 0.36f
+        private const val RETURN_S = 0.55f
+
+        /** Smoothstep of [t], clamped to 0..1. */
+        private fun smooth(t: Float): Float = t.coerceIn(0f, 1f).let { it * it * (3f - 2f * it) }
         private const val SHAKE_TURNS = 3f
         private const val SHAKE_DP = 5f
 
@@ -513,10 +595,14 @@ internal class UnlockSteps {
         painter.shake = since(now, failedAt, SHAKE_MS)
     }
 
-    fun duck(now: Long): Float = 1f - min(
-        min(since(now, acquiredAt, PULSE_MS).coerceIn(0f, 1f), since(now, succeededAt, RIPPLE_MS).coerceIn(0f, 1f)),
-        since(now, failedAt, SHAKE_MS).coerceIn(0f, 1f),
-    )
+    /** How far the full icon is brought back for a step: fully as any starts, back as it ends. */
+    fun duck(now: Long): Float = max(quiet(now), 1f - since(now, succeededAt, RIPPLE_MS).coerceIn(0f, 1f))
+
+    /**
+     * How far the music's levels give way to a step: to a check or a failure, which play on the icon itself, but not
+     * to success, whose burst throws the music itself out ([VisualizerPainter]).
+     */
+    fun quiet(now: Long): Float = 1f - min(since(now, acquiredAt, PULSE_MS).coerceIn(0f, 1f), since(now, failedAt, SHAKE_MS).coerceIn(0f, 1f))
 
     fun active(now: Long): Boolean = duck(now) > 0f
 
@@ -524,7 +610,7 @@ internal class UnlockSteps {
 
     private companion object {
         const val PULSE_MS = 520L
-        const val RIPPLE_MS = 700L
+        const val RIPPLE_MS = VisualizerPainter.SUCCESS_MS
         const val SHAKE_MS = 520L
     }
 }

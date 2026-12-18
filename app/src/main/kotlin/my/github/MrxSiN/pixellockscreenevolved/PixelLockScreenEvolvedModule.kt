@@ -41,6 +41,9 @@ import my.github.MrxSiN.pixellockscreenevolved.host.KeyguardAodPreview
 import my.github.MrxSiN.pixellockscreenevolved.host.KeyguardPreviewWallpapers
 import my.github.MrxSiN.pixellockscreenevolved.host.KeyguardSmartspacePlacement
 import my.github.MrxSiN.pixellockscreenevolved.host.LockIconVisualizer
+import my.github.MrxSiN.pixellockscreenevolved.host.EdgePulse
+import my.github.MrxSiN.pixellockscreenevolved.host.LockScreenLargePlayer
+import my.github.MrxSiN.pixellockscreenevolved.host.NowPlayingArt
 import my.github.MrxSiN.pixellockscreenevolved.host.LockWallpaperFeed
 import my.github.MrxSiN.pixellockscreenevolved.host.ParallaxWallpaper
 import my.github.MrxSiN.pixellockscreenevolved.clock.ios.IosClockFont
@@ -270,6 +273,9 @@ class PixelLockScreenEvolvedModule : XposedModule() {
                         Feature.LOCK_ICON_VISUALIZER,
                         LockIconVisualizer(hooksFor(Feature.LOCK_ICON_VISUALIZER), { faults.record(Feature.LOCK_ICON_VISUALIZER, it) }, logger),
                     ),
+                    gate.gate(Feature.NOW_PLAYING_ART, NowPlayingArt({ faults.record(Feature.NOW_PLAYING_ART, it) }, logger)),
+                    gate.gate(Feature.LARGE_MEDIA_PLAYER, LockScreenLargePlayer(hooksFor(Feature.LARGE_MEDIA_PLAYER), logger)),
+                    gate.gate(Feature.EDGE_PULSE, EdgePulse(hooksFor(Feature.EDGE_PULSE), logger) { faults.record(Feature.EDGE_PULSE, it) }),
                 )
             }
             Host.PICKER -> listOf(PickerClockPatches(hooks, hooksFor, styles, gate, moduleApplicationInfo, logger, onRegistry, reloadedRegistry))

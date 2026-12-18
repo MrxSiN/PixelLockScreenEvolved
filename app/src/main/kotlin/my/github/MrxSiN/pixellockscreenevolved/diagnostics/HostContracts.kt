@@ -7,6 +7,9 @@ import my.github.MrxSiN.pixellockscreenevolved.diagnostics.Feature.CLOCK_STYLES
 import my.github.MrxSiN.pixellockscreenevolved.diagnostics.Feature.DEPTH_EFFECT
 import my.github.MrxSiN.pixellockscreenevolved.diagnostics.Feature.DOUBLE_TAP_TO_SLEEP
 import my.github.MrxSiN.pixellockscreenevolved.diagnostics.Feature.LOCK_ICON_VISUALIZER
+import my.github.MrxSiN.pixellockscreenevolved.diagnostics.Feature.EDGE_PULSE
+import my.github.MrxSiN.pixellockscreenevolved.diagnostics.Feature.LARGE_MEDIA_PLAYER
+import my.github.MrxSiN.pixellockscreenevolved.diagnostics.Feature.NOW_PLAYING_ART
 import my.github.MrxSiN.pixellockscreenevolved.diagnostics.Feature.PICKER_CLOCKS
 import my.github.MrxSiN.pixellockscreenevolved.diagnostics.Feature.PICKER_CLOCK_POSITION
 import my.github.MrxSiN.pixellockscreenevolved.diagnostics.Feature.PICKER_CLOCK_SIZE
@@ -54,6 +57,7 @@ object HostContracts {
     private const val FINGERPRINT_SENSOR = "android.hardware.fingerprint.FingerprintSensorPropertiesInternal"
     private const val SENSOR_LOCATION = "android.hardware.biometrics.SensorLocationInternal"
     private const val ICON_VIEW = "$KEYGUARD.ui.view.DeviceEntryIconView"
+    private const val REMEDIA = "com.android.systemui.media.remedia.ui.compose"
     private const val FINGERPRINT_RECEIVER = "$FINGERPRINT_MANAGER\$FingerprintServiceReceiver"
     private const val USB_PORT_STATUS = "android.hardware.usb.UsbPortStatus"
     private const val INDICATION_TEXT = "com.android.systemui.statusbar.phone.KeyguardIndicationTextView"
@@ -221,9 +225,20 @@ object HostContracts {
 
         // Music visualizer on the lock icon: found when SystemUI sets the icon's state, among the window's views.
         contract(ICON_VIEW, method("getIconState", "$ICON_VIEW\$IconType", BOOLEAN), LOCK_ICON_VISUALIZER),
-        contract("android.view.WindowManagerGlobal", method("getWindowViews"), LOCK_ICON_VISUALIZER),
+        contract("android.view.WindowManagerGlobal", method("getWindowViews"), LOCK_ICON_VISUALIZER, NOW_PLAYING_ART, EDGE_PULSE),
         // The ring stands around the icon's circle where it can read it, around a share of the icon where not.
         optional(ICON_VIEW, Member.Field("bgView"), LOCK_ICON_VISUALIZER),
+        // The album art ends above the lock icon; without it, at a share of the screen.
+        contract("$REMEDIA.MediaKt", Member.Method("Media"), LARGE_MEDIA_PLAYER),
+        contract("$REMEDIA.MediaPresentationStyle", Member.Field("Large"), LARGE_MEDIA_PLAYER),
+        contract("$REMEDIA.Media\$Location", Member.Field("LOCKSCREEN"), LARGE_MEDIA_PLAYER),
+        // Fitting the large player above the lock icon: without these it is left as SystemUI sizes it.
+        optional("androidx.compose.foundation.layout.SizeKt", Member.Method("heightIn-VpY3zN4"), LARGE_MEDIA_PLAYER),
+        optional("androidx.compose.ui.layout.OnGloballyPositionedModifierKt", Member.Method("onGloballyPositioned"), LARGE_MEDIA_PLAYER),
+        optional("androidx.compose.ui.layout.LayoutCoordinatesKt", Member.Method("boundsInWindow"), LARGE_MEDIA_PLAYER),
+        optional("androidx.compose.ui.geometry.Rect", Member.Field("top"), LARGE_MEDIA_PLAYER),
+        optional(ICON_VIEW, null, LARGE_MEDIA_PLAYER),
+        contract("com.android.systemui.statusbar.NotificationListener", Member.Method("onNotificationPosted"), EDGE_PULSE),
         // The glyph that shrinks while the icon is minimal; without it only the circle fades.
         optional(ICON_VIEW, Member.Field("iconView"), LOCK_ICON_VISUALIZER),
         // Unlock steps; without them the ring still plays, with no pulse, ripple or shake.

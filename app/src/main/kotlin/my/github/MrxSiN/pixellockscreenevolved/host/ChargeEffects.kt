@@ -122,7 +122,7 @@ internal class ChargeEffects(
      * Draws the charge round an icon at ([cx], [cy]) whose visible circle ends at [inner], [music] whether the music
      * visualizer has the ring. True while anything moves.
      */
-    fun draw(canvas: Canvas, cx: Float, cy: Float, inner: Float, now: Long, dt: Float, music: Boolean): Boolean {
+    fun draw(canvas: Canvas, cx: Float, cy: Float, inner: Float, now: Long, dt: Float, music: Boolean, burst: Float = -1f): Boolean {
         if (!enabled) return false
         if (music) {
             // Music owns the icon immediately, including during a charging transition.
@@ -132,7 +132,9 @@ internal class ChargeEffects(
             doneAt = Moments.NEVER
             return false
         }
-        val radius = painter.ringRadius(inner)
+        // An unlock throws the ring out with the music visualizer's burst, gone as it flies.
+        val radius = painter.ringRadius(inner) + inner * VisualizerPainter.burstThrow(burst)
+        val left = VisualizerPainter.burstLeft(burst)
         val visible = state.plugged && (!dozing || onAod)
         val target = if (visible) 1f else 0f
         shown = if (dozing) target else VisualizerLevels.arrive(shown, target, dt)
@@ -149,7 +151,7 @@ internal class ChargeEffects(
 
         if (state.plugged) {
             val fill = if (connecting in 0f..1f) 1f - (1f - connecting).pow(3) else 1f
-            painter.ring(canvas, cx, cy, radius, state, shown, fill, phase, clock, dozing)
+            painter.ring(canvas, cx, cy, radius, state, shown * left, fill, phase, clock, dozing)
             painter.ripple(canvas, cx, cy, radius, connecting)
         } else if (disconnecting in 0f..1f) {
             painter.ring(canvas, cx, cy, radius, leaving, 1f - disconnecting, 1f - disconnecting * disconnecting, phase, clock, false)
@@ -159,6 +161,12 @@ internal class ChargeEffects(
         if (dozing) return false
         return state.plugged || shown != target || connecting in 0f..1f || disconnecting in 0f..1f || finishing in 0f..1f
     }
+
+    /** Whether the ring stands round the icon now, awake, for the unlock steps to play round it. */
+    val ringShown: Boolean get() = enabled && shown > 0f && !dozing
+
+    /** The radius the ring stands at round an icon whose visible circle ends at [inner]. */
+    fun ringRadius(inner: Float): Float = painter.ringRadius(inner)
 
     private fun since(now: Long, at: Long, duration: Long): Float = Moments.since(now, at, duration)
 

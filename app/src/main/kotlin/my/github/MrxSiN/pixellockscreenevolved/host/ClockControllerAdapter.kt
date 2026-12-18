@@ -1,6 +1,8 @@
 package my.github.MrxSiN.pixellockscreenevolved.host
 
+import android.app.KeyguardManager
 import android.content.Context
+import android.os.SystemClock
 import android.view.View
 
 import java.io.PrintWriter
@@ -28,6 +30,9 @@ internal class ClockControllerAdapter(
 
     private val morph = ComposedClockSizeMorph()
 
+    /** When each face was last attached, by the scene: a size change morphs only from one that has rested since. */
+    private val arrivedAt = HashMap<ClockFaceAdapter, Long>(2)
+
     /** Both faces, for whatever needs the one on screen. */
     val faces: List<ClockFaceAdapter> = listOf(large, small)
 
@@ -50,13 +55,25 @@ internal class ClockControllerAdapter(
     }
 
     /**
-     * Resizes [from] into [to] when the scene attaches [to] while [from] is still on an awake lock screen, as
-     * it does when the clock changes size ([ComposedClockSizeMorph]); otherwise [to] simply shows.
+     * Resizes [from] into [to] when the scene attaches [to] while [from] is still on an awake, locked lock
+     * screen, as it does when the clock changes size ([ComposedClockSizeMorph]); otherwise [to] simply shows.
+     *
+     * Not once the keyguard is going away: the shade pulled down during or just after an unlock attaches the
+     * small face while the large one is still on its way out, and the morph, drawn in the window's overlay,
+     * carried the clock over the shade, redrawing it every frame until the shade stopped moving.
+     *
+     * Nor from a face that has only just arrived: the shade pushed back up on the lock screen attaches the large
+     * face and, some 80 ms later, the small one, the large still sliding in from above (MEASURED), and the morph
+     * from it drew the time stretched over the shade. A clock that changes size has been resting there a while.
      */
     private fun morphOnSwap(to: ClockFaceAdapter, from: ClockFaceAdapter) {
         to.view.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
             override fun onViewAttachedToWindow(view: View) {
-                if (from.view.isShown && from.dozeFraction == 0f) morph.start(from, to) else view.transitionAlpha = 1f
+                val now = SystemClock.uptimeMillis()
+                arrivedAt[to] = now
+                val locked = view.context.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true
+                val resting = now - (arrivedAt[from] ?: 0L) >= RESTING_MS
+                if (locked && resting && from.view.isShown && from.dozeFraction == 0f) morph.start(from, to) else view.transitionAlpha = 1f
             }
 
             override fun onViewDetachedFromWindow(view: View) = Unit
@@ -139,4 +156,9 @@ internal class ClockControllerAdapter(
         context = context,
         initialTheme = initialTheme,
     )
+
+    private companion object {
+        /** How long a face stays before a size change may morph from it: past the scene's slide in (0.25 s to 0.5 s). */
+        const val RESTING_MS = 600L
+    }
 }
