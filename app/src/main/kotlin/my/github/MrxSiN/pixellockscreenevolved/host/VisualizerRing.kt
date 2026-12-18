@@ -165,7 +165,7 @@ internal class VisualizerRing(
     /** Hears one step of fingerprint or face unlock; ahead of the music, as it plays. */
     fun onUnlockStep(step: UnlockStep) = guarded {
         steps.hear(step, SystemClock.uptimeMillis())
-        if (presence > 0f) invalidate()
+        if (presence > 0f || charge.ringShown) invalidate()
     }
 
     override fun onAttachedToWindow() {
@@ -378,10 +378,10 @@ internal class VisualizerRing(
         val still = dozing && !ambientAnimation.isRunning
         presence = if (still) target else VisualizerLevels.arrive(presence, target, dt)
         val duck = if (awake) steps.duck(now) else 0f
-        // The full icon back the moment an unlock step starts, minimal again once it is over.
+        // The full icon back as an unlock step starts, eased rather than snapped, minimal again once it is over.
         val wantMinimal = if (minimalIcon) target * (1f - duck) else 0f
-        minimal = if (still || duck > 0f) wantMinimal else ease(minimal, wantMinimal, dt, VisualizerPainter.MORPH_MS)
-        val moving = awake && levels.step(dt, smoothing, duck)
+        minimal = if (still) wantMinimal else ease(minimal, wantMinimal, dt, VisualizerPainter.MORPH_MS)
+        val moving = awake && levels.step(dt, smoothing, if (awake) steps.quiet(now) else 0f)
         morphIcon(minimal * presence)
 
         val cx = width / 2f
@@ -399,7 +399,12 @@ internal class VisualizerRing(
             steps.apply(painter, now)
             painter.draw(canvas, cx, cy, lerp(fromRadius, aodRadius, ambient), cx, levels, presence, minimal, ambient)
         }
-        val charging = charge.draw(canvas, cx, cy, radius, now, dt, music = musicOwnsIcon)
+        // The charging ring has the icon: the unlock steps play round it as they do round the music.
+        val stepsOnCharge = awake && !musicOwnsIcon && charge.ringShown
+        if (stepsOnCharge) steps.apply(painter, now)
+        val burst = if (stepsOnCharge) VisualizerPainter.burstSeconds(painter.ripple) else -1f
+        val charging = charge.draw(canvas, cx, cy, radius, now, dt, music = musicOwnsIcon, burst = burst)
+        if (stepsOnCharge) painter.drawSteps(canvas, cx, cy, radius, charge.ringRadius(radius))
         if (burnIn > 0f) canvas.restore()
         val settled = presence == target && minimal == wantMinimal && capture == null && !moving && !steps.active(now) && !charging
         if (!dozing && !settled) postInvalidateOnAnimation()

@@ -34,6 +34,17 @@ internal class PickerPreviewSurface(
     /** What SystemUI hands back to end the preview it draws now, or null while it draws none. */
     private var cleanUp: Message? = null
 
+    /**
+     * Whether SystemUI shows the small clock rather than the person's clock size, as the lock screen does while
+     * media plays; sent as Wallpaper & style sends its clock size (`KeyguardPreviewConstants`).
+     */
+    var smallClock = false
+        set(value) {
+            if (field == value) return
+            field = value
+            sendClockSize()
+        }
+
     init {
         setZOrderOnTop(true)
         holder.setFormat(PixelFormat.TRANSPARENT)
@@ -86,6 +97,15 @@ internal class PickerPreviewSurface(
         // Two asks answered in turn: the older preview ends as the newer replaces it.
         end(cleanUp)
         cleanUp = callback
+        if (smallClock) sendClockSize()
+    }
+
+    private fun sendClockSize() {
+        val to = cleanUp?.replyTo ?: return
+        val message = Message.obtain(null, MESSAGE_CLOCK_SIZE).apply {
+            data = Bundle().apply { putString(CLOCK_SIZE, if (smallClock) CLOCK_SIZE_SMALL else CLOCK_SIZE_DYNAMIC) }
+        }
+        runCatching { to.send(message) }
     }
 
     override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) = Unit
@@ -111,5 +131,9 @@ internal class PickerPreviewSurface(
         const val SURFACE_PACKAGE = "surface_package"
         const val CALLBACK = "callback"
         const val FADE_IN_MS = 200L
+        const val MESSAGE_CLOCK_SIZE = 1119
+        const val CLOCK_SIZE = "clock_size"
+        const val CLOCK_SIZE_SMALL = "clock_size_small"
+        const val CLOCK_SIZE_DYNAMIC = "clock_size_dynamic"
     }
 }

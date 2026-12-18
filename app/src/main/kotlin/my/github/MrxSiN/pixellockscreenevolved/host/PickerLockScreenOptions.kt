@@ -25,6 +25,7 @@ import my.github.MrxSiN.pixellockscreenevolved.hook.HostPatch
  * - At a Glance, saying where it is hidden, opening its page ([PickerAtAGlancePage]);
  * - Visualizer, saying which of its effects are on, opening its page ([PickerLockIconPage]) for the
  *   Music visualizer and Charging effects;
+ * - Notification pulse, with its switch beside it, opening its page ([PickerEdgePulsePage]);
  * - Always-on display, saying what it shows, opening its page
  *   ([PickerAlwaysOnDisplayPage]) for the wallpaper and its appearance;
  * - Double tap to turn off screen, a switch over the stock setting
@@ -51,7 +52,7 @@ internal class PickerLockScreenOptions(
 ) : HostPatch {
 
     private val followedLists = Collections.newSetFromMap(WeakHashMap<View, Boolean>())
-    private val tags = listOf(DEPTH_TAG, GLANCE_TAG, LOCK_ICON_TAG, AOD_TAG, DOUBLE_TAP_TAG, DIAGNOSTICS_TAG)
+    private val tags = listOf(DEPTH_TAG, GLANCE_TAG, LOCK_ICON_TAG, EDGE_PULSE_TAG, AOD_TAG, DOUBLE_TAP_TAG, DIAGNOSTICS_TAG)
 
     override fun install(classLoader: ClassLoader) {
         val fillList = try {
@@ -94,6 +95,8 @@ internal class PickerLockScreenOptions(
         private lateinit var aod: PickerRows.Row
         private lateinit var lockIcon: PickerRows.Row
         private lateinit var glance: PickerRows.Row
+        private lateinit var pulse: PickerRows.Row
+        private lateinit var pulseSwitch: android.widget.CompoundButton
         private lateinit var doubleTap: PickerRows.Row
         private lateinit var doubleTapSwitch: android.widget.CompoundButton
 
@@ -114,6 +117,12 @@ internal class PickerLockScreenOptions(
             lockIcon = append(LOCK_ICON_TAG, PickerLockIconPage.TITLE, "") ?: return
             lockIcon.view.setOnClickListener {
                 open { PickerLockIconPage(rows).show(context, availability().unavailableReason(Feature.LOCK_ICON_VISUALIZER), ::refresh) }
+            }
+
+            pulse = append(EDGE_PULSE_TAG, PickerEdgePulsePage.TITLE, PickerEdgePulsePage.DESCRIPTION) ?: return
+            pulseSwitch = rows.switchAtEnd(pulse, EdgePulseSetting.isOn(resolver), opensPage = true) { EdgePulseSetting.set(resolver, it) }
+            pulse.view.setOnClickListener {
+                open { PickerEdgePulsePage(rows).show(context, availability().unavailableReason(Feature.EDGE_PULSE), ::refresh) }
             }
 
             aod = append(AOD_TAG, PickerAlwaysOnDisplayPage.TITLE, "") ?: return
@@ -150,6 +159,11 @@ internal class PickerLockScreenOptions(
                 rows.describe(glance, reason ?: PickerAtAGlancePage.summary(resolver))
                 rows.setEnabled(glance, reason == null)
             }
+            features.unavailableReason(Feature.EDGE_PULSE).let { reason ->
+                rows.describe(pulse, reason ?: PickerEdgePulsePage.DESCRIPTION)
+                rows.setEnabled(pulse, reason == null)
+            }
+            pulseSwitch.isChecked = EdgePulseSetting.isOn(resolver)
             features.unavailableReason(Feature.DOUBLE_TAP_TO_SLEEP).let { reason ->
                 rows.describe(doubleTap, reason ?: DoubleTapToSleep.DESCRIPTION)
                 rows.setEnabled(doubleTap, reason == null)
@@ -225,6 +239,7 @@ internal class PickerLockScreenOptions(
         const val AOD_TAG = "pixel_lock_screen_evolved_always_on_display"
         const val LOCK_ICON_TAG = "pixel_lock_screen_evolved_lock_icon"
         const val GLANCE_TAG = "pixel_lock_screen_evolved_at_a_glance"
+        const val EDGE_PULSE_TAG = "pixel_lock_screen_evolved_edge_pulse"
         const val DOUBLE_TAP_TAG = "pixel_lock_screen_evolved_double_tap_to_sleep"
         const val DIAGNOSTICS_TAG = "pixel_lock_screen_evolved_diagnostics"
         const val DIAGNOSTICS_TITLE = PickerDiagnosticsPage.TITLE
