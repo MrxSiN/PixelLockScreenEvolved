@@ -33,7 +33,8 @@ import my.github.MrxSiN.pixellockscreenevolved.motion.SystemMotion
  * glide between the sensor's readings rather than step, and glide back to rest as the lock screen goes.
  * The sensor listens only while a clock asks ([ask]) before its frames, and stops a moment after the last
  * ask, so a dark screen or a closed lock screen costs nothing. Off with the setting ([DepthMotionSetting])
- * or with animations off.
+ * or with animations off. The home screen has no clock to ask: [holdHome] keeps the sensor and the frames
+ * running for the wallpaper's layers alone while [ParallaxWallpaper] says the wallpaper is on show there.
  */
 internal object MotionParallax : SensorEventListener {
 
@@ -45,12 +46,6 @@ internal object MotionParallax : SensorEventListener {
 
     /** How fast the middle follows how the phone is held, per second. */
     private const val RECENTRE_PER_SECOND = 0.5f
-
-    /** How long after the last ask the sensor stops. */
-    private const val IDLE_MS = 1_500L
-
-    /** How long after the last ask the layers still follow the tilt, before they glide back to rest. */
-    private const val FOLLOW_MS = 250L
 
     /** How firmly the layers follow the lean: settled in about a quarter of a second, smoothing the sensor's steps. */
     private const val STIFFNESS = 220f
@@ -67,6 +62,12 @@ internal object MotionParallax : SensorEventListener {
     private var listening = false
     private var enabled = false
     private var watching = false
+
+    /** Whether the home screen shows the wallpaper's layers ([holdHome]); no clock asks for that. */
+    private var homeHeld = false
+
+    /** Who holds the motion for the home screen: the lock screen's photo, shared, or a home screen photo of its own. */
+    private val homeHolders = ArrayList<Any>(2)
     private var lastAsk = 0L
     private var lastEvent = 0L
     private var lastFrame = 0L
@@ -95,7 +96,7 @@ internal object MotionParallax : SensorEventListener {
 
     private val idle = object : Runnable {
         override fun run() {
-            if (SystemClock.uptimeMillis() - lastAsk >= IDLE_MS) stop() else main.postDelayed(this, IDLE_MS)
+            if (!keepsListening(homeHeld, SystemClock.uptimeMillis() - lastAsk)) stop() else main.postDelayed(this, IDLE_MS)
         }
     }
 
@@ -121,6 +122,28 @@ internal object MotionParallax : SensorEventListener {
         }
         start(view.context)
         return true
+    }
+
+    /**
+     * Says the home screen shows the wallpaper's layers ([on]) or no longer does, for [ParallaxWallpaper]; on
+     * the main thread, and safe to repeat. Held, the sensor and frames run with no clock asking; released,
+     * the layers glide back to rest unless a lock screen clock or another [owner] still holds them. False
+     * where the motion is off.
+     */
+    fun holdHome(owner: Any, context: Context, on: Boolean): Boolean {
+        watch(context)
+        if (on && enabled && !SystemMotion.isReduced) {
+            if (owner !in homeHolders) homeHolders += owner
+            homeHeld = true
+            start(context)
+            return true
+        }
+        homeHolders -= owner
+        if (homeHolders.isNotEmpty() && enabled && !SystemMotion.isReduced) return false
+        homeHolders.clear()
+        homeHeld = false
+        if (!keepsListening(false, SystemClock.uptimeMillis() - lastAsk)) stop()
+        return false
     }
 
     /** How far, in pixels at [density], a layer of [depth] ([DepthPlanes]) is moved across now. */
@@ -213,7 +236,7 @@ internal object MotionParallax : SensorEventListener {
         }
     }
 
-    private fun following(now: Long): Boolean = listening && now - lastAsk < FOLLOW_MS && !centreX.isNaN()
+    private fun following(now: Long): Boolean = followsTilt(listening, homeHeld, now - lastAsk, !centreX.isNaN())
 
     private fun targetX(): Float = ((tiltX - centreX) / FULL_TILT).coerceIn(-1f, 1f)
 
@@ -225,6 +248,14 @@ internal object MotionParallax : SensorEventListener {
     }
 
     override fun onSensorChanged(event: SensorEvent) {
+        // Animations turned off while the home screen holds the motion: nothing announces it, and a phone lying
+        // still draws no frames, so each reading looks (a static read).
+        if (homeHeld && SystemMotion.isReduced) {
+            homeHeld = false
+            homeHolders.clear()
+            stop()
+            return
+        }
         SensorManager.getRotationMatrixFromVector(rotation, event.values)
         tiltX = sideTilt(rotation)
         tiltY = forwardTilt(rotation)
@@ -240,6 +271,22 @@ internal object MotionParallax : SensorEventListener {
 
     override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
 }
+
+/** How long after the last ask the sensor stops. */
+private const val IDLE_MS = 1_500L
+
+/** How long after the last ask the layers still follow the tilt, before they glide back to rest. */
+private const val FOLLOW_MS = 250L
+
+/**
+ * Whether the layers follow the tilt now: the sensor is read and its centre taken, and a clock asked a
+ * moment ago ([sinceAsk] ms) or the home screen holds the motion ([MotionParallax.holdHome]).
+ */
+internal fun followsTilt(listening: Boolean, homeHeld: Boolean, sinceAsk: Long, centred: Boolean): Boolean =
+    listening && centred && (homeHeld || sinceAsk < FOLLOW_MS)
+
+/** Whether the sensor stays on: the home screen holds the motion, or a clock asked within the last [IDLE_MS], [sinceAsk] ms ago. */
+internal fun keepsListening(homeHeld: Boolean, sinceAsk: Long): Boolean = homeHeld || sinceAsk < IDLE_MS
 
 /**
  * How far the phone leans from side to side, in radians, right side down positive: the

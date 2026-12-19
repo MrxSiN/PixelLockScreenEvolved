@@ -41,6 +41,7 @@ import my.github.MrxSiN.pixellockscreenevolved.host.KeyguardAodPreview
 import my.github.MrxSiN.pixellockscreenevolved.host.KeyguardPreviewWallpapers
 import my.github.MrxSiN.pixellockscreenevolved.host.KeyguardSmartspacePlacement
 import my.github.MrxSiN.pixellockscreenevolved.host.LockIconVisualizer
+import my.github.MrxSiN.pixellockscreenevolved.host.HomeWallpaperDepth
 import my.github.MrxSiN.pixellockscreenevolved.host.LockWallpaperFeed
 import my.github.MrxSiN.pixellockscreenevolved.host.ParallaxWallpaper
 import my.github.MrxSiN.pixellockscreenevolved.clock.ios.IosClockFont
@@ -95,6 +96,10 @@ class PixelLockScreenEvolvedModule : XposedModule() {
 
         /** The wallpaper engine the replaced code last saw draw, handed on by a hot reload. */
         @Volatile var wallpaperEngine: Any? = null
+
+        /** The feed of a home screen photo of its own, and the engine the replaced code saw draw it. */
+        @Volatile var homeWallpaperFeed: LockWallpaperFeed? = null
+        @Volatile var homeWallpaperEngine: Any? = null
     }
 
     private val loadedHosts = mutableMapOf<Host, LoadedHost>()
@@ -133,6 +138,7 @@ class PixelLockScreenEvolvedModule : XposedModule() {
                 KEY_APPLICATION to loaded.application,
                 KEY_REGISTRY to loaded.registry,
                 KEY_WALLPAPER_ENGINE to loaded.wallpaperFeed?.currentEngine,
+                KEY_HOME_WALLPAPER_ENGINE to loaded.homeWallpaperFeed?.currentEngine,
             )
         })
         param.setSavedInstanceState(hosts)
@@ -150,6 +156,7 @@ class PixelLockScreenEvolvedModule : XposedModule() {
                 application = saved[KEY_APPLICATION] as? Context
                 registry = saved[KEY_REGISTRY]
                 wallpaperEngine = saved[KEY_WALLPAPER_ENGINE]
+                homeWallpaperEngine = saved[KEY_HOME_WALLPAPER_ENGINE]
             }
             loadedHosts[host] = loaded
             runCatching { load(loaded, reloaded = true) }.onFailure { AndroidLogger.warn("Hot reload failed in ${host.packageName}", it) }
@@ -205,6 +212,7 @@ class PixelLockScreenEvolvedModule : XposedModule() {
         logger.info("Loaded in ${host.packageName}: host checked in ${(checked - started) / NANOS_PER_MS} ms, patches installed in ${(now - checked) / NANOS_PER_MS} ms")
         // A hot reload brings in a feed no wallpaper draw reaches until the photo changes; it is handed the photo now.
         if (reloaded) loaded.wallpaperEngine?.let { engine -> loaded.wallpaperFeed?.replay(engine) }
+        if (reloaded) loaded.homeWallpaperEngine?.let { engine -> loaded.homeWallpaperFeed?.replay(engine) }
     }
 
     private fun patchesFor(
@@ -237,6 +245,15 @@ class PixelLockScreenEvolvedModule : XposedModule() {
                     val parallax = ParallaxWallpaper(wallpaperFeed, logger)
                     wallpaperFeed.addListener(parallax)
                     depthEffect.addSceneListener(parallax::onScene)
+                    // A home screen photo of its own gets layers of its own, handed its engine's draws by the lock screen's feed.
+                    val homeFeed = LockWallpaperFeed(hooks, logger, forHome = true)
+                    wallpaperFeed.homeFeed = homeFeed
+                    loaded.homeWallpaperFeed = homeFeed
+                    val homeDepth = HomeWallpaperDepth(homeFeed, moduleApplicationInfo.packageName, logger)
+                    homeFeed.addListener(homeDepth)
+                    val homeParallax = ParallaxWallpaper(homeFeed, logger, forHome = true)
+                    homeFeed.addListener(homeParallax)
+                    homeDepth.addSceneListener(homeParallax::onScene)
                 }
                 val sizeMotion = KeyguardClockSizeMotion(hooksFor(Feature.CLOCK_SIZE_MOTION), logger)
                 val position = gate.allows(Feature.CLOCK_POSITION)
@@ -293,5 +310,6 @@ class PixelLockScreenEvolvedModule : XposedModule() {
         const val KEY_APPLICATION = "application"
         const val KEY_REGISTRY = "registry"
         const val KEY_WALLPAPER_ENGINE = "wallpaperEngine"
+        const val KEY_HOME_WALLPAPER_ENGINE = "homeWallpaperEngine"
     }
 }

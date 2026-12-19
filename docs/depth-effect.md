@@ -246,6 +246,84 @@ leaves the surface alone. The photo is kept as a hardware bitmap, at most 1.25x
 the screen's long side, only while chosen. No host method is hooked for it.
 The clock's cut-out moves with the subject (`ParallaxWallpaper.drawing`).
 
+With **Move on home screen too** (`DepthHomeMotion`, `pixel_lock_screen_evolved_depth_home_motion`,
+off by default) the same layers move on the home screen. No clock asks there, so
+`ParallaxWallpaper` holds the motion (`MotionParallax.holdHome`) while
+`homeMotionWanted`: the layers are ready, the lock screen's engine also draws
+the home screen (`LockWallpaperFeed.sharedWithHome`, engine flags include
+`FLAG_SYSTEM`: one photo for both), the engine is visible
+(`WallpaperService.Engine.isVisible`, re-read on each `onVisibilityChanged`),
+the screen is interactive and `KeyguardManager.isKeyguardLocked` is false;
+re-read on screen on/off and user present. Animations turned off are noticed on
+the next sensor reading (`MotionParallax.onSensorChanged`, a static read; frames
+alone would miss a phone lying still). A keyguard that shows with
+the screen on is not followed: it shows the same photo, whose layers move there
+anyway. An earlier draft also re-read every 2 s while held; that poll made two
+Binder calls on SystemUI's main thread and was dropped in review.
+
+A home screen with a photo of its own (the lock screen's engine lacks
+`FLAG_SYSTEM`; another `ImageWallpaper` engine draws the home screen with
+`FLAG_SYSTEM` alone) gets layers of its own. The lock screen's
+`LockWallpaperFeed` hands that engine's draws, scroll, zoom and visibility to a
+second feed made `forHome` (`homeFeed`); it installs no hooks of its own. That
+feed is read for the first time from its engine the first time the engine is
+shown (`onVisibilityChanged`), as after a hot reload, when no draw has reached
+the new code. `HomeWallpaperDepth` finds the photo's layers as the lock screen's
+are found: the mask kept on disk for it, else the module's app, laid out by the
+same settings (`depthSceneOf`, shared with `KeyguardDepthEffect`). No clock,
+status, notification, editor or preview follows it. A second `ParallaxWallpaper`
+made `forHome` draws and holds the motion for it; it leaves the lock screen
+clock's cut-out (`ParallaxWallpaper.drawing`) alone. `MotionParallax.holdHome`
+keeps who holds it, so one renderer letting go never releases the other's hold.
+Each renderer draws only while its engine is visible, so neither redraws a
+wallpaper hidden behind the other. Wanted only while the depth effect, Move
+wallpaper layers, Tilt motion and Move on home screen too are all on; when the
+home screen shares the lock screen's photo again, the second feed forgets its
+engine and both let go of what they kept.
+The layers are drawn on the engine's surface in its own pixels, so the
+launcher's scroll and zoom move them with the photo; the shift is scaled by the
+zoom as on the lock screen.
+
+Device (EXECUTED 2026-12-19, Pixel 8 Pro `CP4A.261205.008.B2`, shared wallpaper `mWhich=3`), read
+from SystemUI's Game Rotation Vector registrations in `dumpsys sensorservice`: the setting on, on
+the home screen, registers the sensor; opening Settings releases it, going home holds it again;
+`animator_duration_scale 0` releases it within 5 s with the phone lying still; screen off releases
+it. The owner then confirmed the layers move under a real tilt on the home screen (EXECUTED by
+hand, 2026-12-19).
+
+Alignment (EXECUTED 2026-12-19, a probe build that pins the lean at 0.9 while the home screen holds
+the motion, so the shifted layers can be photographed; home screen blurred by Pixel Launcher
+Evolved): home, All apps and Overview screenshots with the motion off and on differ only where the
+subject's layer moved (difference images); in Overview the shifted layer follows the zoom and in
+All apps it shows faintly behind the scrim (no pixel differs by more than 8 levels); no doubled or
+torn edges. 16 of 16 swipes opened All apps with the motion on and off alike. NOT RUN: page swipes
+(the phone has one home page).
+
+Separate home and lock wallpapers, before the home photo had layers of its own (EXECUTED
+2026-12-19, the owner set a home-only wallpaper; the wallpaper service then listed a system
+wallpaper `mWhich=1` and a lock wallpaper `mWhich=2`): with the home motion on, SystemUI registered
+no Game Rotation Vector listener across the home screen and All apps, and the home screen stayed
+flat. The owner asked for its layers to move too.
+
+With layers of its own (EXECUTED 2026-12-19, same phone and wallpapers, hot reloaded): going home
+from Settings read the home photo ("Finding the subject of the home screen photo"), the module's app
+found its subject and depth in 10.8 s on a 768x1024 copy, then "Depth layers ready for the home screen
+photo", and SystemUI registered the sensor. Sensor registration, step by step: Settings open, off;
+home, on; screen off, off; lock screen, off; unlocked to home, on; setting off, off; setting on, on.
+The home screen draws its photo whole. NOT RUN: the layers moving under a hand-held tilt with
+separate photos, and the lock screen's own motion after this change (both need someone holding the
+phone); SystemUI memory with both scenes held, NOT MEASURED.
+
+Per-event cost, 2026-12-19: the wallpaper hooks that run on every scroll and zoom frame
+(`offsetsChanged`, `zoomChanged`, and the draw and visibility hooks) find the feed an engine belongs
+to with one reflective read of its flags (`LockWallpaperApi.flags`, through `Invoke` with a shared
+empty argument array); a home screen photo of its own had cost up to three reads per event. The
+tilt frame reuses its screen and surface sizes while they stand instead of making two objects per
+frame. Checked in the release DEX (`scripts/dex-audit.py`): one `Method.invoke` and no allocation in
+`followerOf`; `onFrame` allocates only when a size changes. Device (EXECUTED 2026-12-19, hot reloaded
+into SystemUI as versionCode 316): sensor on at home, off one second after the Google feed covers
+it, on again at home, off with the screen off. Timing NOT MEASURED (no probe build).
+
 MEASURED on the Pixel 8 Pro, `CP4A.261205.008.B2`, 2026-12-08: with a
 throwaway build faking a continuous tilt, the drawing thread used 0.52 s of CPU
 over 5 s at the display's rate; with the real build on a still phone, 0 s over

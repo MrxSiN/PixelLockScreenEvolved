@@ -620,6 +620,14 @@ it and logs, would skip a redraw of the photo at rest, which the next tilt
 frame draws over. Checked on the device: layers drawn and the clock's cut-out
 following them under a faked tilt, no exception in logcat.
 
+**Move on home screen too** adds one hook to the feed:
+`WallpaperService$Engine.onVisibilityChanged(boolean)` (framework, not a host
+symbol; `ImageWallpaper$CanvasEngine` does not override it), after, for the
+tracked lock screen engine only, to re-read `Engine.isVisible()`. The engine's
+`getWallpaperFlags()` tells shared (`FLAG_SYSTEM` set) from lock only. The
+keyguard is read with public `KeyguardManager.isKeyguardLocked` and
+`PowerManager.isInteractive`; no `KeyguardStateController` is touched.
+
 ## Depth effect model
 
 The subject is found by BiRefNet_lite (fixed 1x3x1024x1024 input, ImageNet

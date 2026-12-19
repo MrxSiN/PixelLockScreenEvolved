@@ -9,6 +9,8 @@ import android.view.SurfaceHolder
 
 import java.lang.reflect.Method
 
+import my.github.MrxSiN.pixellockscreenevolved.core.Invoke
+
 /**
  * SystemUI's still-image wallpaper, which draws the lock screen photo in
  * SystemUI's own process. The photo fills a surface as big as the photo; the
@@ -37,6 +39,10 @@ internal class LockWallpaperApi(classLoader: ClassLoader) {
     /** Tells an engine the wallpaper's zoom, from 0 zoomed in to 1 zoomed out; its one argument is the zoom. */
     val zoomChanged: Method = Class.forName("android.service.wallpaper.WallpaperService\$Engine")
         .getDeclaredMethod("onZoomChanged", Float::class.javaPrimitiveType)
+
+    /** Tells an engine it is shown or hidden: the wallpaper's window is on screen, behind the lock screen or the home screen, or is not. */
+    val visibilityChanged: Method = Class.forName("android.service.wallpaper.WallpaperService\$Engine")
+        .getDeclaredMethod("onVisibilityChanged", Boolean::class.javaPrimitiveType)
 
     private val zoomOf = Class.forName("android.service.wallpaper.WallpaperService\$Engine").getDeclaredMethod("getZoom")
         .apply { isAccessible = true }
@@ -67,12 +73,21 @@ internal class LockWallpaperApi(classLoader: ClassLoader) {
      * screen's where the lock screen shares it. SystemUI may read wallpapers. Null where there is none.
      */
     fun photo(engine: Any, context: Context): android.graphics.Bitmap? = runCatching {
-        val which = if ((wallpaperFlags.invoke(engine) as Int) and FLAG_SYSTEM != 0) FLAG_SYSTEM else FLAG_LOCK
+        val which = if (flags(engine) and FLAG_SYSTEM != 0) FLAG_SYSTEM else FLAG_LOCK
         (WallpaperManager.getInstance(context).getDrawable(which) as? android.graphics.drawable.BitmapDrawable)?.bitmap
     }.getOrNull()
 
     /** Whether an engine draws the lock screen, alone or shared with the home screen. */
-    fun drawsLockScreen(engine: Any): Boolean = (wallpaperFlags.invoke(engine) as Int) and FLAG_LOCK != 0
+    fun drawsLockScreen(engine: Any): Boolean = flags(engine) and FLAG_LOCK != 0
+
+    /** Whether an engine draws the home screen too: the same photo, the lock screen's, behind the home screen. */
+    fun drawsHomeScreen(engine: Any): Boolean = flags(engine) and FLAG_SYSTEM != 0
+
+    /**
+     * Which screens an engine draws, [FLAG_SYSTEM] and [FLAG_LOCK]; read on every scroll and zoom frame,
+     * so with no argument array made per call.
+     */
+    fun flags(engine: Any): Int = Invoke.with(wallpaperFlags, engine, NO_ARGS) as Int
 
     /** The surface an engine draws its photo on. */
     fun surface(engine: Any): SurfaceHolder? = surfaceHolder.get(engine) as SurfaceHolder?
@@ -91,10 +106,12 @@ internal class LockWallpaperApi(classLoader: ClassLoader) {
      * shares the home screen's photo keeps its crops with the home screen's.
      */
     fun crop(engine: Any, context: Context, width: Int, height: Int): Rect? = runCatching {
-        crop(context, if ((wallpaperFlags.invoke(engine) as Int) and FLAG_SYSTEM != 0) FLAG_SYSTEM else FLAG_LOCK, width, height)
+        crop(context, if (flags(engine) and FLAG_SYSTEM != 0) FLAG_SYSTEM else FLAG_LOCK, width, height)
     }.getOrNull()
 
     companion object {
+        private val NO_ARGS = emptyArray<Any?>()
+
         private val bitmapCrops by lazy(LazyThreadSafetyMode.PUBLICATION) {
             runCatching {
                 WallpaperManager::class.java
