@@ -155,6 +155,7 @@ Wallpaper & style → Lock screen, at the bottom:
 | **Tilt motion** | Depth effect page, Motion | The clock shifts against the photo as you tilt the phone, side to side. Off by default; the sensor runs only while the lock screen shows. A live preview on the page moves with your phone. |
 | Preview | Depth effect and Motion pages | SystemUI's own lock screen preview with the subject in front of the clock, as on the lock screen; each choice shows in it at once. |
 | **Move wallpaper layers** | Depth effect page, Motion | The photo itself moves in layers as you tilt the phone, side to side and toward you: the subject most, what is near it less, the background not at all, with the background filled in where a layer moves off. Needs Tilt motion. |
+| **Move on home screen too** | Depth effect page, Motion | The wallpaper's layers also move with the tilt on the home screen, where it shows the lock screen's photo (one wallpaper for both). No clock moves there. Off by default; needs Tilt motion and Move wallpaper layers. The sensor runs only while the home screen shows the wallpaper with the screen on. |
 | **Motion strength** | Depth effect page, Motion | Subtle to Strongest: half to twice the standard 12 dp the clock moves. |
 | **Reset to defaults** | End of each page | Puts every option of that page back to its default after asking. The feature's own switch stays as it is. |
 

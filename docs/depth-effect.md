@@ -246,6 +246,32 @@ leaves the surface alone. The photo is kept as a hardware bitmap, at most 1.25x
 the screen's long side, only while chosen. No host method is hooked for it.
 The clock's cut-out moves with the subject (`ParallaxWallpaper.drawing`).
 
+With **Move on home screen too** (`DepthHomeMotion`, `pixel_lock_screen_evolved_depth_home_motion`,
+off by default) the same layers move on the home screen. No clock asks there, so
+`ParallaxWallpaper` holds the motion (`MotionParallax.holdHome`) while
+`homeMotionWanted`: the layers are ready, the lock screen's engine also draws
+the home screen (`LockWallpaperFeed.sharedWithHome`, engine flags include
+`FLAG_SYSTEM`: one photo for both), the engine is visible
+(`WallpaperService.Engine.isVisible`, re-read on each `onVisibilityChanged`),
+the screen is interactive and `KeyguardManager.isKeyguardLocked` is false;
+re-read on screen on/off and user present. Animations turned off are noticed on
+the next sensor reading (`MotionParallax.onSensorChanged`, a static read; frames
+alone would miss a phone lying still). A keyguard that shows with
+the screen on is not followed: it shows the same photo, whose layers move there
+anyway. An earlier draft also re-read every 2 s while held; that poll made two
+Binder calls on SystemUI's main thread and was dropped in review. A home screen
+with a wallpaper of its own is another engine, never followed (logged once).
+The layers are drawn on the engine's surface in its own pixels, so the
+launcher's scroll and zoom move them with the photo; the shift is scaled by the
+zoom as on the lock screen.
+
+Device (EXECUTED 2026-12-19, Pixel 8 Pro `CP4A.261205.008.B2`, shared wallpaper `mWhich=3`), read
+from SystemUI's Game Rotation Vector registrations in `dumpsys sensorservice`: the setting on, on
+the home screen, registers the sensor; opening Settings releases it, going home holds it again;
+`animator_duration_scale 0` releases it within 5 s with the phone lying still; screen off releases
+it. NOT RUN: the layers actually moving under a tilt (needs a person holding the phone), separate
+home and lock wallpapers, and alignment while pages, All apps and Overview zoom.
+
 MEASURED on the Pixel 8 Pro, `CP4A.261205.008.B2`, 2026-12-08: with a
 throwaway build faking a continuous tilt, the drawing thread used 0.52 s of CPU
 over 5 s at the display's rate; with the real build on a still phone, 0 s over

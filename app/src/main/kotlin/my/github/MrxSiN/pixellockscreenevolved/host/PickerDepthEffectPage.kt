@@ -80,7 +80,7 @@ internal class PickerDepthEffectPage(private val rows: PickerRows) {
 
         page.resetRow(TITLE, listOf(
             DepthClockPlane.setting, DepthLayers.setting, DepthSubjects.setting, DepthOcclusion.setting,
-            DepthMotionSetting, DepthParallaxWallpaper, DepthMotionIntensity.setting,
+            DepthMotionSetting, DepthParallaxWallpaper, DepthHomeMotion, DepthMotionIntensity.setting,
         ))
 
         fun render(on: Boolean, found: DepthStatus) {
@@ -117,7 +117,7 @@ internal class PickerDepthEffectPage(private val rows: PickerRows) {
         page.keep(DepthStatus.watch(resolver) { follow() })
         listOf(
             DepthOcclusion.setting, DepthSubjects.setting, DepthLayers.setting, DepthClockPlane.setting,
-            DepthMotionSetting, DepthParallaxWallpaper, DepthMotionIntensity.setting,
+            DepthMotionSetting, DepthParallaxWallpaper, DepthHomeMotion, DepthMotionIntensity.setting,
         ).forEach { page.keep(it.observe(resolver, follow)) }
         page.show()
     }

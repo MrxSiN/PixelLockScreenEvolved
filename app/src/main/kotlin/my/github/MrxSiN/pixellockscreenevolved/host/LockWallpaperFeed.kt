@@ -43,6 +43,12 @@ internal class LockWallpaperFeed(
 
         /** Where the photo is placed on screen, or how dimmed, has changed. Called on the main thread. */
         fun onPlacementChanged() = Unit
+
+        /**
+         * The engine drawing the lock screen photo is shown or hidden ([engineVisible]), or a new one
+         * ([sharedWithHome]) draws it. Called on the main thread.
+         */
+        fun onEngineChanged() = Unit
     }
 
     private val listeners = CopyOnWriteArrayList<Listener>()
@@ -112,6 +118,17 @@ internal class LockWallpaperFeed(
     }
 
     private var lastPlaced: LastPlaced? = null
+
+    /**
+     * Whether the engine drawing the lock screen photo draws the home screen's too: the lock screen shares the
+     * home screen's wallpaper, so the photo the home screen shows is the one the depth effect found layers for.
+     * Where they differ, the home screen is drawn by another engine, which this never follows.
+     */
+    @Volatile var sharedWithHome = false
+        private set
+
+    /** Whether the wallpaper behind the lock screen, or the home screen it is shared with, is on screen now; on the main thread. */
+    fun engineVisible(): Boolean = (engine.get() as? WallpaperService.Engine)?.isVisible == true
 
     /** How much the wallpaper dims its own photo, as by battery saver or dark theme, from 0 to 1. */
     fun dim(): Float = engine.get()?.let(dimOf) ?: 0f
@@ -184,6 +201,12 @@ internal class LockWallpaperFeed(
             }
         }
 
+        hooks.after(api.visibilityChanged) { engine, _ ->
+            val owner = engine ?: return@after
+            if (!api.engineType.isInstance(owner) || owner !== this.engine.get()) return@after
+            main.post { listeners.forEach(Listener::onEngineChanged) }
+        }
+
         hooks.after(api.drawPhoto) { engine, args ->
             val owner = requireNotNull(engine)
             if (!isLockScreen(api, owner)) return@after
@@ -196,12 +219,17 @@ internal class LockWallpaperFeed(
     private fun handlePhoto(api: LockWallpaperApi, owner: Any, photo: Bitmap) {
         val (width, height) = api.surfaceSize(owner) ?: return
         if (photo.isRecycled || width <= 0 || height <= 0) return
+        if (engine.get() !== owner) {
+            // Another engine draws the lock screen now, as when its photo stops being the home screen's: the same photo, redrawn.
+            engine = WeakReference(owner)
+            sharedWithHome = api.drawsHomeScreen(owner)
+            main.post { listeners.forEach(Listener::onEngineChanged) }
+        }
         // The same photo is redrawn as the screen wakes or the picker closes; only a new one is handed on.
         val key = DepthCutout.keyOf(photo)
         if (key == seenKey) return
         seenKey = key
         val context = (owner as WallpaperService.Engine).displayContext ?: return
-        this.engine = WeakReference(owner)
         val screen = context.resources.displayMetrics
         val newCrop = api.crop(owner, context, screen.widthPixels, screen.heightPixels)
             ?.let { scaleCrop(it, photo.width, photo.height, width, height) }

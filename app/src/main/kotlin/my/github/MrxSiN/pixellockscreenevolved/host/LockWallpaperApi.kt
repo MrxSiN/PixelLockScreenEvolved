@@ -38,6 +38,10 @@ internal class LockWallpaperApi(classLoader: ClassLoader) {
     val zoomChanged: Method = Class.forName("android.service.wallpaper.WallpaperService\$Engine")
         .getDeclaredMethod("onZoomChanged", Float::class.javaPrimitiveType)
 
+    /** Tells an engine it is shown or hidden: the wallpaper's window is on screen, behind the lock screen or the home screen, or is not. */
+    val visibilityChanged: Method = Class.forName("android.service.wallpaper.WallpaperService\$Engine")
+        .getDeclaredMethod("onVisibilityChanged", Boolean::class.javaPrimitiveType)
+
     private val zoomOf = Class.forName("android.service.wallpaper.WallpaperService\$Engine").getDeclaredMethod("getZoom")
         .apply { isAccessible = true }
 
@@ -73,6 +77,9 @@ internal class LockWallpaperApi(classLoader: ClassLoader) {
 
     /** Whether an engine draws the lock screen, alone or shared with the home screen. */
     fun drawsLockScreen(engine: Any): Boolean = (wallpaperFlags.invoke(engine) as Int) and FLAG_LOCK != 0
+
+    /** Whether an engine draws the home screen too: the same photo, the lock screen's, behind the home screen. */
+    fun drawsHomeScreen(engine: Any): Boolean = (wallpaperFlags.invoke(engine) as Int) and FLAG_SYSTEM != 0
 
     /** The surface an engine draws its photo on. */
     fun surface(engine: Any): SurfaceHolder? = surfaceHolder.get(engine) as SurfaceHolder?

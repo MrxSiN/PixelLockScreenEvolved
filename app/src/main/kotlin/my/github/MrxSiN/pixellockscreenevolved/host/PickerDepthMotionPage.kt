@@ -8,8 +8,8 @@ import android.widget.LinearLayout
  * The Depth effect's Motion page, opened from its page ([PickerDepthEffectPage]): under a pinned preview of the lock
  * screen drawn by SystemUI as Wallpaper & style previews it ([ScreenPreview]), its clock following the phone's tilt
  * as on the lock screen ([KeyguardAodPreview.DEPTH_KEY]), whether the clock moves with the tilt
- * ([DepthMotionSetting]), whether the photo's own layers do ([DepthParallaxWallpaper]) and how strongly
- * ([DepthMotionIntensity]). SystemUI follows each change at once, the preview with it. The photo's layers are drawn
+ * ([DepthMotionSetting]), whether the photo's own layers do ([DepthParallaxWallpaper]), whether they
+ * move on the home screen too ([DepthHomeMotion]) and how strongly ([DepthMotionIntensity]). SystemUI follows each change at once, the preview with it. The photo's layers are drawn
  * by SystemUI's wallpaper alone, so in the preview the photo stands still, as Wallpaper & style shows it.
  */
 internal class PickerDepthMotionPage(private val rows: PickerRows) {
@@ -25,6 +25,8 @@ internal class PickerDepthMotionPage(private val rows: PickerRows) {
         val parallaxRow = rows.row(group, PARALLAX_TITLE, PARALLAX_DESCRIPTION) ?: return
         group.addView(motionRow.view)
         group.addView(parallaxRow.view)
+        val homeRow = rows.row(group, HOME_TITLE, HOME_DESCRIPTION) ?: return
+        group.addView(homeRow.view)
         rows.shape(group)
         page.content.addView(group)
         val intensity = StepSliderCard(
@@ -39,6 +41,8 @@ internal class PickerDepthMotionPage(private val rows: PickerRows) {
         val motionSwitch = rows.switchAtEnd(motionRow, DepthMotionSetting.isOn(resolver)) { DepthMotionSetting.set(resolver, it) }
         val parallaxSwitch = rows.switchAtEnd(parallaxRow, DepthParallaxWallpaper.isOn(resolver)) { DepthParallaxWallpaper.set(resolver, it) }
 
+        val homeSwitch = rows.switchAtEnd(homeRow, DepthHomeMotion.isOn(resolver)) { DepthHomeMotion.set(resolver, it) }
+
         fun render() {
             val tilting = DepthMotionSetting.isOn(resolver)
             if (motionSwitch.isChecked != tilting) motionSwitch.isChecked = tilting
@@ -50,12 +54,14 @@ internal class PickerDepthMotionPage(private val rows: PickerRows) {
                 }
             }
             rows.setEnabled(parallaxRow, tilting)
+            DepthHomeMotion.isOn(resolver).let { if (homeSwitch.isChecked != it) homeSwitch.isChecked = it }
+            rows.setEnabled(homeRow, tilting && DepthParallaxWallpaper.isOn(resolver))
             intensity.view.alpha = if (tilting) 1f else DISABLED_ALPHA
             intensity.slider.isEnabled = tilting
         }
         render()
-        listOf(DepthMotionSetting, DepthParallaxWallpaper, DepthMotionIntensity.setting).forEach { page.keep(it.observe(resolver, ::render)) }
-        page.resetRow(TITLE, listOf(DepthMotionSetting, DepthParallaxWallpaper, DepthMotionIntensity.setting))
+        listOf(DepthMotionSetting, DepthParallaxWallpaper, DepthHomeMotion, DepthMotionIntensity.setting).forEach { page.keep(it.observe(resolver, ::render)) }
+        page.resetRow(TITLE, listOf(DepthMotionSetting, DepthParallaxWallpaper, DepthHomeMotion, DepthMotionIntensity.setting))
         page.show()
     }
 
@@ -66,6 +72,8 @@ internal class PickerDepthMotionPage(private val rows: PickerRows) {
         private const val MOTION_DESCRIPTION = "The clock shifts against the photo as you tilt the phone"
         private const val PARALLAX_TITLE = "Move wallpaper layers"
         private const val PARALLAX_DESCRIPTION = "The subject, and with the depth map what is near it, move against the rest of the photo"
+        private const val HOME_TITLE = "Move on home screen too"
+        private const val HOME_DESCRIPTION = "The layers also move on the home screen, where it shows the lock screen's photo"
         private const val INTENSITY_TITLE = "Motion strength"
         private const val GAP_DP = 12f
         private const val DISABLED_ALPHA = 0.38f
@@ -73,7 +81,11 @@ internal class PickerDepthMotionPage(private val rows: PickerRows) {
         /** What the Depth effect page says of the motion: "Tilt · Standard", or that it is off. */
         fun summary(resolver: ContentResolver): String {
             if (!DepthMotionSetting.isOn(resolver)) return "Off"
-            val layers = if (DepthParallaxWallpaper.isOn(resolver)) " · Wallpaper layers" else ""
+            val layers = when {
+                !DepthParallaxWallpaper.isOn(resolver) -> ""
+                DepthHomeMotion.isOn(resolver) -> " · Wallpaper layers, home too"
+                else -> " · Wallpaper layers"
+            }
             return "Tilt · ${DepthMotionIntensity.labels[DepthMotionIntensity.get(resolver)]}$layers"
         }
     }

@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- Depth effect: **Move on home screen too** (Motion page, off by default) moves
+  the wallpaper's layers with the tilt on the home screen as well, where the
+  home screen shows the lock screen's photo. No clock moves there.
+
 ## 0.1.0 — 2026-12-09
 
 ### Added
