@@ -278,7 +278,13 @@ Evolved): home, All apps and Overview screenshots with the motion off and on dif
 subject's layer moved (difference images); in Overview the shifted layer follows the zoom and in
 All apps it shows faintly behind the scrim (no pixel differs by more than 8 levels); no doubled or
 torn edges. 16 of 16 swipes opened All apps with the motion on and off alike. NOT RUN: page swipes
-(the phone has one home page) and separate home and lock wallpapers.
+(the phone has one home page).
+
+Separate home and lock wallpapers (EXECUTED 2026-12-19, the owner set a home-only wallpaper; the
+wallpaper service then listed a system wallpaper `mWhich=1` and a lock wallpaper `mWhich=2`): with
+the home motion on, SystemUI registered no Game Rotation Vector listener across the home screen and
+All apps (`dumpsys sensorservice`: none after the change), the home screen shows its own flat
+wallpaper and the lock screen keeps its photo. No log line is written for this case.
 
 MEASURED on the Pixel 8 Pro, `CP4A.261205.008.B2`, 2026-12-08: with a
 throwaway build faking a continuous tilt, the drawing thread used 0.52 s of CPU
