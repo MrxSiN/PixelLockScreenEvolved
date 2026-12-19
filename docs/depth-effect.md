@@ -269,8 +269,16 @@ Device (EXECUTED 2026-12-19, Pixel 8 Pro `CP4A.261205.008.B2`, shared wallpaper 
 from SystemUI's Game Rotation Vector registrations in `dumpsys sensorservice`: the setting on, on
 the home screen, registers the sensor; opening Settings releases it, going home holds it again;
 `animator_duration_scale 0` releases it within 5 s with the phone lying still; screen off releases
-it. NOT RUN: the layers actually moving under a tilt (needs a person holding the phone), separate
-home and lock wallpapers, and alignment while pages, All apps and Overview zoom.
+it. The owner then confirmed the layers move under a real tilt on the home screen (EXECUTED by
+hand, 2026-12-19).
+
+Alignment (EXECUTED 2026-12-19, a probe build that pins the lean at 0.9 while the home screen holds
+the motion, so the shifted layers can be photographed; home screen blurred by Pixel Launcher
+Evolved): home, All apps and Overview screenshots with the motion off and on differ only where the
+subject's layer moved (difference images); in Overview the shifted layer follows the zoom and in
+All apps it shows faintly behind the scrim (no pixel differs by more than 8 levels); no doubled or
+torn edges. 16 of 16 swipes opened All apps with the motion on and off alike. NOT RUN: page swipes
+(the phone has one home page) and separate home and lock wallpapers.
 
 MEASURED on the Pixel 8 Pro, `CP4A.261205.008.B2`, 2026-12-08: with a
 throwaway build faking a continuous tilt, the drawing thread used 0.52 s of CPU
