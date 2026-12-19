@@ -65,6 +65,9 @@ internal object MotionParallax : SensorEventListener {
 
     /** Whether the home screen shows the wallpaper's layers ([holdHome]); no clock asks for that. */
     private var homeHeld = false
+
+    /** Who holds the motion for the home screen: the lock screen's photo, shared, or a home screen photo of its own. */
+    private val homeHolders = ArrayList<Any>(2)
     private var lastAsk = 0L
     private var lastEvent = 0L
     private var lastFrame = 0L
@@ -124,15 +127,20 @@ internal object MotionParallax : SensorEventListener {
     /**
      * Says the home screen shows the wallpaper's layers ([on]) or no longer does, for [ParallaxWallpaper]; on
      * the main thread, and safe to repeat. Held, the sensor and frames run with no clock asking; released,
-     * the layers glide back to rest unless a lock screen clock still asks. False where the motion is off.
+     * the layers glide back to rest unless a lock screen clock or another [owner] still holds them. False
+     * where the motion is off.
      */
-    fun holdHome(context: Context, on: Boolean): Boolean {
+    fun holdHome(owner: Any, context: Context, on: Boolean): Boolean {
         watch(context)
         if (on && enabled && !SystemMotion.isReduced) {
+            if (owner !in homeHolders) homeHolders += owner
             homeHeld = true
             start(context)
             return true
         }
+        homeHolders -= owner
+        if (homeHolders.isNotEmpty() && enabled && !SystemMotion.isReduced) return false
+        homeHolders.clear()
         homeHeld = false
         if (!keepsListening(false, SystemClock.uptimeMillis() - lastAsk)) stop()
         return false
@@ -244,6 +252,7 @@ internal object MotionParallax : SensorEventListener {
         // still draws no frames, so each reading looks (a static read).
         if (homeHeld && SystemMotion.isReduced) {
             homeHeld = false
+            homeHolders.clear()
             stop()
             return
         }

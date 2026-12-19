@@ -37,13 +37,19 @@ import my.github.MrxSiN.pixellockscreenevolved.core.Logger
  *
  * With [DepthHomeMotion] the layers move on the home screen too, with no clock to ask for the tilt: this
  * holds the motion ([MotionParallax.holdHome]) while [homeMotionWanted], and releases it the moment the
- * wallpaper is covered, the screen goes dark or the keyguard shows. Only the lock screen's engine is
- * followed ([LockWallpaperFeed.sharedWithHome]); a home screen with a wallpaper of its own is left alone.
+ * wallpaper is covered, the screen goes dark or the keyguard shows. A home screen with a photo of its own
+ * has a second of these, made [forHome] on that photo's feed and layers ([HomeWallpaperDepth]): it holds
+ * the motion the same way, but leaves the lock screen clock's cut-out ([drawing]) alone. Each draws only
+ * while its engine is on show, so neither redraws a wallpaper hidden behind the other.
  * The layers are drawn on the engine's own surface in its own pixels, so the launcher's scroll and zoom,
  * which the window manager applies to that surface, move them with the photo; only the shift is scaled for
  * the zoom ([onFrame]).
  */
-internal class ParallaxWallpaper(private val feed: LockWallpaperFeed, private val logger: Logger) : LockWallpaperFeed.Listener {
+internal class ParallaxWallpaper(
+    private val feed: LockWallpaperFeed,
+    private val logger: Logger,
+    private val forHome: Boolean = false,
+) : LockWallpaperFeed.Listener {
 
     private val main = Handler(Looper.getMainLooper())
     private val render: Handler by lazy { Handler(HandlerThread(THREAD).apply { start() }.looper) }
@@ -62,8 +68,10 @@ internal class ParallaxWallpaper(private val feed: LockWallpaperFeed, private va
     private var scene: DepthScene? = null
     private var homeChosen = false
     private var homeHeld = false
-    private var homeLogged = false
     private var homeListening = false
+
+    /** Whether the layers can be drawn: chosen, with the subject found. */
+    private var ready = false
 
     /** The latest shift for a layer of depth 1, in surface pixels, for the render thread to take. */
     @Volatile private var shiftX = 0f
@@ -83,11 +91,15 @@ internal class ParallaxWallpaper(private val feed: LockWallpaperFeed, private va
         update()
     }
 
-    override fun onEngineChanged() = refreshHome()
+    override fun onEngineChanged() {
+        // The home screen's own photo gave way to the lock screen's, shared again: nothing of it is kept.
+        if (forHome && feed.currentEngine == null) render.post { photo = null }
+        refreshHome()
+    }
 
     /** The window manager zoomed or scrolled the wallpaper: a layer away from rest is moved again for the new zoom. */
     override fun onPlacementChanged() {
-        if (drawing && MotionParallax.moving) onFrame()
+        if (ready && MotionParallax.moving) onFrame()
     }
 
     override fun onPhoto(photo: Bitmap, surface: WallpaperPlacement.Size, key: String, context: Context) {
@@ -116,7 +128,8 @@ internal class ParallaxWallpaper(private val feed: LockWallpaperFeed, private va
         watching = true
         val resolver = context.contentResolver
         val follow = {
-            val now = DepthParallaxWallpaper.isOn(resolver) && DepthMotionSetting.isOn(resolver)
+            val now = DepthParallaxWallpaper.isOn(resolver) && DepthMotionSetting.isOn(resolver) &&
+                (!forHome || DepthHomeMotion.isOn(resolver))
             if (now != chosen) {
                 chosen = now
                 if (now) readPhoto(context) else render.post { photo = null }
@@ -149,24 +162,19 @@ internal class ParallaxWallpaper(private val feed: LockWallpaperFeed, private va
         try {
             val interested = homeChosen && chosen
             listenForHome(context, interested)
-            val shared = feed.sharedWithHome
-            if (interested && drawing && !shared && !homeLogged) {
-                homeLogged = true
-                logger.info("The home screen has a wallpaper of its own; its layers stay still")
-            }
             val want = interested && homeMotionWanted(
-                ready = drawing,
-                sharedWithHome = shared,
+                ready = ready,
+                sharedWithHome = feed.sharedWithHome,
                 visible = feed.engineVisible(),
                 interactive = context.getSystemService(PowerManager::class.java)?.isInteractive == true,
                 keyguardLocked = context.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked != false,
             )
-            if (want || homeHeld) homeHeld = MotionParallax.holdHome(context, want)
+            if (want || homeHeld) homeHeld = MotionParallax.holdHome(this, context, want)
         } catch (error: RuntimeException) {
             logger.warn("The wallpaper's layers cannot follow the tilt on the home screen", error)
             homeChosen = false
             homeHeld = false
-            MotionParallax.holdHome(context, false)
+            MotionParallax.holdHome(this, context, false)
             listenForHome(context, false)
         }
     }
@@ -195,19 +203,21 @@ internal class ParallaxWallpaper(private val feed: LockWallpaperFeed, private va
         }
     }
 
-    /** Whether the layers can be drawn: chosen, with the subject found. */
     private fun update() {
-        val ready = chosen && scene?.background != null
-        if (drawing != ready) {
-            drawing = ready
-            if (!ready) post(0f, 0f)
+        val now = chosen && scene?.background != null
+        if (ready != now) {
+            ready = now
+            if (!forHome) drawing = now
+            if (!now) post(0f, 0f)
         }
         refreshHome()
     }
 
     /** A frame of the tilt; on the main thread. */
     private fun onFrame() {
-        if (!drawing) return
+        if (!ready) return
+        // Its wallpaper hidden, behind the other screen's: put back at rest once, then left alone.
+        if (!feed.engineVisible()) return post(0f, 0f)
         val surface = scene?.front ?: return
         val metrics = context?.resources?.displayMetrics ?: return
         val screen = WallpaperPlacement.Size(metrics.widthPixels, metrics.heightPixels)
@@ -288,7 +298,7 @@ internal class ParallaxWallpaper(private val feed: LockWallpaperFeed, private va
     }
 
     companion object {
-        /** Whether the photo's layers are moved with the tilt, so the clock's cut-out of them is moved too ([DepthLayer]). */
+        /** Whether the lock screen photo's layers are moved with the tilt, so the clock's cut-out of them is moved too ([DepthLayer]). */
         @Volatile var drawing = false
             private set
 

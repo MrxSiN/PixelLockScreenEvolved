@@ -308,50 +308,8 @@ internal class KeyguardDepthEffect(
         }
     }
 
-    /** The matte for [taken] from its [mask] and [depth] map, laid out as the settings and the edits kept for it say. */
-    private fun matteOf(cutouts: DepthCutout, taken: Photo, mask: Bitmap, depth: Bitmap?): Bitmap {
-        val resolver = taken.context.contentResolver
-        val size = WallpaperPlacement.Size(taken.photo.width, taken.photo.height)
-        return cutouts.matte(
-            mask, taken.surface,
-            mainOnly = DepthSubjects.get(resolver) == DepthSubjects.MAIN,
-            depth = depth.takeIf { DepthLayers.get(resolver) == DepthLayers.DEPTH },
-            photo = taken.photo,
-            edits = cutouts.stored(taken.key, DepthCutout.Kind.EDITS, size),
-        )
-    }
-
-    /**
-     * The photo's layers for [taken]: the subject's matte ([matteOf]), what the [depth] map finds near it
-     * ([DepthComposite.nearLayer]), and, where the photo itself moves with the tilt
-     * ([DepthParallaxWallpaper]), the background to show where they move off ([HoleFill]).
-     */
-    private fun sceneOf(cutouts: DepthCutout, taken: Photo, mask: Bitmap, depth: Bitmap?): DepthScene {
-        val matte = matteOf(cutouts, taken, mask, depth)
-        val resolver = taken.context.contentResolver
-        val width = taken.photo.width
-        val height = taken.photo.height
-        val size = WallpaperPlacement.Size(width, height)
-        val front = DepthCutout.alphaOf(matte, width, height)
-        val nearAlpha = depth.takeIf { DepthLayers.get(resolver) == DepthLayers.DEPTH }
-            ?.let { DepthComposite.nearLayer(front, DepthCutout.alphaOf(it, width, height)) }
-        val near = nearAlpha?.copyOf()?.let { cutouts.stretch(it, width, height, size) }
-        if (!DepthParallaxWallpaper.isOn(resolver)) return DepthScene(matte, near, null, null)
-        // The background is filled at a small size: it is seen only in the slivers a moving layer uncovers.
-        val plate = DepthCutout.plateSize(size)
-        val small = Bitmap.createScaledBitmap(taken.photo, plate.width, plate.height, true)
-        val pixels = IntArray(plate.width * plate.height).also { small.getPixels(it, 0, plate.width, 0, 0, plate.width, plate.height) }
-        if (small !== taken.photo) small.recycle()
-        val holes = DepthCutout.alphaOf(matte, plate.width, plate.height)
-        nearAlpha?.let { n ->
-            val nearSmall = DepthCutout.alphaOf(cutouts.stretch(n, width, height, size), plate.width, plate.height)
-            for (i in holes.indices) holes[i] = maxOf(holes[i], nearSmall[i])
-        }
-        // The layers' soft rims still hold their colour: only what is surely background is filled from.
-        val filled = HoleFill.fill(pixels, IntArray(holes.size) { (255 - RIM * holes[it]).coerceAtLeast(0) }, plate.width, plate.height)
-        val background = Bitmap.createBitmap(filled, plate.width, plate.height, Bitmap.Config.ARGB_8888)
-        return DepthScene(matte, near, background, cutouts.stretch(holes, plate.width, plate.height, plate))
-    }
+    private fun sceneOf(cutouts: DepthCutout, taken: Photo, mask: Bitmap, depth: Bitmap?): DepthScene =
+        depthSceneOf(cutouts, taken.context, taken.photo, taken.key, taken.surface, mask, depth)
 
     /**
      * Opens the subject's editor ([DepthMaskEditor]) over whatever is on screen, for the photo last
@@ -514,6 +472,59 @@ internal class KeyguardDepthEffect(
         each().forEach { it.show(layers?.front, grid, layers?.near) }
         tellSubject()
     }
+}
+
+/** The matte for [photo] from its [mask] and [depth] map, laid out as the settings and the edits kept for it say. */
+private fun matteOf(cutouts: DepthCutout, context: Context, photo: Bitmap, key: String, surface: WallpaperPlacement.Size, mask: Bitmap, depth: Bitmap?): Bitmap {
+    val resolver = context.contentResolver
+    val size = WallpaperPlacement.Size(photo.width, photo.height)
+    return cutouts.matte(
+        mask, surface,
+        mainOnly = DepthSubjects.get(resolver) == DepthSubjects.MAIN,
+        depth = depth.takeIf { DepthLayers.get(resolver) == DepthLayers.DEPTH },
+        photo = photo,
+        edits = cutouts.stored(key, DepthCutout.Kind.EDITS, size),
+    )
+}
+
+/**
+ * The photo's layers for [photo]: the subject's matte ([matteOf]), what the [depth] map finds near it
+ * ([DepthComposite.nearLayer]), and, where the photo itself moves with the tilt
+ * ([DepthParallaxWallpaper]), the background to show where they move off ([HoleFill]).
+ */
+internal fun depthSceneOf(
+    cutouts: DepthCutout,
+    context: Context,
+    photo: Bitmap,
+    key: String,
+    surface: WallpaperPlacement.Size,
+    mask: Bitmap,
+    depth: Bitmap?,
+): DepthScene {
+    val matte = matteOf(cutouts, context, photo, key, surface, mask, depth)
+    val resolver = context.contentResolver
+    val width = photo.width
+    val height = photo.height
+    val size = WallpaperPlacement.Size(width, height)
+    val front = DepthCutout.alphaOf(matte, width, height)
+    val nearAlpha = depth.takeIf { DepthLayers.get(resolver) == DepthLayers.DEPTH }
+        ?.let { DepthComposite.nearLayer(front, DepthCutout.alphaOf(it, width, height)) }
+    val near = nearAlpha?.copyOf()?.let { cutouts.stretch(it, width, height, size) }
+    if (!DepthParallaxWallpaper.isOn(resolver)) return DepthScene(matte, near, null, null)
+    // The background is filled at a small size: it is seen only in the slivers a moving layer uncovers.
+    val plate = DepthCutout.plateSize(size)
+    val small = Bitmap.createScaledBitmap(photo, plate.width, plate.height, true)
+    val pixels = IntArray(plate.width * plate.height).also { small.getPixels(it, 0, plate.width, 0, 0, plate.width, plate.height) }
+    if (small !== photo) small.recycle()
+    val holes = DepthCutout.alphaOf(matte, plate.width, plate.height)
+    nearAlpha?.let { n ->
+        val nearSmall = DepthCutout.alphaOf(cutouts.stretch(n, width, height, size), plate.width, plate.height)
+        for (i in holes.indices) holes[i] = maxOf(holes[i], nearSmall[i])
+    }
+    // The layers' soft rims still hold their colour: only what is surely background is filled from.
+    val filled = HoleFill.fill(pixels, IntArray(holes.size) { (255 - RIM * holes[it]).coerceAtLeast(0) }, plate.width, plate.height)
+    val background = Bitmap.createBitmap(filled, plate.width, plate.height, Bitmap.Config.ARGB_8888)
+    return DepthScene(matte, near, background, cutouts.stretch(holes, plate.width, plate.height, plate))
 }
 
 /** How much faster than a layer's own alpha its rim stops counting as background, for filling behind it. */

@@ -26,11 +26,19 @@ import my.github.MrxSiN.pixellockscreenevolved.hook.HostPatch
  * handed on as drawn. The window that surface is in is cropped, scrolled and
  * zoomed on screen, which is followed here, on the main thread ([place]). Live
  * wallpapers are drawn by their own apps and never reach this.
+ *
+ * A feed made [forHome] follows instead the engine drawing a home screen photo of its own, one the lock
+ * screen does not share; it installs nothing itself, but is handed its engine's draws by the lock screen's
+ * feed ([homeFeed]), whose hooks see every engine.
  */
 internal class LockWallpaperFeed(
     private val hooks: Hooks,
     private val logger: Logger,
+    private val forHome: Boolean = false,
 ) : HostPatch {
+
+    /** The feed following a home screen photo of its own, handed the draws of the engine drawing it; set before [install]. */
+    var homeFeed: LockWallpaperFeed? = null
 
     interface Listener {
         /**
@@ -159,7 +167,7 @@ internal class LockWallpaperFeed(
      */
     fun replay(engine: Any) {
         val api = api ?: return
-        if (!isLockScreen(api, engine)) return
+        if (!follows(api, engine)) return
         Thread {
             runCatching {
                 val context = (engine as WallpaperService.Engine).displayContext ?: return@Thread
@@ -175,44 +183,72 @@ internal class LockWallpaperFeed(
     }
 
     override fun install(classLoader: ClassLoader) {
+        if (forHome) return
         val api = try {
             LockWallpaperApi(classLoader)
         } catch (error: ReflectiveOperationException) {
             logger.warn("Lock screen wallpaper not found; nothing is drawn with the lock screen photo", error)
             return
         }
-
-        this.api = api
-        zoomScales = api.zoomScales()
-        dimOf = api::dim
+        adopt(api)
+        homeFeed?.adopt(api)
 
         hooks.after(api.zoomChanged) { engine, args ->
             val owner = engine ?: return@after
-            if (!api.engineType.isInstance(owner) || !isLockScreen(api, owner)) return@after
-            postZoom(args[0] as Float)
+            if (!api.engineType.isInstance(owner)) return@after
+            followerOf(api, owner)?.postZoom(args[0] as Float)
         }
 
         hooks.after(api.offsetsChanged) { engine, args ->
-            if (!isLockScreen(api, requireNotNull(engine))) return@after
+            val feed = followerOf(api, requireNotNull(engine)) ?: return@after
             val next = WallpaperPlacement.Scroll(args[0] as Float, args[1] as Float)
             main.post {
-                scroll = next
-                placementChanged()
+                feed.scroll = next
+                feed.placementChanged()
             }
         }
 
         hooks.after(api.visibilityChanged) { engine, _ ->
             val owner = engine ?: return@after
-            if (!api.engineType.isInstance(owner) || owner !== this.engine.get()) return@after
-            main.post { listeners.forEach(Listener::onEngineChanged) }
+            if (!api.engineType.isInstance(owner)) return@after
+            val home = homeFeed
+            val feed = when {
+                owner === this.engine.get() -> this
+                home != null && owner === home.engine.get() -> home
+                // A home screen photo of its own not drawn since this code came in, as after a hot reload or
+                // since it stopped being shared: read from its engine the first time it is shown.
+                home != null && home.engine.get() == null && home.follows(api, owner) -> return@after home.replay(owner)
+                else -> return@after
+            }
+            main.post { feed.listeners.forEach(Listener::onEngineChanged) }
         }
 
         hooks.after(api.drawPhoto) { engine, args ->
             val owner = requireNotNull(engine)
-            if (!isLockScreen(api, owner)) return@after
+            val feed = followerOf(api, owner) ?: return@after
             val photo = args.firstOrNull() as? Bitmap ?: return@after
-            handlePhoto(api, owner, photo)
+            feed.handlePhoto(api, owner, photo)
         }
+    }
+
+    private fun adopt(api: LockWallpaperApi) {
+        this.api = api
+        zoomScales = api.zoomScales()
+        dimOf = api::dim
+    }
+
+    /** This feed where [engine] draws the lock screen, the home screen's own feed where it draws that, else null. */
+    private fun followerOf(api: LockWallpaperApi, engine: Any): LockWallpaperFeed? =
+        if (follows(api, engine)) this else homeFeed?.takeIf { it.follows(api, engine) }
+
+    /**
+     * Forgets the engine followed, as the home screen's own photo gives way to the lock screen's, shared again,
+     * so whatever was kept for it can go ([currentEngine] null); its next engine hands its photo on afresh.
+     */
+    private fun release() {
+        engine = WeakReference(null)
+        seenKey = null
+        main.post { listeners.forEach(Listener::onEngineChanged) }
     }
 
     /** Hands [photo], as [owner] draws it, on to the listeners, unless it is the one handed on last. */
@@ -223,6 +259,7 @@ internal class LockWallpaperFeed(
             // Another engine draws the lock screen now, as when its photo stops being the home screen's: the same photo, redrawn.
             engine = WeakReference(owner)
             sharedWithHome = api.drawsHomeScreen(owner)
+            if (sharedWithHome && !forHome) homeFeed?.takeIf { it.engine.get() != null }?.release()
             main.post { listeners.forEach(Listener::onEngineChanged) }
         }
         // The same photo is redrawn as the screen wakes or the picker closes; only a new one is handed on.
@@ -273,11 +310,13 @@ internal class LockWallpaperFeed(
     }
 
     /**
-     * Whether [engine] draws the real lock screen, not one of the previews
-     * Wallpaper & style shows with the same engine while photos are browsed.
+     * Whether [engine] draws the real lock screen, or for a feed [forHome] a home screen photo the lock screen
+     * does not share, not one of the previews Wallpaper & style shows with the same engine while photos are browsed.
      */
-    private fun isLockScreen(api: LockWallpaperApi, engine: Any): Boolean =
-        !(engine as WallpaperService.Engine).isPreview && api.drawsLockScreen(engine)
+    private fun follows(api: LockWallpaperApi, engine: Any): Boolean {
+        if ((engine as WallpaperService.Engine).isPreview) return false
+        return if (forHome) api.drawsHomeScreen(engine) && !api.drawsLockScreen(engine) else api.drawsLockScreen(engine)
+    }
 
     private companion object {
         /** The zoom of a wallpaper at rest, fully zoomed out, which the window manager reports as 1. */
