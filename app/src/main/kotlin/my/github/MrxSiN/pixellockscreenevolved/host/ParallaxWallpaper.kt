@@ -220,13 +220,22 @@ internal class ParallaxWallpaper(
         if (!feed.engineVisible()) return post(0f, 0f)
         val surface = scene?.front ?: return
         val metrics = context?.resources?.displayMetrics ?: return
-        val screen = WallpaperPlacement.Size(metrics.widthPixels, metrics.heightPixels)
-        val placed = feed.place(screen, WallpaperPlacement.Size(surface.width, surface.height))
+        val placed = feed.place(screenSize(metrics.widthPixels, metrics.heightPixels), surfaceSize(surface.width, surface.height))
         // Screen pixels to the surface's: the window manager scales the surface to the screen, and zooms it.
         val toSurface = surface.width / (placed.width * placed.scale)
         val density = metrics.density
         post(MotionParallax.shiftX(1f, density) * toSurface, MotionParallax.shiftY(1f, density) * toSurface)
     }
+
+    // The sizes handed to the placement each frame, kept while they stand: no two objects made per frame.
+    private var screen = WallpaperPlacement.Size(0, 0)
+    private var surface = WallpaperPlacement.Size(0, 0)
+
+    private fun screenSize(width: Int, height: Int): WallpaperPlacement.Size =
+        screen.takeIf { it.width == width && it.height == height } ?: WallpaperPlacement.Size(width, height).also { screen = it }
+
+    private fun surfaceSize(width: Int, height: Int): WallpaperPlacement.Size =
+        surface.takeIf { it.width == width && it.height == height } ?: WallpaperPlacement.Size(width, height).also { surface = it }
 
     private fun post(x: Float, y: Float) {
         shiftX = x

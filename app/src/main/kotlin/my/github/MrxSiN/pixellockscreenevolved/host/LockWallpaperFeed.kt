@@ -237,9 +237,20 @@ internal class LockWallpaperFeed(
         dimOf = api::dim
     }
 
-    /** This feed where [engine] draws the lock screen, the home screen's own feed where it draws that, else null. */
-    private fun followerOf(api: LockWallpaperApi, engine: Any): LockWallpaperFeed? =
-        if (follows(api, engine)) this else homeFeed?.takeIf { it.follows(api, engine) }
+    /**
+     * This feed where [engine] draws the lock screen, the home screen's own feed where it draws that alone,
+     * else null; as [follows] for each, with the engine's flags read once (this runs on every scroll frame).
+     * Called on the lock screen's feed, which owns the hooks.
+     */
+    private fun followerOf(api: LockWallpaperApi, engine: Any): LockWallpaperFeed? {
+        if ((engine as WallpaperService.Engine).isPreview) return null
+        val flags = api.flags(engine)
+        return when {
+            flags and LockWallpaperApi.FLAG_LOCK != 0 -> this
+            flags and LockWallpaperApi.FLAG_SYSTEM != 0 -> homeFeed
+            else -> null
+        }
+    }
 
     /**
      * Forgets the engine followed, as the home screen's own photo gives way to the lock screen's, shared again,

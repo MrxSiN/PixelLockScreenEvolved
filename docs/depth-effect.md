@@ -314,6 +314,16 @@ The home screen draws its photo whole. NOT RUN: the layers moving under a hand-h
 separate photos, and the lock screen's own motion after this change (both need someone holding the
 phone); SystemUI memory with both scenes held, NOT MEASURED.
 
+Per-event cost, 2026-12-19: the wallpaper hooks that run on every scroll and zoom frame
+(`offsetsChanged`, `zoomChanged`, and the draw and visibility hooks) find the feed an engine belongs
+to with one reflective read of its flags (`LockWallpaperApi.flags`, through `Invoke` with a shared
+empty argument array); a home screen photo of its own had cost up to three reads per event. The
+tilt frame reuses its screen and surface sizes while they stand instead of making two objects per
+frame. Checked in the release DEX (`scripts/dex-audit.py`): one `Method.invoke` and no allocation in
+`followerOf`; `onFrame` allocates only when a size changes. Device (EXECUTED 2026-12-19, hot reloaded
+into SystemUI as versionCode 316): sensor on at home, off one second after the Google feed covers
+it, on again at home, off with the screen off. Timing NOT MEASURED (no probe build).
+
 MEASURED on the Pixel 8 Pro, `CP4A.261205.008.B2`, 2026-12-08: with a
 throwaway build faking a continuous tilt, the drawing thread used 0.52 s of CPU
 over 5 s at the display's rate; with the real build on a still phone, 0 s over
