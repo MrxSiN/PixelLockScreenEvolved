@@ -25,7 +25,6 @@ class ClockThumbnail(
 ) : Drawable() {
 
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        typeface = FlexCut.typeface
         color = themeColor(context)
     }
 
@@ -33,16 +32,9 @@ class ClockThumbnail(
 
     override fun draw(canvas: Canvas) {
         if (bounds.isEmpty) return
-        val color = paint.color
-        val alpha = paint.alpha
-        val filter = paint.colorFilter
-        paint.reset()
-        paint.isAntiAlias = true
-        paint.typeface = FlexCut.typeface
-        paint.color = color
-        paint.alpha = alpha
-        paint.colorFilter = filter
-        sketch(canvas, bounds, paint)
+        // A paint of its own each time: Paint.reset leaves the text alignment as it was, so a style that aligns its text
+        // drew it elsewhere from the second draw on, over the tile beside it.
+        sketch(canvas, bounds, Paint(paint).apply { typeface = FlexCut.typeface })
     }
 
     override fun setTintList(tint: ColorStateList?) {
