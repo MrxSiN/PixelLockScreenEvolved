@@ -101,6 +101,10 @@ internal class PickerAlbumArtPreview(context: Context) : ScreenPreview(context, 
         private val scrim = Paint(Paint.ANTI_ALIAS_FLAG)
         private val ink = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
         private val button = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = context.getColor(android.R.color.system_accent1_100) }
+        private val glyph = PlayPauseGlyph().apply {
+            setTint(context.getColor(android.R.color.system_accent1_900))
+            show(playing = true, animate = false)
+        }
         private val matrix = Matrix()
         private val pill = RectF()
         private val track = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -179,6 +183,9 @@ internal class PickerAlbumArtPreview(context: Context) : ScreenPreview(context, 
 
             pill.set(middle - 60f * density, row - 36f * density, middle + 60f * density, row + 36f * density)
             canvas.drawRoundRect(pill, 22f * density, 22f * density, button)
+            val half = (20f * density).toInt()
+            glyph.setBounds(middle.toInt() - half, row.toInt() - half, middle.toInt() + half, row.toInt() + half)
+            glyph.draw(canvas)
             ink.alpha = 51
             for (side in intArrayOf(-1, 1)) canvas.drawCircle(middle + side * 96f * density, row, 28f * density, ink)
             ink.alpha = 220

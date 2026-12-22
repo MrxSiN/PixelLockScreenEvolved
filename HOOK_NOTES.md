@@ -2284,3 +2284,24 @@ All on a Pixel 8 Pro, release builds v324 to v330.
   with the sheet open.
 - **Headline's thumbnail.** Its lines are justified to the tile (`ClockThumbnail.justified`). `Paint.reset()` keeps the
   text alignment on this build, so a shared paint let one tile's text spill into the next; each draw has its own.
+
+### Large player: room above the lock icon, and larger controls (v331, v332)
+
+- **Cause of the overlap.** The height cap was worked out once per composition of `MediaKt.Media`, and the lock screen
+  passes its modifier marked unchanged, so a later, smaller room was ignored. MEASURED before: the same card ended at
+  1644 px in one wake and at 1722 px in another. The room is now a Compose state (`LockScreenLargePlayer.Fit`): read
+  as the card is positioned and up to four times a second while the shade window draws, taken only once two readings
+  agree, never while dozing; the unchanged marks are taken off. With too little room the card keeps SystemUI's
+  `Default` presentation (`LargePlayerLayout.largeFits`, desk-tested).
+- `LayoutCoordinates.isAttached` is not in SystemUI (R8 removed it): with it the fit did not install (v331).
+  `boundsInWindow` is, and throws for a card no longer laid out.
+- **Controls.** `LargePlayerControls` replaces `MediaKt.Navigation` with one view for the lock screen's `Large` cards,
+  and leaves `PlayPauseAction` and `SecondaryAction` out there, driven by the card's own view model. SystemUI's play and
+  pause are animated vectors that stay on their first frame, which is the other picture, in a plain view, so
+  `PlayPauseGlyph` is drawn in their place; an app's own picture is kept.
+- EXECUTED (v332, Spotify, lock screen): pause, play, next, a drag on the seek bar; the option turned off and on with the
+  player showing; the card ended 48 dp above the lock icon through three wakes, a new notification and the shade
+  pulled down and back; the shade's player unchanged; the long-press menu covers the controls. MEASURED over 8 s, twice
+  each: 50th/90th/99th percentile frame 14/15/19 ms with the larger controls and 14/15/18 to 19 ms with SystemUI's, at
+  most one janky frame in about 1,000. NOT RUN: the largest display size, two players at once, TalkBack, right-to-left
+  languages, players without a seek bar.

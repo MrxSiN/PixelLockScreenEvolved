@@ -11,6 +11,9 @@
 - Music visualizer: two new styles. **Bloom** layers soft scalloped shapes that
   swell and turn with the bass, mids and treble; **Spectrum** is an analyser
   with peaks that hold and fall.
+- Album art: the large player has **larger controls**, with a full-width seek bar,
+  a big play button and bigger skip buttons. Turn **Large controls** off on the
+  Album art page for Android's own layout.
 
 ### Changed
 
@@ -19,6 +22,8 @@
 
 ### Fixed
 
+- Album art: **the large player could still reach the fingerprint sensor.** It now
+  follows the room above the lock icon as that changes.
 - Music visualizer: **it no longer depends on the microphone.** It hears what the
   phone plays itself, so it also moves with Microphone access turned off.
 - Clock sheet: **switching between tabs stuttered**, and the Color tab was

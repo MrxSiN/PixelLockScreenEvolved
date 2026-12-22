@@ -31,7 +31,7 @@ internal class PickerAlbumArtPage(private val rows: PickerRows) {
         val controlsRow = rows.row(controls, CONTROLS_TITLE, CONTROLS_DESCRIPTION) ?: return
         controls.addView(controlsRow.view)
         rows.shape(controls)
-        page.content.addView(controls)
+        val player = page.section(PLAYER_TITLE, controls)
         val large = rows.switchAtEnd(controlsRow, NowPlayingArtControlsSetting.isOn(resolver)) { NowPlayingArtControlsSetting.set(resolver, it) }
 
         fun render() {
@@ -40,7 +40,7 @@ internal class PickerAlbumArtPage(private val rows: PickerRows) {
             styles.render(NowPlayingArtStyleSetting.get(resolver), if (on) View.VISIBLE else View.GONE)
             val controlled = NowPlayingArtControlsSetting.isOn(resolver)
             if (large.isChecked != controlled) large.isChecked = controlled
-            controls.visibility = if (on && NowPlayingArtStyleSetting.get(resolver).largePlayer) View.VISIBLE else View.GONE
+            player.shown = on && NowPlayingArtStyleSetting.get(resolver).largePlayer
         }
         page.keep(NowPlayingArtSetting.observe(resolver, ::render))
         page.keep(NowPlayingArtStyleSetting.observe(resolver, ::render))
@@ -53,8 +53,9 @@ internal class PickerAlbumArtPage(private val rows: PickerRows) {
         private const val SWITCH_TITLE = "Show album art on the lock screen"
         private const val DESCRIPTION = "Fills the lock screen with the art of what plays"
         private const val STYLE_TITLE = "Style"
+        private const val PLAYER_TITLE = "Player"
         private const val CONTROLS_TITLE = "Large controls"
-        private const val CONTROLS_DESCRIPTION = "Bigger buttons and seek bar on the large player"
+        private const val CONTROLS_DESCRIPTION = "Bigger buttons and seek bar on the large player. Turn off for Android's own layout."
 
         /** What the Visualizer page says of the album art: its style, or that it is off. */
         fun summary(resolver: ContentResolver): String =
