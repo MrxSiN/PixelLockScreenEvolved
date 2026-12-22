@@ -3,6 +3,7 @@ package my.github.MrxSiN.pixellockscreenevolved
 import android.content.Context
 
 import java.io.File
+import java.util.concurrent.CopyOnWriteArrayList
 
 import io.github.libxposed.api.XposedModule
 import io.github.libxposed.api.XposedModuleInterface.HotReloadedParam
@@ -97,6 +98,9 @@ class PixelLockScreenEvolvedModule : XposedModule() {
         /** The wallpaper engine the replaced code last saw draw, handed on by a hot reload. */
         @Volatile var wallpaperEngine: Any? = null
 
+        /** What moves the lock screen's and the home screen's photo layers, stopped by a hot reload ([ParallaxWallpaper.retire]). */
+        val parallaxes = CopyOnWriteArrayList<ParallaxWallpaper>()
+
         /** The feed of a home screen photo of its own, and the engine the replaced code saw draw it. */
         @Volatile var homeWallpaperFeed: LockWallpaperFeed? = null
         @Volatile var homeWallpaperEngine: Any? = null
@@ -143,6 +147,7 @@ class PixelLockScreenEvolvedModule : XposedModule() {
         })
         param.setSavedInstanceState(hosts)
         BeforeEachDraw.retire()
+        loadedHosts.values.forEach { loaded -> loaded.parallaxes.forEach(ParallaxWallpaper::retire) }
         AndroidLogger.info("Hot reloading in ${hosts.map { it[KEY_HOST] }}")
         return true
     }
@@ -242,7 +247,7 @@ class PixelLockScreenEvolvedModule : XposedModule() {
                 if (depth) {
                     wallpaperFeed.addListener(depthEffect)
                     depthEffect.addSubjectListener(aodWallpaper::onSubject)
-                    val parallax = ParallaxWallpaper(wallpaperFeed, logger)
+                    val parallax = ParallaxWallpaper(wallpaperFeed, logger).also(loaded.parallaxes::add)
                     wallpaperFeed.addListener(parallax)
                     depthEffect.addSceneListener(parallax::onScene)
                     // A home screen photo of its own gets layers of its own, handed its engine's draws by the lock screen's feed.
@@ -251,7 +256,7 @@ class PixelLockScreenEvolvedModule : XposedModule() {
                     loaded.homeWallpaperFeed = homeFeed
                     val homeDepth = HomeWallpaperDepth(homeFeed, moduleApplicationInfo.packageName, logger)
                     homeFeed.addListener(homeDepth)
-                    val homeParallax = ParallaxWallpaper(homeFeed, logger, forHome = true)
+                    val homeParallax = ParallaxWallpaper(homeFeed, logger, forHome = true).also(loaded.parallaxes::add)
                     homeFeed.addListener(homeParallax)
                     homeDepth.addSceneListener(homeParallax::onScene)
                 }
