@@ -6,11 +6,15 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.graphics.Bitmap
+import android.graphics.BitmapShader
 import android.graphics.Canvas
+import android.graphics.ComposeShader
+import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.PorterDuff
-import android.graphics.PorterDuffXfermode
 import android.graphics.Rect
+import android.graphics.RectF
+import android.graphics.Shader
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.Looper
@@ -58,8 +62,14 @@ internal class ParallaxWallpaper(
     private var photo: Bitmap? = null
     private var wide = false
     private var layers: DepthScene? = null
+    private var cutouts: Cutouts? = null
     private var drawnAway = false
     private val frame = Rect()
+
+    private val forget = Runnable {
+        photo = null
+        cutouts = null
+    }
 
     // On the main thread.
     private var chosen = false
@@ -69,6 +79,7 @@ internal class ParallaxWallpaper(
     private var homeChosen = false
     private var homeHeld = false
     private var homeListening = false
+    private var retired = false
 
     /** Whether the layers can be drawn: chosen, with the subject found. */
     private var ready = false
@@ -84,27 +95,51 @@ internal class ParallaxWallpaper(
 
     /** The photo's layers from the depth effect ([KeyguardDepthEffect.addSceneListener]); on the main thread. */
     fun onScene(layers: DepthScene?, context: Context) {
+        if (retired) return
         this.context = context
         watch(context)
         scene = layers
-        render.post { this.layers = layers }
+        render.post {
+            this.layers = layers
+            cutouts = null
+        }
         update()
     }
 
     override fun onEngineChanged() {
         // The home screen's own photo gave way to the lock screen's, shared again: nothing of it is kept.
-        if (forHome && feed.currentEngine == null) render.post { photo = null }
+        if (forHome && feed.currentEngine == null) render.post(forget)
         refreshHome()
     }
 
-    /** The window manager zoomed or scrolled the wallpaper: a layer away from rest is moved again for the new zoom. */
+    /** The window manager zoomed or scrolled the wallpaper: a layer away from rest is placed again for the new zoom once it stands. */
     override fun onPlacementChanged() {
-        if (ready && MotionParallax.moving) onFrame()
+        if (ready) MotionParallax.onWallpaperMoved()
     }
 
     override fun onPhoto(photo: Bitmap, surface: WallpaperPlacement.Size, key: String, context: Context) {
         if (!chosen) return
         take(photo, context)
+    }
+
+    /**
+     * Lets the photo, the layers and the tilt go, for the code replacing this one on a hot reload; any thread.
+     * Left running, each replaced load kept reading the sensor and redrawing the same wallpaper beside the new
+     * one until SystemUI restarted.
+     */
+    fun retire() {
+        main.post {
+            retired = true
+            chosen = false
+            homeChosen = false
+            scene = null
+            MotionParallax.retire()
+            update()
+            render.post {
+                forget.run()
+                layers = null
+            }
+        }
     }
 
     /** Keeps a copy of [source], the engine's, which it may let go once this returns. */
@@ -120,6 +155,7 @@ internal class ParallaxWallpaper(
         render.post {
             photo = kept
             wide = gamut
+            cutouts = null
         }
     }
 
@@ -127,12 +163,13 @@ internal class ParallaxWallpaper(
         if (watching) return
         watching = true
         val resolver = context.contentResolver
-        val follow = {
+        val follow = follow@{
+            if (retired) return@follow
             val now = DepthParallaxWallpaper.isOn(resolver) && DepthMotionSetting.isOn(resolver) &&
                 (!forHome || DepthHomeMotion.isOn(resolver))
             if (now != chosen) {
                 chosen = now
-                if (now) readPhoto(context) else render.post { photo = null }
+                if (now) readPhoto(context) else render.post(forget)
                 update()
             }
             val home = DepthHomeMotion.isOn(resolver)
@@ -207,6 +244,7 @@ internal class ParallaxWallpaper(
         val now = chosen && scene?.background != null
         if (ready != now) {
             ready = now
+            feed.followsTouches = now
             if (!forHome) drawing = now
             if (!now) post(0f, 0f)
         }
@@ -275,35 +313,66 @@ internal class ParallaxWallpaper(
         }
         try {
             canvas.drawBitmap(picture, null, frame, PHOTO)
-            val scene = layers
-            if ((x != 0f || y != 0f) && scene != null) drawLayers(canvas, picture, scene, x, y)
+            if (x != 0f || y != 0f) cutoutsOf(picture)?.draw(canvas, x, y)
         } finally {
             surface.unlockCanvasAndPost(canvas)
         }
         return true
     }
 
-    private fun drawLayers(canvas: Canvas, picture: Bitmap, scene: DepthScene, x: Float, y: Float) {
-        val background = scene.background
-        val holes = scene.holes
-        if (background != null && holes != null) {
-            val saved = canvas.saveLayer(null, null)
-            canvas.drawBitmap(background, null, frame, PHOTO)
-            canvas.drawBitmap(holes, null, frame, KEEP)
-            canvas.restoreToCount(saved)
-        }
-        // ponytail: whole-surface layers, three a frame while tilting; bound each to its matte's box if the GPU minds.
-        scene.near?.let { drawLayer(canvas, picture, it, x * DepthPlanes.NEAR, y * DepthPlanes.NEAR) }
-        drawLayer(canvas, picture, scene.front, x * DepthPlanes.SUBJECT, y * DepthPlanes.SUBJECT)
+    /** The layers cut from [picture], over a surface of [frame]; kept until the photo, its layers or the surface change. */
+    private fun cutoutsOf(picture: Bitmap): Cutouts? {
+        val scene = layers ?: return null
+        cutouts?.let { if (it.isFor(frame)) return it }
+        return Cutouts(picture, scene, frame).also { cutouts = it }
     }
 
-    /** The photo where [matte] says, moved by [dx] and [dy]. */
-    private fun drawLayer(canvas: Canvas, picture: Bitmap, matte: Bitmap, dx: Float, dy: Float) {
-        val saved = canvas.saveLayer(null, null)
-        canvas.translate(dx, dy)
-        canvas.drawBitmap(picture, null, frame, PHOTO)
-        canvas.drawBitmap(matte, null, frame, KEEP)
-        canvas.restoreToCount(saved)
+    /**
+     * The photo's layers ready to draw, each in one pass over its own bounds: the picture and its matte are read
+     * together by one shader ([Cutout]). Drawn as a surface-sized layer each, cut by its matte afterwards, they
+     * filled the GPU three times over on every frame and took it from the launcher's and SystemUI's.
+     */
+    private class Cutouts(picture: Bitmap, scene: DepthScene, frame: Rect) {
+        private val width = frame.width()
+        private val height = frame.height()
+        private val background = scene.background?.let { plate -> scene.holes?.let { cutoutOf(plate, it) } }
+        private val near = scene.near?.let { cutoutOf(picture, it) }
+        private val front = cutoutOf(picture, scene.front)
+
+        private fun cutoutOf(picture: Bitmap, matte: Bitmap): Cutout? = opaqueBounds(matte)?.let { Cutout(picture, matte, it, width, height) }
+
+        fun isFor(frame: Rect): Boolean = frame.width() == width && frame.height() == height
+
+        /** Over the photo at rest: the background where the layers stood, then each moved by [x] and [y] times its depth. */
+        fun draw(canvas: Canvas, x: Float, y: Float) {
+            background?.draw(canvas, 0f, 0f)
+            near?.draw(canvas, x * DepthPlanes.NEAR, y * DepthPlanes.NEAR)
+            front?.draw(canvas, x * DepthPlanes.SUBJECT, y * DepthPlanes.SUBJECT)
+        }
+    }
+
+    /** [picture] where [matte] says, both spread over [width] by [height], drawn only within [opaque], the matte's bounds. */
+    private class Cutout(picture: Bitmap, matte: Bitmap, opaque: WallpaperPlacement.Crop, width: Int, height: Int) {
+        private val paint = Paint().apply {
+            shader = ComposeShader(spread(picture, width, height), spread(matte, width, height), PorterDuff.Mode.DST_IN)
+        }
+        private val bounds = run {
+            val sx = width.toFloat() / matte.width
+            val sy = height.toFloat() / matte.height
+            // A pixel of the matte's more each way: its edge is smoothed as it is spread.
+            RectF((opaque.left - 1) * sx, (opaque.top - 1) * sy, (opaque.right + 1) * sx, (opaque.bottom + 1) * sy)
+        }
+
+        fun draw(canvas: Canvas, dx: Float, dy: Float) {
+            canvas.translate(dx, dy)
+            canvas.drawRect(bounds, paint)
+            canvas.translate(-dx, -dy)
+        }
+
+        private fun spread(bitmap: Bitmap, width: Int, height: Int) = BitmapShader(bitmap, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP).apply {
+            filterMode = BitmapShader.FILTER_MODE_LINEAR
+            setLocalMatrix(Matrix().apply { setScale(width.toFloat() / bitmap.width, height.toFloat() / bitmap.height) })
+        }
     }
 
     companion object {
@@ -326,10 +395,39 @@ internal class ParallaxWallpaper(
 
         private val PHOTO = Paint(Paint.FILTER_BITMAP_FLAG)
 
-        /** Keeps what is drawn only where a matte is. */
-        private val KEEP = Paint(Paint.FILTER_BITMAP_FLAG).apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN) }
+        /** Where [matte] is not clear, or null where it is clear all over. */
+        private fun opaqueBounds(matte: Bitmap): WallpaperPlacement.Crop? {
+            val row = IntArray(matte.width)
+            return opaqueBounds(matte.width, matte.height) { y ->
+                row.also { matte.getPixels(it, 0, matte.width, 0, y, matte.width, 1) }
+            }
+        }
     }
 }
+
+/** The least rectangle holding every pixel with any alpha of a picture of [width] by [height], read a [row] at a time; null for none. */
+internal fun opaqueBounds(width: Int, height: Int, row: (Int) -> IntArray): WallpaperPlacement.Crop? {
+    var left = width
+    var top = height
+    var right = 0
+    var bottom = 0
+    for (y in 0 until height) {
+        val pixels = row(y)
+        var first = 0
+        while (first < width && pixels[first] ushr ALPHA_SHIFT == 0) first++
+        if (first == width) continue
+        var last = width - 1
+        while (pixels[last] ushr ALPHA_SHIFT == 0) last--
+        left = minOf(left, first)
+        right = maxOf(right, last + 1)
+        top = minOf(top, y)
+        bottom = y + 1
+    }
+    return if (bottom == 0) null else WallpaperPlacement.Crop(left, top, right, bottom)
+}
+
+/** Where a colour's alpha is. */
+private const val ALPHA_SHIFT = 24
 
 /**
  * Whether the photo's layers should move with the tilt on the home screen now: the layers are ready, the

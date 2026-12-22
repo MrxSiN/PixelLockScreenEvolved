@@ -5,6 +5,7 @@ import android.app.WallpaperManager
 import android.content.Context
 import android.graphics.Point
 import android.graphics.Rect
+import android.view.MotionEvent
 import android.view.SurfaceHolder
 
 import java.lang.reflect.Method
@@ -43,6 +44,13 @@ internal class LockWallpaperApi(classLoader: ClassLoader) {
     /** Tells an engine it is shown or hidden: the wallpaper's window is on screen, behind the lock screen or the home screen, or is not. */
     val visibilityChanged: Method = Class.forName("android.service.wallpaper.WallpaperService\$Engine")
         .getDeclaredMethod("onVisibilityChanged", Boolean::class.javaPrimitiveType)
+
+    /**
+     * Hands an engine a touch on the window over its wallpaper, as a live wallpaper gets it; its one argument is
+     * the event. Only an engine that asked ([followTouches]) gets any.
+     */
+    val touched: Method = Class.forName("android.service.wallpaper.WallpaperService\$Engine")
+        .getDeclaredMethod("onTouchEvent", MotionEvent::class.java)
 
     private val zoomOf = Class.forName("android.service.wallpaper.WallpaperService\$Engine").getDeclaredMethod("getZoom")
         .apply { isAccessible = true }

@@ -299,6 +299,33 @@ All apps it shows faintly behind the scrim (no pixel differs by more than 8 leve
 torn edges. 16 of 16 swipes opened All apps with the motion on and off alike. NOT RUN: page swipes
 (the phone has one home page).
 
+#### What the motion costs a swipe
+
+Each frame of the layers redraws the whole wallpaper surface, and SurfaceFlinger blurs again
+whatever stands over it. So:
+
+- the layers stand still while the screen is touched, or the wallpaper zooms or scrolls, and for 1 s after
+  (`MotionParallax.hold`). The touches come from the engine itself (`WallpaperService.Engine.onTouchEvent`,
+  asked for with `setTouchEventsEnabled` as the engine is shown);
+- otherwise they move every other frame of a 120 Hz screen (`FRAME_MS`);
+- a layer is cut out with one shader pass over its opaque bounds (`Cutout`), not three
+  full-surface `saveLayer`s;
+- before a hot reload the old code's motion is ended (`ParallaxWallpaper.retire`). Vector keeps old
+  code loaded, and three copies were found reading the sensor and drawing at once. A copy from
+  before this change cannot be ended so: restart SystemUI once after updating from it.
+
+MEASURED 2026-12-22, Pixel 8 Pro `CP4A.261205.008.B2`, 120 Hz, probe builds with a synthetic tilt:
+
+| | Before | After |
+|---|---|---|
+| Home swipes, janky launcher frames, tilting (still) | 64 (4) | 10 (8) |
+| Lock screen swipes, janky frames, large clock (motion still: 49) | 285 | 35 |
+| Lock screen, SystemUI frames janky / 95th percentile | 10.97 % / 53 ms | 1.24 % / 22 ms |
+| Wallpaper frames a second, no touch | 124-125 | 62 |
+
+The home swipes before and after did not follow the same path (the first run also opened the
+feed); within the after run, tilting and still are like for like. NOT RUN: Pixel 11 Pro.
+
 Separate home and lock wallpapers, before the home photo had layers of its own (EXECUTED
 2026-12-19, the owner set a home-only wallpaper; the wallpaper service then listed a system
 wallpaper `mWhich=1` and a lock wallpaper `mWhich=2`): with the home motion on, SystemUI registered

@@ -40,6 +40,9 @@ internal class LockWallpaperFeed(
     /** The feed following a home screen photo of its own, handed the draws of the engine drawing it; set before [install]. */
     var homeFeed: LockWallpaperFeed? = null
 
+    /** Whether the engines are handed the touches over them, for [MotionParallax.hold]; taken as each is next shown. */
+    @Volatile var followsTouches = false
+
     interface Listener {
         /**
          * A lock screen photo not handed on before, the engine's own, which it may let
@@ -208,9 +211,15 @@ internal class LockWallpaperFeed(
             }
         }
 
-        hooks.after(api.visibilityChanged) { engine, _ ->
+        hooks.after(api.touched) { engine, _ ->
+            if (api.engineType.isInstance(engine)) MotionParallax.hold()
+        }
+
+        hooks.after(api.visibilityChanged) { engine, args ->
             val owner = engine ?: return@after
             if (!api.engineType.isInstance(owner)) return@after
+            // Here, on the engine's own thread, as the platform wants it; a repeat changes nothing.
+            if (args[0] == true) followerOf(api, owner)?.let { (owner as WallpaperService.Engine).setTouchEventsEnabled(it.followsTouches) }
             val home = homeFeed
             val feed = when {
                 owner === this.engine.get() -> this

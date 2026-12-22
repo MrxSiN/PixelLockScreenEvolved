@@ -57,11 +57,21 @@ internal object MotionParallax : SensorEventListener {
      */
     private const val DEAD_BAND = 0.01f
 
+    /**
+     * The least time between two frames of the layers: every other frame of a 120 Hz screen, every frame of a
+     * 60 Hz one. Each redraws the whole wallpaper, and whatever is blurred over it.
+     */
+    private const val FRAME_MS = 10L
+
+    /** How long the layers stand still after the last touch or move of the wallpaper ([hold]): a fling's length. */
+    private const val HOLD_MS = 1_000L
+
     private val main = Handler(Looper.getMainLooper())
     private var sensors: SensorManager? = null
     private var listening = false
     private var enabled = false
     private var watching = false
+    private var retired = false
 
     /** Whether the home screen shows the wallpaper's layers ([holdHome]); no clock asks for that. */
     private var homeHeld = false
@@ -72,6 +82,9 @@ internal object MotionParallax : SensorEventListener {
     private var lastEvent = 0L
     private var lastFrame = 0L
     private var framing = false
+
+    /** Until when the layers stand where they are ([hold]); written on the wallpaper's thread too. */
+    @Volatile private var heldUntil = 0L
     private var centreX = Float.NaN
     private var centreY = Float.NaN
     private var tiltX = 0f
@@ -134,6 +147,7 @@ internal object MotionParallax : SensorEventListener {
         watch(context)
         if (on && enabled && !SystemMotion.isReduced) {
             if (owner !in homeHolders) homeHolders += owner
+            if (!homeHeld) hold()
             homeHeld = true
             start(context)
             return true
@@ -144,6 +158,32 @@ internal object MotionParallax : SensorEventListener {
         homeHeld = false
         if (!keepsListening(false, SystemClock.uptimeMillis() - lastAsk)) stop()
         return false
+    }
+
+    /**
+     * Stands the layers where they are for a moment ([HOLD_MS]): a finger is on the screen, or the screen is
+     * changing, and redrawing the wallpaper then takes the GPU's time from the frames being watched. Any
+     * thread, and cheap enough for every touch event.
+     */
+    fun hold() {
+        heldUntil = SystemClock.uptimeMillis() + HOLD_MS
+    }
+
+    /** The wallpaper was zoomed or scrolled: the layers stand still through it, then are placed again; on the main thread. */
+    fun onWallpaperMoved() {
+        hold()
+        if (moving) schedule()
+    }
+
+    /** Stops for good, the layers at rest: another load of the module's code moves them from now on. On the main thread. */
+    fun retire() {
+        retired = true
+        enabled = false
+        homeHolders.clear()
+        homeHeld = false
+        stop()
+        frameListeners.clear()
+        views.clear()
     }
 
     /** How far, in pixels at [density], a layer of [depth] ([DepthPlanes]) is moved across now. */
@@ -161,7 +201,7 @@ internal object MotionParallax : SensorEventListener {
         watching = true
         val resolver = context.contentResolver
         DepthMotionSetting.watch(resolver) { on ->
-            enabled = on
+            enabled = on && !retired
             if (!on) stop()
         }
         DepthMotionIntensity.observe(resolver) { reach = SHIFT_DP * DepthMotionIntensity.scale(DepthMotionIntensity.get(resolver)) }
@@ -215,6 +255,12 @@ internal object MotionParallax : SensorEventListener {
     private fun step() {
         framing = false
         val now = SystemClock.uptimeMillis()
+        val held = heldUntil - now
+        if (held > 0L) {
+            // Not a step from the last frame: the spring takes up from here once the hold is over.
+            lastFrame = 0L
+            return frameIn(held)
+        }
         val seconds = if (lastFrame == 0L) 1 / 60f else ((now - lastFrame) / 1000f).coerceAtMost(0.1f)
         lastFrame = now
         val following = following(now)
@@ -230,10 +276,12 @@ internal object MotionParallax : SensorEventListener {
             shareY = targetY
         }
         notifyFrame()
-        if (!settled) {
-            framing = true
-            Choreographer.getInstance().postFrameCallback(frame)
-        }
+        if (!settled) frameIn(FRAME_MS)
+    }
+
+    private fun frameIn(delay: Long) {
+        framing = true
+        Choreographer.getInstance().postFrameCallbackDelayed(frame, delay)
     }
 
     private fun following(now: Long): Boolean = followsTilt(listening, homeHeld, now - lastAsk, !centreX.isNaN())
