@@ -2328,3 +2328,26 @@ All on a Pixel 8 Pro, release builds v324 to v330.
   twice each, playing: SystemUI's process used 8.6 and 8.8 s of CPU time with the new controls, 8.4 and 8.7 s with its
   own; janky frames 3.8 to 4.0% against 3.1 to 3.3%. Desk tests: 211 pass. NOT RUN: the settings page's new preview on
   the phone, haptics by feel, TalkBack, players with app-made skip actions or without transport controls.
+
+### Waking with the large player and the visualizer (v339 to v344)
+
+- **The card's height snapped about 0.75 s into a wake.** On the way to the always-on display the card already stands
+  lower while the display is still `STATE_ON`; that place was taken for the lit one, so the next wake opened too short
+  and corrected itself. `LockScreenLargePlayer.Fit` now reads only while `PowerManager.isInteractive`, and a new room is
+  glided to over 300 ms. MEASURED on screen recordings (Pixel 8 Pro): one frame differed by 15.8 of 255 at 748 ms before;
+  four wakes of v344 have no change above 2 after 420 ms.
+- **The visualizer went flat and then sprang up.** The outline was blended toward levels not yet heard, and the capture
+  opened within the wake. The capture now opens 700 ms after it, the outline holding until then, and what is heard is
+  blended in over 350 ms.
+- **Less work.** The buttons' entrance, hidden by SystemUI's own reveal of the card, is gone, and with it a layer per
+  button; the playing cookie is one GPU layer that is turned; it and the seek bar's wave stand still for the first
+  500 ms; the card's place is not read every frame; the visualizer's gradients are made in 16 steps of the way rather
+  than each frame.
+- MEASURED cost, CPU cycles of SystemUI's process per wake (simpleperf, three wakes each). With the big cores held to
+  about 1.16 GHz by heat: v338 3,023 and 3,027 million, v344 2,894, both features off 2,768. At 2.9 GHz: v344 3,263
+  against 2,775 off. One run each for v344, so take the difference as modest.
+- **Heat decides the frame rate, not the module.** Frames drawn in the first 600 ms of a wake, both features off: 50 and
+  58 with the cores free, 35 and 30 at 1.1 GHz. With both on (v344's predecessors): 56 to 60 and 25. Compare builds only
+  at the same `scaling_max_freq`.
+- EXECUTED: the visualizer off the always-on display, three quick sleeps and wakes, both while playing. NOT RUN: Bars,
+  Bloom and Spectrum through a wake on the phone, the glide seen in a recording.

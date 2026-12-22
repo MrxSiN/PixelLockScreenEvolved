@@ -18,6 +18,10 @@
   under the finger and springs back, and presses made on the move count even if
   the thumb slides a little. Turn **Large controls** off on the Album art page for
   Android's own layout.
+- Waking from the always-on display with the large player and the visualizer is
+  calmer: the player opens at its right height, later changes of height glide,
+  and the visualizer flows from its still outline into the music instead of going
+  flat and springing up. Both also do less work while the screen wakes.
 
 ### Changed
 

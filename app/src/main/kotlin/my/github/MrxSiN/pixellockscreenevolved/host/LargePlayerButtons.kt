@@ -10,6 +10,7 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.PixelFormat
 import android.graphics.RectF
+import android.graphics.RenderNode
 import android.graphics.drawable.Animatable
 import android.graphics.drawable.Drawable
 import android.os.SystemClock
@@ -60,17 +61,17 @@ internal class Springy(private val spring: ExpressiveSpring, private var to: Flo
         from(here)
     }
 
-    /** Sets off from [start] towards where it rests, after [delayMillis]. */
-    fun from(start: Float, delayMillis: Long = 0L) {
+    /** Sets off from [start] towards where it rests. */
+    fun from(start: Float) {
         from = start
         kicked = false
-        begin(delayMillis)
+        begin()
     }
 
     /** Swings out by one and comes back. */
     fun kick() {
         kicked = true
-        begin(0L)
+        begin()
     }
 
     fun snap(target: Float) {
@@ -78,8 +79,8 @@ internal class Springy(private val spring: ExpressiveSpring, private var to: Flo
         active = false
     }
 
-    private fun begin(delayMillis: Long) {
-        since = SystemClock.uptimeMillis() + delayMillis
+    private fun begin() {
+        since = SystemClock.uptimeMillis()
         active = true
     }
 
@@ -116,8 +117,8 @@ private const val OUTLINE_STEPS = 160
 
 /**
  * A button of the large player, drawn by itself: a shape that gives under the finger and springs back, makes way
- * for a pressed neighbour, and springs in as it comes into view. Only its drawing moves; its touch target stays put.
- * It runs frames only while something of it moves on a lit screen.
+ * for a pressed neighbour. Only its drawing moves; its touch target stays put. It runs frames only while something of
+ * it moves on a lit screen.
  */
 @SuppressLint("ViewConstructor")
 internal abstract class PlayerButtonView(context: Context, private val onFault: (Throwable) -> Unit) : View(context) {
@@ -127,13 +128,11 @@ internal abstract class PlayerButtonView(context: Context, private val onFault: 
     protected val shape = Path()
     private val over = Paint(Paint.ANTI_ALIAS_FLAG)
     private val press = Springy(ExpressiveSpring.FAST_SPATIAL)
-    private val entrance = Springy(ExpressiveSpring.FAST_SPATIAL, 1f)
     private var click: (() -> Unit)? = null
     private var key: Any? = null
     private var ink = 0
     protected var picture: Drawable? = null
         private set
-    var enterDelay = 0L
 
     /** The buttons to the left and right in the row, which move over while this is pressed and it while they are. */
     var before: PlayerButtonView? = null
@@ -216,14 +215,11 @@ internal abstract class PlayerButtonView(context: Context, private val onFault: 
     }
 
     private fun frame(canvas: Canvas) {
-        val arrived = entrance.value()
-        val saved = if (entrance.moving) canvas.saveLayerAlpha(null, (arrived.coerceIn(0f, 1f) * 255).toInt()) else canvas.save()
-        val size = ENTER_FROM + (1f - ENTER_FROM) * arrived
-        canvas.scale(size, size, width / 2f, height / 2f)
+        canvas.save()
         canvas.translate(((before?.press?.value() ?: 0f) - (after?.press?.value() ?: 0f)) * GIVE * density, 0f)
         paint(canvas, press.value())
-        canvas.restoreToCount(saved)
-        val moving = press.moving || entrance.moving || before?.press?.moving == true || after?.press?.moving == true || animating
+        canvas.restore()
+        val moving = press.moving || before?.press?.moving == true || after?.press?.moving == true || animating
         if (moving && isShown && windowVisibility == VISIBLE && display?.state == Display.STATE_ON) postInvalidateOnAnimation()
     }
 
@@ -284,17 +280,11 @@ internal abstract class PlayerButtonView(context: Context, private val onFault: 
     override fun onVisibilityAggregated(isVisible: Boolean) {
         super.onVisibilityAggregated(isVisible)
         picture?.setVisible(isVisible, false)
-        if (isVisible) arrive()
+        invalidate()
     }
 
     override fun onScreenStateChanged(screenState: Int) {
         super.onScreenStateChanged(screenState)
-        if (screenState == SCREEN_STATE_ON) arrive()
-        invalidate()
-    }
-
-    private fun arrive() {
-        if (!entrance.moving && display?.state == Display.STATE_ON) entrance.from(0f, enterDelay)
         invalidate()
     }
 
@@ -307,7 +297,6 @@ internal abstract class PlayerButtonView(context: Context, private val onFault: 
         private const val DISABLED = 0.38f
         private const val PRESS_ALPHA = 56f
         private const val FOCUS = 2f
-        private const val ENTER_FROM = 0.5f
 
         /** How far off the button a finger may drift and still press it, in dp: less than half of the least gap. */
         private const val DRIFT = 10f
@@ -334,6 +323,21 @@ internal class PlayButtonView(context: Context, onFault: (Throwable) -> Unit) : 
     private var spin = 0f
     private var lastFrame = 0L
     private var source: Any? = null
+
+    /**
+     * The whole cookie as a picture on the GPU, made anew only as its size or colour changes and merely turned from
+     * frame to frame: its outline has to be worked out on the CPU for every angle it is drawn at.
+     */
+    private val cookie = RenderNode("cookie").apply { setUseCompositingLayer(true, null) }
+    private var cookieInk = 0
+
+    /** Holds the slow turn, while the screen wakes. */
+    var held = false
+        set(value) {
+            field = value
+            lastFrame = 0L
+            invalidate()
+        }
 
     /** Whether the picture is SystemUI's own play or pause, not one an app brought, such as a stop. */
     private var standard = false
@@ -368,7 +372,7 @@ internal class PlayButtonView(context: Context, onFault: (Throwable) -> Unit) : 
     override fun tapped() = pop.kick()
 
     override val animating: Boolean
-        get() = !SystemMotion.isReduced && (playing || spin != 0f) || cookied.moving || pop.moving
+        get() = !SystemMotion.isReduced && (playing && !held || spin != 0f) || cookied.moving || pop.moving
 
     private fun advance() {
         if (SystemMotion.isReduced) {
@@ -378,10 +382,10 @@ internal class PlayButtonView(context: Context, onFault: (Throwable) -> Unit) : 
         }
         val now = SystemClock.uptimeMillis()
         val step = SystemMotion.scaled(if (lastFrame == 0L) 0f else ((now - lastFrame) / 1000f).coerceAtMost(MAX_STEP_S))
-        turn = (turn + ((if (playing) TURN else 0f) + spin) * step) % (2 * PI).toFloat()
+        turn = (turn + ((if (playing && !held) TURN else 0f) + spin) * step) % (2 * PI).toFloat()
         spin *= exp(-KICK_DECAY * step)
         if (abs(spin) < TURN) spin = 0f
-        lastFrame = if (playing || spin != 0f) now else 0L
+        lastFrame = if (playing && !held || spin != 0f) now else 0L
     }
 
     override fun paint(canvas: Canvas, pressed: Float) {
@@ -392,15 +396,35 @@ internal class PlayButtonView(context: Context, onFault: (Throwable) -> Unit) : 
         val popped = pop.value() * if (pop.moving) POP else 0f
         canvas.save()
         canvas.scale(1f + SQUASH * pressed + popped, 1f - SQUASH * pressed + popped, x, y)
-        shape.morphShape(
-            x, y, min(width.toFloat(), diameter * PILL_WIDTH), diameter * PILL_HEIGHT, diameter / 2,
-            PlayerShapes.DEPTH * (1f - pressed).coerceIn(0f, 1f), turn, cookied.value(),
-        )
-        canvas.drawPath(shape, fill)
-        stateLayer(canvas, pressed)
+        val at = cookied.value()
+        if (at == 1f && pressed == 0f && !isFocused && canvas.isHardwareAccelerated) {
+            cookie(canvas, diameter)
+        } else {
+            shape.morphShape(
+                x, y, min(width.toFloat(), diameter * PILL_WIDTH), diameter * PILL_HEIGHT, diameter / 2,
+                PlayerShapes.DEPTH * (1f - pressed).coerceIn(0f, 1f), turn, at,
+            )
+            canvas.drawPath(shape, fill)
+            stateLayer(canvas, pressed)
+        }
         canvas.restore()
         val size = (diameter * GLYPH_SHARE).coerceAtLeast(LEAST_GLYPH * density)
         drawCentred(canvas, picture, x, y, size * (1f + popped))
+    }
+
+    private fun cookie(canvas: Canvas, diameter: Float) {
+        val side = diameter.toInt()
+        val left = (width - side) / 2
+        val top = (height - side) / 2
+        if (cookie.setPosition(left, top, left + side, top + side) || cookieInk != fill.color || !cookie.hasDisplayList()) {
+            cookieInk = fill.color
+            val middle = side / 2f
+            shape.morphShape(middle, middle, diameter, diameter, middle, PlayerShapes.DEPTH, 0f, 1f)
+            cookie.beginRecording().drawPath(shape, fill)
+            cookie.endRecording()
+        }
+        cookie.setRotationZ(Math.toDegrees(turn.toDouble()).toFloat())
+        canvas.drawRenderNode(cookie)
     }
 
     private companion object {

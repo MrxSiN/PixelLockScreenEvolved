@@ -78,6 +78,7 @@ internal class LargePlayerControlsView(context: Context, private val onFault: (T
     /** Between previous and next, where a tap that misses a button is swallowed. */
     private val between = RectF()
     private var swallowing = false
+    private val stir = Runnable { hold(false) }
 
     init {
         layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
@@ -88,11 +89,22 @@ internal class LargePlayerControlsView(context: Context, private val onFault: (T
         play.before = previous
         play.after = next
         next.before = play
-        previous.enterDelay = SKIP_DELAY_MS
-        next.enterDelay = SKIP_DELAY_MS
         previous.onSkip = { play.kick(-1) }
         next.onSkip = { play.kick(1) }
         for (child in listOf(seek, previous, play, next)) addView(child)
+    }
+
+    /** Come into view, as on waking, the wave and the turning cookie stand still until the rest has settled. */
+    override fun onVisibilityAggregated(isVisible: Boolean) {
+        super.onVisibilityAggregated(isVisible)
+        removeCallbacks(stir)
+        hold(true)
+        if (isVisible) postDelayed(stir, WAKE_MS)
+    }
+
+    private fun hold(still: Boolean) {
+        play.held = still
+        seek.held = still
     }
 
     fun show(model: PlayerModel) {
@@ -187,7 +199,9 @@ internal class LargePlayerControlsView(context: Context, private val onFault: (T
 
     private companion object {
         const val EXTRA_HEIGHT = 48f
-        const val SKIP_DELAY_MS = 40L
+
+        /** As long as the lock screen takes to light up and lay itself out, which leaves no time for more. */
+        const val WAKE_MS = 500L
     }
 }
 
@@ -243,14 +257,8 @@ internal class LargePlayerTitleActions(context: Context, private val onFault: (T
 /** Makes [buttons], children of this group, show [actions]: as many of them as there are. */
 private fun ViewGroup.showExtras(buttons: ArrayList<ExtraButtonView>, actions: List<PlayerButton>, onFault: (Throwable) -> Unit) {
     while (buttons.size < actions.size) {
-        buttons.add(ExtraButtonView(context, onFault).also {
-            it.enterDelay = EXTRA_DELAY_MS
-            addView(it)
-        })
+        buttons.add(ExtraButtonView(context, onFault).also(::addView))
     }
     while (buttons.size > actions.size) removeView(buttons.removeAt(buttons.lastIndex))
     actions.forEachIndexed { i, action -> buttons[i].show(action) }
 }
-
-/** The entrance runs from play outward; the last to start still settles within half a second. */
-private const val EXTRA_DELAY_MS = 80L

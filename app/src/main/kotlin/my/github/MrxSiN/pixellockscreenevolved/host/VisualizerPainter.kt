@@ -14,6 +14,7 @@ import android.graphics.SweepGradient
 
 import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.ceil
 import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.floor
@@ -119,15 +120,17 @@ internal class VisualizerPainter(context: Context) {
     /**
      * Draws around an icon centred on ([centreX], [centreY]) whose circle is [radius] across, with [halfWidth] either
      * side for the horizontal layout. [presence] is how far the visualizer has come out of the icon, [minimal] how far
-     * the icon has shrunk to its glyph. [ambient] blends from the live spectrum at 0 to the still, dim outline at 1.
+     * the icon has shrunk to its glyph. [ambient] blends from the live spectrum at 0 to the still, dim outline at 1;
+     * the levels stay the outline's until the music is [heard].
      */
     fun draw(
         canvas: Canvas, centreX: Float, centreY: Float, radius: Float, halfWidth: Float,
-        levels: VisualizerLevels, presence: Float, minimal: Float, ambient: Float = 0f,
+        levels: VisualizerLevels, presence: Float, minimal: Float, ambient: Float = 0f, heard: Float = 1f,
     ) {
         if (presence <= 0f || radius <= 0f) return
-        source = still(levels.levels, blendedLevels, ambient)
-        peaks = still(levels.peaks, blendedPeaks, ambient)
+        val outlined = 1f - (1f - ambient) * heard
+        source = still(levels.levels, blendedLevels, outlined)
+        peaks = still(levels.peaks, blendedPeaks, outlined)
         disc = radius
         cx = centreX
         cy = centreY
@@ -170,11 +173,11 @@ internal class VisualizerPainter(context: Context) {
         canvas.restore()
     }
 
-    /** [live] blended toward the still outline by [ambient], into [blended] where it is between the two. */
-    private fun still(live: FloatArray, blended: FloatArray, ambient: Float): FloatArray = when (ambient) {
+    /** [live] blended toward the still outline by [by], into [blended] where it is between the two. */
+    private fun still(live: FloatArray, blended: FloatArray, by: Float): FloatArray = when (by) {
         0f -> live
         1f -> AOD_LEVELS
-        else -> blended.apply { for (b in indices) this[b] = lerp(live[b], AOD_LEVELS[b], ambient) }
+        else -> blended.apply { for (b in indices) this[b] = lerp(live[b], AOD_LEVELS[b], by) }
     }
 
     /** How far the music has risen at [along] the bands: the top of the circle, or the sensor, first. */
@@ -559,15 +562,16 @@ internal class VisualizerPainter(context: Context) {
 
     /**
      * Makes the gradients for this geometry, when it has moved by whole pixels: the colours across the visualizer,
-     * and for rows, their colour fading in from the disc.
+     * and for rows, their colour fading in from the disc. On the way to or from the always-on display everything moves
+     * with every frame, and they are made in [SHADER_STEPS] steps: one each frame had SystemUI collect garbage as it woke.
      */
     private fun shaders(span: Float) {
         var key = layout.ordinal * 31L + color.ordinal
         key = key * 8191 + cx.roundToInt()
         key = key * 8191 + cy.roundToInt()
-        key = key * 8191 + inner.roundToInt()
-        key = key * 8191 + span.roundToInt()
-        key = key * 256 + (ambient * 255).roundToInt()
+        key = key * 8191 + if (ambient > 0f) 0 else inner.roundToInt()
+        key = key * 8191 + if (ambient > 0f) 0 else span.roundToInt()
+        key = key * 256 + ceil(ambient * SHADER_STEPS).toInt()
         if (key == shaderKey && gradient != null) return
         shaderKey = key
         val firstInk = ambientInk(accent)
@@ -612,6 +616,7 @@ internal class VisualizerPainter(context: Context) {
         const val WAVELENGTH_DP = 28f
         const val QUIET_DP = 2.5f
 
+        private const val SHADER_STEPS = 16
         private const val MIDDLE = VisualizerStep.STOPS / 2
         private const val MAX_BARS = 160
         private const val MIN_BARS = 16

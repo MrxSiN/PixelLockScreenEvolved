@@ -1,8 +1,11 @@
 package my.github.MrxSiN.pixellockscreenevolved.host
 
+import android.animation.ValueAnimator
+import android.os.PowerManager
 import android.view.Display
 import android.view.View
 import android.view.ViewGroup
+import android.view.animation.PathInterpolator
 
 import java.lang.ref.WeakReference
 import java.lang.reflect.Method
@@ -136,6 +139,8 @@ internal class LockScreenLargePlayer(private val hooks: Hooks, private val logge
         private var icon: WeakReference<View>? = null
         private val where = IntArray(2)
         private var due = false
+        private var target = Float.NaN
+        private var glide: ValueAnimator? = null
         private val check = Runnable { measure() }
 
         /** One listener for every call, so the modifier compares equal from one composition to the next. */
@@ -143,7 +148,8 @@ internal class LockScreenLargePlayer(private val hooks: Hooks, private val logge
             when (method.name) {
                 "invoke" -> {
                     card = WeakReference(args[0])
-                    measure()
+                    // Every frame of the wake animation places the card anew: once the icon is known, a look after it will do.
+                    icon?.get()?.takeIf { it.isAttachedToWindow }?.let(::measureSoon) ?: measure()
                     null
                 }
                 "equals" -> proxy === args?.firstOrNull()
@@ -167,16 +173,34 @@ internal class LockScreenLargePlayer(private val hooks: Hooks, private val logge
             runCatching {
                 val coordinates = card?.get() ?: return
                 val found = icon() ?: return
-                // Dozing, the card and the icon stand elsewhere than on the lit lock screen.
-                if (found.display?.state != Display.STATE_ON) return
+                // Dozing, the card and the icon stand elsewhere than on the lit lock screen, and already do on the way
+                // there, while the display is still on: a room taken then had the next wake open the card too short.
+                if (found.display?.state != Display.STATE_ON || !power(found).isInteractive) return
                 // Throws for a card no longer laid out: the room stays as last believed, until a card is placed again.
                 val top = rectTop.getFloat(boundsInWindow.invoke(null, coordinates, false))
                 found.getLocationInWindow(where)
                 val again = measured.read((where[1] - top) / found.resources.displayMetrics.density - GAP_DP)
-                if (state.isInitialized()) compose.write(state.value, measured.believed)
+                if (state.isInitialized()) glideTo(measured.believed)
                 if (again) measureSoon(found)
             }.onFailure { card = null }
         }
+
+        /** Has the card grow or shrink to a new [room] rather than snap: it stands lit on the screen as this is found. */
+        private fun glideTo(room: Float) {
+            if (room.compareTo(target) == 0) return
+            target = room
+            glide?.cancel()
+            val from = compose.read(state.value) as Float
+            if (from.isNaN() || room.isNaN()) return compose.write(state.value, room)
+            glide = ValueAnimator.ofFloat(from, room).apply {
+                duration = GLIDE_MS
+                interpolator = PathInterpolator(0.2f, 0f, 0f, 1f)
+                addUpdateListener { step -> runCatching { compose.write(state.value, step.animatedValue as Float) } }
+                start()
+            }
+        }
+
+        private fun power(view: View) = view.context.getSystemService(PowerManager::class.java)
 
         private fun measureSoon(view: View) {
             if (due) return
@@ -222,6 +246,8 @@ internal class LockScreenLargePlayer(private val hooks: Hooks, private val logge
 
         /** How long after a frame the card and the icon are looked at again, in milliseconds. */
         const val SETTLE_MS = 250L
+
+        const val GLIDE_MS = 300L
 
         /** The key of the Compose group the lock screen's `Media` is composed in: any constant of our own. */
         const val GROUP = 0x504C534D

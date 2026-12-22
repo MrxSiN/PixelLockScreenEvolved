@@ -93,12 +93,18 @@ internal class VisualizerRing(
     private var capture: PlaybackCapture? = null
     private var captureFailed = false
     private var presence = 0f
+
+    /** How far the drawing has gone over from the still outline to what is heard. */
+    private var heard = 0f
     private var minimal = 0f
     private var shownMinimal = 0f
     private var lastFrame = 0L
     private var awakeRadius = 0f
     private var ambient = 0f
     private var ambientTarget = Float.NaN
+
+    /** When, on the uptime clock, the lock screen has settled after a wake and the music may be listened to. */
+    private var hearFrom = 0L
     private val ambientAnimation = ValueAnimator().apply {
         interpolator = PathInterpolator(0.2f, 0f, 0f, 1f)
         addUpdateListener {
@@ -220,13 +226,14 @@ internal class VisualizerRing(
 
     /** Wakefulness changes can announce the transition before the display switches to or from doze. */
     private fun updateAmbient(target: Float) {
-        if (ambientTarget.isNaN() || !wanted() || (!onAod && presence == 0f)) {
+        if (ambientTarget.isNaN() || !wanted()) {
             ambientAnimation.cancel()
             ambient = target
         } else if (target != ambientTarget) {
             ambientAnimation.cancel()
             ambientAnimation.setFloatValues(ambient, target)
             ambientAnimation.duration = AOD_MORPH_MS
+            hearFrom = SystemClock.uptimeMillis() + WAKE_MS
             ambientAnimation.start()
         }
         ambientTarget = target
@@ -308,10 +315,18 @@ internal class VisualizerRing(
         val dt = VisualizerLevels.frameStep(now, lastFrame)
         lastFrame = now
         val awake = !dozing && ambientTarget == 0f
-        if (wanted() && awake) hear()
+        // Not before the wake animation is over: opening the capture costs the audio server and SystemUI frames of it.
+        val waiting = wanted() && awake && (ambient > 0f || now < hearFrom)
+        if (wanted() && awake && !waiting) hear()
+        heard = when {
+            ambient == 1f || presence == 0f -> 0f
+            capture?.hearing == true -> min(1f, heard + dt / HEARD_MS)
+            awake && wanted() -> max(0f, heard - dt / HEARD_MS)
+            else -> heard
+        }
 
         val showAmbient = onAod && (ambient > 0f || ambientTarget == 1f)
-        val target = if (wanted() && (showAmbient || capture != null)) 1f else 0f
+        val target = if (wanted() && (showAmbient || onAod && waiting || capture != null)) 1f else 0f
         val still = dozing && !ambientAnimation.isRunning
         presence = if (still) target else VisualizerLevels.arrive(presence, target, dt)
         val duck = if (awake) steps.duck(now) else 0f
@@ -334,7 +349,7 @@ internal class VisualizerRing(
         if (presence > 0f) {
             val fromRadius = if (ambient > 0f && awakeRadius > 0f) awakeRadius else radius
             steps.apply(painter, now)
-            painter.draw(canvas, cx, cy, lerp(fromRadius, aodRadius, ambient), cx, levels, presence, minimal, ambient)
+            painter.draw(canvas, cx, cy, lerp(fromRadius, aodRadius, ambient), cx, levels, presence, minimal, ambient, heard)
         }
         // The charging ring has the icon: the unlock steps play round it as they do round the music.
         val stepsOnCharge = awake && !musicOwnsIcon && charge.ringShown
@@ -343,7 +358,7 @@ internal class VisualizerRing(
         val charging = charge.draw(canvas, cx, cy, radius, now, dt, music = musicOwnsIcon, burst = burst)
         if (stepsOnCharge) painter.drawSteps(canvas, cx, cy, radius, charge.ringRadius(radius))
         if (burnIn > 0f) canvas.restore()
-        val settled = presence == target && minimal == wantMinimal && capture == null && !moving && !steps.active(now) && !charging
+        val settled = presence == target && minimal == wantMinimal && capture == null && !waiting && !moving && !steps.active(now) && !charging
         if (!dozing && !settled) postInvalidateOnAnimation()
     }
 
@@ -403,7 +418,11 @@ internal class VisualizerRing(
         private const val ROOM = 3
         private const val WIDE_ROOM = 5
         private const val AOD_MORPH_MS = 380L
+        private const val WAKE_MS = 700L
         private const val RECHECK_MS = 800L
+
+        /** How long the still outline takes to come alive once the music is heard. */
+        private const val HEARD_MS = 350f
         private const val ICON_SHARE = 0.62f
 
         /** Every setting of the visualizer and the charge starts with one of these. */

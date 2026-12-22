@@ -60,6 +60,14 @@ internal class WavySeekBar(context: Context, private val onFault: (Throwable) ->
     private var phase = 0f
     private var lastFrame = 0L
 
+    /** Holds the wave flat, while the screen wakes. */
+    var held = false
+        set(value) {
+            field = value
+            if (value) amplitude = 0f
+            invalidate()
+        }
+
     var times = true
         set(value) {
             if (field != value) invalidate()
@@ -165,9 +173,9 @@ internal class WavySeekBar(context: Context, private val onFault: (Throwable) ->
         val end = width - inset
         val shown = if (dragging) fraction else (progress / STEPS.toFloat() + glide.value()).coerceIn(0f, 1f)
         val at = inset + (end - inset) * shown
-        val held = grab.value()
+        val gripped = grab.value()
         val still = SystemMotion.isReduced
-        val wavy = seek.squiggly && !dragging
+        val wavy = seek.squiggly && !dragging && !held
         val target = if (wavy) AMPLITUDE * density else 0f
         val now = SystemClock.uptimeMillis()
         val dt = if (lastFrame == 0L) 0f else ((now - lastFrame) / 1000f).coerceAtMost(MAX_STEP_S)
@@ -176,7 +184,7 @@ internal class WavySeekBar(context: Context, private val onFault: (Throwable) ->
         val length = WAVELENGTH * density
         if (!still && wavy) phase = (phase + SystemMotion.scaled(dt) * SPEED * density) % length
 
-        val thick = (TRACK + (TRACK_DRAGGED - TRACK) * held) * density
+        val thick = (TRACK + (TRACK_DRAGGED - TRACK) * gripped) * density
         line.strokeWidth = thick
         line.color = INACTIVE
         // The round caps grow with the track: the gap stays what it was.
@@ -203,11 +211,11 @@ internal class WavySeekBar(context: Context, private val onFault: (Throwable) ->
             }
         }
         val half = THUMB_WIDTH * density / 2
-        val tall = (THUMB_HEIGHT + (THUMB_DRAGGED - THUMB_HEIGHT) * held) * density / 2
+        val tall = (THUMB_HEIGHT + (THUMB_DRAGGED - THUMB_HEIGHT) * gripped) * density / 2
         thumbShape.set(at - half, y - tall, at + half, y + tall)
         solid.color = Color.WHITE
         canvas.drawRoundRect(thumbShape, half, half, solid)
-        if (times) times(canvas, seek, at, held.coerceIn(0f, 1f))
+        if (times) times(canvas, seek, at, gripped.coerceIn(0f, 1f))
         val moving = wavy || amplitude != target || grab.moving || glide.moving
         if (!still && moving && isShown && display?.state == Display.STATE_ON) {
             postInvalidateOnAnimation()

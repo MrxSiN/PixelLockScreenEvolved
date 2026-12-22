@@ -43,6 +43,10 @@ internal class PlaybackCapture(private val context: Context, bandCount: Int, @Vo
     @Volatile var failed = false
         private set
 
+    /** Whether anything has been heard yet, silence included. */
+    @Volatile var hearing = false
+        private set
+
     /** Whether it has not ended, by [close], for want of a reader, or by failing. */
     val isOpen: Boolean get() = running
 
@@ -109,6 +113,7 @@ internal class PlaybackCapture(private val context: Context, bandCount: Int, @Vo
             for (i in 0 until HOP) window[WINDOW - HOP + i] = hop[i] / FULL_SCALE
             bands.read(spectrum.of(window), gain, next)
             synchronized(levels) { next.copyInto(levels) }
+            hearing = true
         }
     }
 
