@@ -23,6 +23,9 @@ internal object LargePlayerLayout {
     /** An additional action's touch target. */
     private const val EXTRA = 48f
 
+    /** The least a finger is given to hit. */
+    private const val LEAST_TARGET = 48f
+
     /** How much wider than tall the play button is, room permitting. */
     private const val PILL = 1.7f
 
@@ -90,7 +93,18 @@ internal object LargePlayerLayout {
         // The same room on both sides keeps play in the middle.
         val sides = 2f * onLeft * EXTRA
         val fixed = sides + 2f * (tier.skip + GAP)
-        // Where even a round play button leaves too little room, everything narrows alike.
+        // Where even a round play button leaves too little room, the middle three close up to their least first.
+        val spare = width - sides - 2f * LEAST_TARGET
+        if (width < fixed + tier.play && spare >= LEAST_TARGET) {
+            val left = onLeft * EXTRA
+            return Row(
+                previous = Slot(left, LEAST_TARGET),
+                play = Slot(left + LEAST_TARGET, spare),
+                next = Slot(left + LEAST_TARGET + spare, LEAST_TARGET),
+                extras = List(extras) { Slot(if (it < onLeft) it * EXTRA else width - (extras - it) * EXTRA, EXTRA) },
+            )
+        }
+        // Where that is not enough either, everything narrows alike.
         val scale = minOf(1f, width / (fixed + tier.play))
         val play = if (scale < 1f) tier.play * scale else minOf(width - fixed, tier.play * PILL)
         val skip = tier.skip * scale

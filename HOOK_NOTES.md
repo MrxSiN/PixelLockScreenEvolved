@@ -2305,3 +2305,6 @@ All on a Pixel 8 Pro, release builds v324 to v330.
   each: 50th/90th/99th percentile frame 14/15/19 ms with the larger controls and 14/15/18 to 19 ms with SystemUI's, at
   most one janky frame in about 1,000. NOT RUN: the largest display size, two players at once, TalkBack, right-to-left
   languages, players without a seek bar.
+- v334, after review: no measuring while the large player is off; a scrub the media stops taking ends; the middle buttons
+  close up before any falls under 48 dp (desk-tested). EXECUTED (v334): a shade held half open leaves the card's size
+  alone. Desk tests: 209 pass.

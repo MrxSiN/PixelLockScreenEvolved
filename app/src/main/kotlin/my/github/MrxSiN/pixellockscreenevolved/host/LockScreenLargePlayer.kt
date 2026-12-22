@@ -163,18 +163,19 @@ internal class LockScreenLargePlayer(private val hooks: Hooks, private val logge
 
         private fun measure() {
             due = false
+            if (!NowPlayingBackdrop.largePlayer) return
             runCatching {
                 val coordinates = card?.get() ?: return
                 val found = icon() ?: return
                 // Dozing, the card and the icon stand elsewhere than on the lit lock screen.
                 if (found.display?.state != Display.STATE_ON) return
-                // Throws for a card no longer laid out, which leaves the room as last believed.
+                // Throws for a card no longer laid out: the room stays as last believed, until a card is placed again.
                 val top = rectTop.getFloat(boundsInWindow.invoke(null, coordinates, false))
                 found.getLocationInWindow(where)
                 val again = measured.read((where[1] - top) / found.resources.displayMetrics.density - GAP_DP)
                 if (state.isInitialized()) compose.write(state.value, measured.believed)
                 if (again) measureSoon(found)
-            }
+            }.onFailure { card = null }
         }
 
         private fun measureSoon(view: View) {

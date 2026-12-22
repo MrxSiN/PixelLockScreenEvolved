@@ -60,4 +60,11 @@ class LargePlayerLayoutTest {
             }
         }
     }
+
+    @Test
+    fun everyButtonKeepsItsTouchTargetOnAnOrdinaryPhone() {
+        // A 412 dp wide screen, its card's margins and the controls' own taken off.
+        val row = LargePlayerLayout.row(348f, LargePlayerLayout.TIERS.first(), transport = true, extras = 3)
+        assertTrue((row.extras + listOf(row.previous!!, row.play!!, row.next!!)).all { it.width >= 48f })
+    }
 }

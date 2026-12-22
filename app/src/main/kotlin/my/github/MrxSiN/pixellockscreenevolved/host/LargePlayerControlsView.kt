@@ -419,6 +419,8 @@ internal class WavySeekBar(context: Context, private val onFault: (Throwable) ->
     fun show(seek: PlayerSeek) {
         state = seek
         isEnabled = seek.onChange != null && seek.onFinished != null
+        // A drag the media stopped taking half way is over: its end will not be heard.
+        if (!isEnabled) dragging = false
         if (!dragging) progress = (seek.progress * STEPS).roundToInt()
         contentDescription = seek.description
         stateDescription = "${seek.elapsed} / ${seek.total}"

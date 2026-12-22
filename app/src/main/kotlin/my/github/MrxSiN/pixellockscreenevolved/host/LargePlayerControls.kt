@@ -217,6 +217,9 @@ internal class LargePlayerControls(
         var view: LargePlayerControlsView? = null
         val model = runCatching { model(card, args) }.getOrElse {
             fail(it)
+            null
+        }
+        if (model == null) {
             proceed(args)
             return
         }
@@ -227,13 +230,14 @@ internal class LargePlayerControls(
                 ?: runCatching { LargePlayerControlsView(context, ::fail) }.onFailure(::fail).getOrNull()?.also { compose.remember(composer, it) }
             view?.let {
                 runCatching { it.show(model) }.onFailure(::fail)
-                clockView.invoke(null, it, args[navigationModifierAt], composer)
+                runCatching { clockView.invoke(null, it, args[navigationModifierAt], composer) }.onFailure(::fail).getOrThrow()
             }
         }
     }
 
-    private fun model(card: Card, args: List<Any?>): PlayerModel {
-        val session = (getCards.invoke(card.viewModel) as List<*>)[card.index]!!
+    /** What the card shows now, or null for one whose player has just gone. */
+    private fun model(card: Card, args: List<Any?>): PlayerModel? {
+        val session = (getCards.invoke(card.viewModel) as List<*>).getOrNull(card.index) ?: return null
         val members = membersOf(session.javaClass)
         val state = args[1]!!
         val seekShown = args[2] == true
