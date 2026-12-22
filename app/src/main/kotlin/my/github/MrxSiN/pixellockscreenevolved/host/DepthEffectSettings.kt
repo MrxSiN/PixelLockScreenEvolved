@@ -106,6 +106,12 @@ internal object DepthMotionIntensity : SteppedSetting(
 internal object DepthParallaxWallpaper : SecureSwitch("pixel_lock_screen_evolved_depth_parallax")
 
 /**
+ * Whether the photo's layers also move on the home screen ([ParallaxWallpaper], [HomeMotion]), where the home
+ * screen shows the lock screen's photo. Off until chosen; needs the layers ([DepthParallaxWallpaper]) and the tilt.
+ */
+internal object DepthHomeMotion : SecureSwitch("pixel_lock_screen_evolved_depth_home_motion")
+
+/**
  * The depth the clock stands at among the photo's layers ([DepthLayer]): what stands in front of its
  * time, and how far it moves with the tilt against the layers ([DepthPlanes]). [value] is what is stored.
  */

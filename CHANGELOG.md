@@ -1,5 +1,22 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- Depth effect: **Move on home screen too** (Motion page, off by default) moves
+  the wallpaper's layers with the tilt on the home screen as well. A home
+  screen with a photo of its own gets that photo's layers, found the same
+  way as the lock screen's. No clock moves there.
+
+### Fixed
+
+- Depth effect: **Tilt motion made the lock screen and home screen drop frames**
+  while swiping. The layers now stand still while the screen is touched and for
+  a second after, move at about 60 frames a second, and take less of the GPU
+  for each frame. A module update no longer leaves the old version's motion
+  running beside the new one.
+
 ## 0.1.0 — 2026-12-09
 
 ### Added
