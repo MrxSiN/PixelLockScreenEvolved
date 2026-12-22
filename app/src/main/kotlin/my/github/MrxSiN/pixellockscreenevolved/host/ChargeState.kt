@@ -80,7 +80,7 @@ internal data class ChargeState(
         /**
          * Reads the battery broadcast's extras: `plugged`, `level` of `scale`, `status`, `health`, `voltage` in mV,
          * `max_charging_current` in µA and `max_charging_voltage` in µV (0 when unknown, read as 5 V as SystemUI
-         * does); the battery's current now in µA, either sign; any warning the USB port raises; and `temperature`
+         * does); the battery's current in µA (its average where the device keeps one), either sign; any warning the USB port raises; and `temperature`
          * in tenths of a degree, [UNKNOWN] where the broadcast has none; the HAL's charging state
          * (`android.os.extra.CHARGING_STATUS`) and whether the 80% limit is on ([ChargePolicy]).
          */

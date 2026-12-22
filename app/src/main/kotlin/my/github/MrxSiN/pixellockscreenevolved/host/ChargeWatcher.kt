@@ -110,7 +110,7 @@ internal class ChargeWatcher(private val context: Context, private val onChange:
             voltageMv = intent.getIntExtra(BatteryManager.EXTRA_VOLTAGE, 0),
             maxCurrentUa = intent.getIntExtra(EXTRA_MAX_CHARGING_CURRENT, 0),
             maxVoltageUv = intent.getIntExtra(EXTRA_MAX_CHARGING_VOLTAGE, 0),
-            currentUa = if (plugged != 0) battery.getIntProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW).takeIf { it != Int.MIN_VALUE } ?: 0 else 0,
+            currentUa = if (plugged != 0) current() else 0,
             portWarning = port.warning,
             temperatureTenths = intent.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, ChargeState.UNKNOWN),
             chargingState = intent.getIntExtra(EXTRA_CHARGING_STATUS, ChargeState.UNKNOWN),
@@ -124,6 +124,15 @@ internal class ChargeWatcher(private val context: Context, private val onChange:
         usb = link
         onChange(next, link)
     }
+
+    /**
+     * The battery's current in µA, 0 where unknown: the average, steadier than the instant reading, which swings by
+     * half an amp between samples; the instant reading where the device keeps no average.
+     */
+    private fun current(): Int =
+        battery.getIntProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_AVERAGE).takeIf { it != Int.MIN_VALUE && it != 0 }
+            ?: battery.getIntProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW).takeIf { it != Int.MIN_VALUE }
+            ?: 0
 
     /** Whether Settings' Charging optimization is Limit to 80%, read as SystemUI's `PowerUtils` reads it. */
     private fun readLimit(): Boolean =
