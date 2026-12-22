@@ -39,7 +39,7 @@ internal open class ScreenPreview(context: Context, dozing: Boolean, depth: Bool
     private val frame = RectF()
     private val clip = Path()
     private val black = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.BLACK }
-    private val screenCorner = runCatching {
+    protected val screenCorner = runCatching {
         context.display?.getRoundedCorner(android.view.RoundedCorner.POSITION_TOP_LEFT)?.radius?.toFloat()
     }.getOrNull()?.takeIf { it > 0f } ?: DEFAULT_CORNER_DP * metrics.density
     private var corner = 0f
@@ -76,6 +76,13 @@ internal open class ScreenPreview(context: Context, dozing: Boolean, depth: Bool
     fun reload() {
         surface?.reload()
     }
+
+    /** Whether SystemUI's preview shows the small clock, as the lock screen does while media plays. */
+    var smallClock: Boolean
+        get() = surface?.smallClock == true
+        set(value) {
+            surface?.smallClock = value
+        }
 
     /** Told once the wallpaper is read. */
     protected open fun onPhoto() = Unit

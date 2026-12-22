@@ -2104,3 +2104,158 @@ Device (Pixel 8 Pro, v271 to v276, Android 17 QPR1 `CP4A.261205.008.B2`):
   runs.
 - NOT RUN: a finger drag on the preview pages counted frame by frame,
   Pixel 11 Pro (installed only).
+
+## Clock morph behind the shade, unlock burst and album art (`CP4A.261205.008.B2`, 2026-12-18)
+
+- Clock size morph: pulling the shade down during or right after an unlock
+  made SystemUI attach the small face while the large one was still on its
+  way out (`isShown` still true), so `ComposedClockSizeMorph` started and
+  drew the face in the window overlay above the shade, redrawing every
+  frame until the shade stopped. `ClockControllerAdapter` now morphs only
+  while `KeyguardManager.isKeyguardLocked()` (one binder call per face
+  attach). EXECUTED on device (v280): before, the clock shrank over the
+  Quick Settings tiles for about a second; after, it fades with the unlock.
+  MEASURED unlock then shade, three runs: 0.7 to 4.3 % janky frames,
+  90th percentile 15 to 17 ms (no comparable run of the old build).
+  NOT RUN: the notification-driven morph on a locked screen (shell
+  notifications did not reach the lock screen).
+- Visualizer unlock burst (`VisualizerPainter.burst`, `unlockSteps`): on
+  success the music gathers in for 90 ms, then is thrown out on
+  `FAST_SPATIAL` (stretched by its speed, faded by 0.42 s), a tonal bloom
+  swells on an underdamped spring, and two scalloped rings (Material's
+  cookie, 9 and 7 lobes) open and turn opposite ways. A check breathes a
+  scalloped ring. Success no longer ducks the levels (`UnlockSteps.quiet`),
+  only the icon (`duck`). EXECUTED in the picker preview (tap); NOT RUN with
+  a real fingerprint unlock.
+- Album art (`NowPlayingArt`, `NowPlayingBackdrop`): no hooks. A view at
+  index 0 of the shade window's root (`scene_window_root`, a
+  `SceneWindowRootView`), under the Compose scene and over the wallpaper.
+  SystemUI holds `MEDIA_CONTENT_CONTROL` (`getActiveSessions(null)`) and
+  `SUBSCRIBE_TO_KEYGUARD_LOCKED_STATE` (`addKeyguardLockedStateListener`).
+  The lock screen's media player on this build is drawn in Compose with no
+  view to read its bounds, so the art fills the screen from the top down to
+  0.45 of the lock icon's height above `DeviceEntryIconView` (found by
+  class name; 0.68 of the screen without it) rather than standing as a tile
+  that collided with the player when the weather card moved it down.
+  Spotify sends a new track's art only as `METADATA_KEY_ALBUM_ART_URI`
+  after the first: read with `ImageDecoder` off the main thread, at most
+  1024 px, while the last art stays. Depth effect stands aside while it
+  shows (the subject's hole would show the art). EXECUTED (v282 to v287):
+  shown on wake, hidden on unlock and on the always-on display, playing
+  wave and paused still wave, skip while locked. Known limit: the shade
+  pulled over the lock screen is translucent and the art shows through it;
+  no public signal for the shade's expansion.
+
+### Album art styles and sleep timing (`CP4A.261205.008.B2`, 2026-12-18)
+
+- Double tap to sleep showed the art early on the next wake and kept it while the screen dozed: the display stays
+  `STATE_ON` through the start of going to sleep. The backdrop now also listens for `ACTION_SCREEN_OFF`/`ON`
+  (a dynamic receiver in SystemUI) and `PowerManager.isInteractive`: it fades out on screen off, and waking it waits
+  180 ms so the lock screen leads. EXECUTED on the Pixel 8 Pro (v288, screen recording): on double-tap sleep the art
+  was gone by 850 ms with nothing on the always-on display; on wake the player was up at 3300 ms and the art from 3350 ms.
+- Styles (`pixel_lock_screen_evolved_now_playing_art_style`: 0 Wave, 1 Cover, 2 Full screen) on an Album art page
+  in the picker. No new host members: the cover and the wave still stand on `DeviceEntryIconView`. EXECUTED: each
+  style screenshotted on the lock screen with Spotify playing.
+
+### Shade back up, sharp album art, charging unlock (`CP4A.261205.008.B2`, 2026-12-18)
+
+- Clock size morph after the shade: pushing the shade back up on the lock screen attaches the large face and, about
+  80 ms later, the small one, while the large is still sliding in (translationY -487, its time read as 826x1756:
+  MEASURED with a probe). The morph from it drew a huge stretched time over the shade. `ClockControllerAdapter`
+  now morphs only from a face attached at least 600 ms before. EXECUTED (v291, screen recording): shade down and
+  up shows no stretched time.
+- Album art: Spotify hands over a 960 px grey placeholder bitmap, then the real art under the same address (640 px
+  read from `content://com.spotify.mobile.android.mediaapi/...`); the backdrop now follows the session's latest
+  bitmap until the address is read, and the read art stands from then. Spotify's provider sometimes answers
+  "Recently failed to load"; the bitmap stays and the read is tried again on the next metadata. EXECUTED.
+- Charging ring: an unlock step plays round it as round the music (`VisualizerPainter.drawSteps`, `burstThrow`,
+  `burstLeft`). EXECUTED in the picker's Charging effects preview (tap); NOT RUN on the lock screen (not charging,
+  no fingerprint unlock possible over adb).
+- Album art page preview (`PickerAlbumArtPreview`): SystemUI's lock screen preview over the backdrop in preview mode,
+  with a made-up cover. EXECUTED: Wave, Cover and Full screen shown.
+
+### Large media player, album art styles replaced, slower unlock burst (`CP4A.261205.008.B2`, 2026-12-18)
+
+- Large player (`LockScreenLargePlayer`, feature `LARGE_MEDIA_PLAYER`): Android 17's lock screen media player is the
+  Compose `remedia` UI. `MediaElementProvider$MediaCarouselElement` calls
+  `com.android.systemui.media.remedia.ui.compose.MediaKt.Media(..., MediaPresentationStyle.Default, ..., Media$Location.LOCKSCREEN, ...)`;
+  the Glanceable Hub (`CommunalHubKt.Umo`) passes `Large` (found by scanning `dexdump -d` of SystemUIGoogle.apk for
+  `sget-object` of the two enums). Both `Media` overloads are hooked (`replaceArguments`) and handed `Large` at
+  `LOCKSCREEN` while the setting asks for it; they are found by the two enum parameter types, as their other
+  parameters are Dagger's generated `SwitchingProvider$N`, renumbered per build. EXECUTED (v294, screenshots): large
+  card on the lock screen; shade and Quick Settings untouched. Its bottom edge reaches the lock icon's visualizer
+  ring on the Pixel 8 Pro. NOT RUN: with notifications on the lock screen.
+- Fixture: `com.android.systemui.txt` for `CP4A.261205.008.B2` recorded again (capture property, hot reload, no
+  restart): only `MediaKt`, `MediaPresentationStyle` and `Media$Location` were added.
+- The Wave and Cover backdrops are gone (the owner found both too busy beside the player); the backdrop is now only
+  the full-screen art, so it no longer looks for `DeviceEntryIconView`. The style setting is
+  `pixel_lock_screen_evolved_now_playing_art_look` (0 Large player, 1 Full screen, 2 Both).
+- Unlock burst: slower and softer for both the music and the charging ring (gather 140 ms eased, throw on a 0.7/220
+  spring, shapes faded in over 120 ms, 1.7 s in all; the minimal icon eases back instead of snapping). EXECUTED in
+  both picker previews (frame sheets). NOT RUN with a real fingerprint unlock.
+- Album art page preview with the large player drawn in likeness: BLOCKED (the phone locked itself; needs the
+  owner's PIN).
+- Album art page preview, after the owner unlocked the phone: EXECUTED (v295, screenshots). Large player over the
+  lock screen wallpaper, Full screen art, and Both, each under SystemUI's own lock screen preview.
+
+### Large player above the lock icon, full screen art going to sleep (`CP4A.261205.008.B2`, 2026-12-18)
+
+- The large card ran onto the lock icon. `LockScreenLargePlayer` now also wraps the `Media` modifier in
+  `OnGloballyPositionedModifierKt.onGloballyPositioned` (a `Proxy` of the host's `kotlin.jvm.functions.Function1`,
+  one instance so the modifier compares equal) to read the card's top through `LayoutCoordinatesKt.boundsInWindow`
+  and `Rect.top`, and, from the next composition, `SizeKt.heightIn-VpY3zN4` caps it to end 48 dp above
+  `DeviceEntryIconView` (MEASURED: card top 948 px, icon top 2146 px, density 3; a 24 dp gap left the visualizer
+  ring 11 dp from the card). All optional: without them the card keeps SystemUI's size. Fixture recorded again
+  (four Compose classes added, nothing else). EXECUTED (v300, screenshots): Large player and Both clear the icon.
+- Full screen art going to sleep: faded out on `ACTION_SCREEN_OFF`, it was gone at 330 ms while SystemUI's scrim
+  darkened until about 500 ms, so the photo behind showed bright in between. It now stays and darkens under the
+  scrim, and goes as the display leaves `STATE_ON`. EXECUTED (v300, screen recording): no photo between the art and
+  the always-on display; waking, the lock screen leads and the art follows (3650 to 3700 ms).
+
+### Full screen art gone at sleep, a plain unlock (`CP4A.261205.008.B2`, 2026-12-18)
+
+- The owner still saw the full screen art during the double-tap sleep animation, so keeping it under the scrim was
+  undone: it is now taken away at once on `ACTION_SCREEN_OFF`. EXECUTED (v301, screen recording): no art from the
+  first recorded frame of the sleep.
+- The unlock burst read as too big and cheap. The bloom, the two scalloped rings and the gather and thrown spring are
+  gone; success eases the music out 18% of the icon's radius as it fades (0.36 s, emphasized decelerate), then grows
+  it back by 1 s. Charging uses the same helpers. EXECUTED (v301, Music visualizer preview frames). Real fingerprint
+  unlock: NOT RUN.
+- Going to sleep from an app or the home screen the art still came in: the keyguard locks while the screen still
+  counts as on, 264 ms before `ACTION_SCREEN_OFF` (MEASURED, logs), and `PowerManager.isInteractive` was still true
+  then too (EXECUTED, v302: one run in three let the art in). A lock while the screen is on is now taken as going to
+  sleep, until the next `ACTION_SCREEN_ON`. EXECUTED (v303): four sleeps from the home screen with no art, by log,
+  and a 40 Mbps screen recording from the launcher to the always-on display with none; the art came back on the
+  next wake. Locking without sleeping (lockdown) would keep the art away until the next wake.
+
+### Album art preview clock, Notification pulse (`CP4A.261205.008.B2`, 2026-12-18)
+
+- Album art preview: SystemUI's preview drew the person's large clock behind the mock large player. The preview now
+  sends Wallpaper & style's own clock-size message (`what` 1119, `clock_size` = `clock_size_small` /
+  `clock_size_dynamic`, read in `PreviewLifecycleObserver.handleMessage`) while a large-player style is chosen, and
+  the mock card ends at 0.69 of the screen, clear of the lock icon. EXECUTED (v307, screenshots): small clock over
+  the card for Large player and Both, the large clock for Full screen.
+- Notification pulse (`EDGE_PULSE`): `after` on `com.android.systemui.statusbar.NotificationListener
+  .onNotificationPosted(StatusBarNotification, RankingMap)`, whose own `Context` is never attached (SystemUI
+  registers it as a system service), so the shade window's context is used. The light is a
+  `TYPE_SECURE_SYSTEM_OVERLAY` window (`FIRST_SYSTEM_WINDOW + 15`, hidden from the SDK), not touchable, added per
+  pulse and removed after it. Which posts light it is `EdgePulse.shouldPulse` (desk-tested). The palette's tones
+  read grey at first (v305, v306), so their hues are made vivid. Fixture recorded again: `NotificationListener` and
+  its supertypes added, nothing else. EXECUTED (v307, screen recordings): a shell notification on the home screen
+  lit the edge for about 1.5 s; none on the always-on display; the picker page's preview plays as it opens.
+  Heads-up from a real app and the lock screen: NOT RUN.
+
+### Overhead trimmed in this session's code (2026-12-18)
+
+- `EdgeGlow`: shaders and the rounded outline made once per size, not per frame (a `ComposeShader` picks up its
+  children's new matrices); one `ValueAnimator` for every pulse, read through `animatedFraction` (no boxing); its
+  root is `GONE` between pulses, so the kept window's surface is hidden.
+- `EdgePulse`: the setting is followed into a volatile flag, read first on the listener's binder thread, so a post
+  with the pulse off allocates nothing and never reaches the main thread; only posts that would alert are posted
+  there. The shade context, `PowerManager` and the window are found once and kept (the window is no longer added
+  and removed per pulse); a window a hot reload left is removed. EXECUTED (v308): two pulses, one window
+  (`dumpsys window`), both lit.
+- `LockScreenLargePlayer`: the Compose lookups for fitting the card are made on the first lock screen composition,
+  not at hook installation, and a composition bringing the same modifier and cap gets the last answer back without
+  reflective calls. EXECUTED (v308, screenshot): the card still ends above the lock icon.
+- Desk tests pass (v308). Frame times and allocation counts: NOT RUN (no profiler capture).

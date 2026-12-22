@@ -80,9 +80,9 @@ internal class PickerVisualizerPreview(context: Context) : View(context) {
         val target = if (playing) 1f else 0f
         presence = VisualizerLevels.arrive(presence, target, dt)
         val duck = steps.duck(now)
-        levels.step(dt, smoothing, duck)
+        levels.step(dt, smoothing, steps.quiet(now))
         val wantMinimal = if (minimalIcon) target * (1f - duck) else 0f
-        minimal = if (duck > 0f) wantMinimal else ease(minimal, wantMinimal, dt, VisualizerPainter.MORPH_MS)
+        minimal = ease(minimal, wantMinimal, dt, VisualizerPainter.MORPH_MS)
 
         val cx = width / 2f
         val cy = height / 2f
