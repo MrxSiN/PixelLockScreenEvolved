@@ -32,6 +32,26 @@ class FeatureHooks(
     override fun replaceResult(method: Method, transform: (thisObject: Any?, args: List<Any?>, result: Any?) -> Any?) =
         delegate.replaceResult(method) { target, args, result -> if (stopped()) result else counted { transform(target, args, result) } }
 
+    override fun around(method: Method, body: (args: List<Any?>, proceed: (List<Any?>) -> Any?) -> Any?) =
+        delegate.around(method) { args, proceed ->
+            if (stopped()) return@around proceed(args)
+            // What the host's own call throws is not the feature's fault.
+            var thrownByHost: Throwable? = null
+            try {
+                body(args) { passed ->
+                    try {
+                        proceed(passed)
+                    } catch (error: Throwable) {
+                        thrownByHost = error
+                        throw error
+                    }
+                }
+            } catch (error: Throwable) {
+                if (error !== thrownByHost) faults.record(feature, error)
+                throw error
+            }
+        }
+
     private fun stopped(): Boolean = faults.isTripped(feature)
 
     private inline fun <T> counted(body: () -> T): T = try {

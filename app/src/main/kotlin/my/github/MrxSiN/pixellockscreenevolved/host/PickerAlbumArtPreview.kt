@@ -51,6 +51,10 @@ internal class PickerAlbumArtPreview(context: Context) : ScreenPreview(context, 
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
+        closers += NowPlayingArtControlsSetting.watch(context.contentResolver) {
+            player.largeControls = it
+            player.invalidate()
+        }
         closers += NowPlayingArtStyleSetting.observe(context.contentResolver) {
             val large = NowPlayingArtStyleSetting.get(context.contentResolver).largePlayer
             player.visibility = if (large) VISIBLE else GONE
@@ -99,6 +103,16 @@ internal class PickerAlbumArtPreview(context: Context) : ScreenPreview(context, 
         private val button = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = context.getColor(android.R.color.system_accent1_100) }
         private val matrix = Matrix()
         private val pill = RectF()
+        private val track = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            style = Paint.Style.STROKE
+            strokeCap = Paint.Cap.ROUND
+            strokeWidth = 5f * density
+        }
+        private val wave = Path()
+
+        /** As [NowPlayingArtControlsSetting] has it: the large controls, or SystemUI's own. */
+        var largeControls = true
 
         override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
             val margin = MARGIN_DP * density
@@ -122,6 +136,7 @@ internal class PickerAlbumArtPreview(context: Context) : ScreenPreview(context, 
             canvas.drawPath(shape, scrim)
             val pad = PAD_DP * density
             val line = LINE_DP * density
+            if (largeControls) return drawLargeControls(canvas, pad, line)
             // The title and the artist, as two bars, the play button, and the seek bar's track.
             ink.alpha = 230
             pill.set(card.left + pad, card.bottom - pad * 4.2f, card.left + card.width() * 0.55f, card.bottom - pad * 4.2f + line)
@@ -134,6 +149,43 @@ internal class PickerAlbumArtPreview(context: Context) : ScreenPreview(context, 
             ink.alpha = 200
             pill.set(card.left + pad, card.bottom - pad * 1.4f, card.right - pad, card.bottom - pad * 1.4f + line * 0.4f)
             canvas.drawRoundRect(pill, line, line, ink)
+        }
+
+        /** The title and the artist, a wavy seek bar, and the large play button between previous, next and two actions. */
+        private fun drawLargeControls(canvas: Canvas, pad: Float, line: Float) {
+            val middle = card.centerX()
+            val row = card.bottom - pad - 36f * density
+            val seek = row - 36f * density - pad * 1.2f
+            ink.alpha = 230
+            pill.set(card.left + pad, seek - pad * 3f, card.left + card.width() * 0.6f, seek - pad * 3f + line * 1.2f)
+            canvas.drawRoundRect(pill, line, line, ink)
+            ink.alpha = 160
+            pill.set(card.left + pad, seek - pad * 1.9f, card.left + card.width() * 0.38f, seek - pad * 1.9f + line * 0.8f)
+            canvas.drawRoundRect(pill, line, line, ink)
+
+            val played = card.left + card.width() * 0.45f
+            wave.rewind()
+            var x = card.left + pad
+            wave.moveTo(x, seek)
+            while (x < played) {
+                x += 2f * density
+                wave.lineTo(x, seek + 3f * density * sin((x - card.left - pad) / (28f * density) * 2 * PI.toFloat()))
+            }
+            track.alpha = 255
+            canvas.drawPath(wave, track)
+            track.alpha = 77
+            canvas.drawLine(played + 10f * density, seek, card.right - pad, seek, track)
+            canvas.drawLine(played + 3f * density, seek - 10f * density, played + 3f * density, seek + 10f * density, track.apply { alpha = 255 })
+
+            pill.set(middle - 60f * density, row - 36f * density, middle + 60f * density, row + 36f * density)
+            canvas.drawRoundRect(pill, 22f * density, 22f * density, button)
+            ink.alpha = 51
+            for (side in intArrayOf(-1, 1)) canvas.drawCircle(middle + side * 96f * density, row, 28f * density, ink)
+            ink.alpha = 220
+            for (side in intArrayOf(-1, 1)) {
+                canvas.drawCircle(middle + side * 96f * density, row, 9f * density, ink)
+                canvas.drawCircle(middle + side * (card.width() / 2 - pad - 8f * density), row, 7f * density, ink)
+            }
         }
     }
 
