@@ -418,7 +418,8 @@ clipboard (the system's clipboard preview showed it).
   `ACTION_BATTERY_CHANGED` (`plugged` 1 AC, 2 USB, 4 wireless, 8 dock;
   hidden extras `max_charging_current` in µA and `max_charging_voltage` in
   µV, 0 read as 5 V as SystemUI does), live current from
-  `BatteryManager.BATTERY_PROPERTY_CURRENT_NOW` once a second only while an
+  `BatteryManager.BATTERY_PROPERTY_CURRENT_AVERAGE` (steadier; falls back to
+  `CURRENT_NOW` where the device keeps no average) once a second only while an
   awake lock screen shows a charge (SystemUI's own line already tells the
   percentage and time to full, so they are not read). USB mode from the sticky hidden broadcast
   `android.hardware.usb.action.USB_STATE` (`connected` and function flags
