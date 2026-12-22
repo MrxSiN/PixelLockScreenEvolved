@@ -7,6 +7,7 @@ import android.os.Handler
 import android.os.Looper
 import android.view.View
 
+import java.lang.ref.WeakReference
 import java.lang.reflect.Field
 import java.lang.reflect.Method
 import java.util.WeakHashMap
@@ -67,9 +68,9 @@ internal class ComposeHost(classLoader: ClassLoader) {
 }
 
 /**
- * Puts [LargePlayerControlsView] in the large lock screen card in place of SystemUI's seek bar row, play button and
- * additional actions, driven by the card's own view model, so custom actions, enabled states, falsing checks and
- * descriptions stay SystemUI's.
+ * Puts [LargePlayerControlsView] in the large lock screen card in place of SystemUI's seek bar row and additional
+ * actions, and its [LargePlayerTitleActions] in place of the play button by the title, driven by the card's own view
+ * model, so custom actions, enabled states and descriptions stay SystemUI's.
  *
  * The composables are told apart by the `ContentScope` they are handed: each card's large scene has its own, noted
  * as its `CardForegroundContent` composes. The lock screen's cards are those of the view model [composingLockScreen]
@@ -99,6 +100,11 @@ internal class LargePlayerControls(
     private val navigation = composable("Navigation", scopeType, navigationType)
     private val playPause = composable("PlayPauseAction", scopeType, playPauseType)
     private val secondary = composable("SecondaryAction", scopeType, secondaryType)
+
+    private val withPlayPause = classLoader.hostClass("$REMEDIA_MODEL.MediaCardActionButtonLayout\$WithPlayPause")
+    private val modifierCompanion = classLoader.hostClass("androidx.compose.ui.Modifier\$Companion").getField("\$\$INSTANCE").get(null)
+    private val size = classLoader.hostClass("androidx.compose.foundation.layout.SizeKt")
+        .declaredMethods.single { it.name == "size-VpY3zN4" }
 
     private val contentViewModelAt = content.parameterTypes.indexOf(viewModelType)
     private val coloursAt = contentViewModelAt + 4
@@ -164,13 +170,26 @@ internal class LargePlayerControls(
 
     private class Card(val viewModel: Any, val index: Int, val colours: Any?)
 
-    private class CardMembers(val type: Class<*>, val playPause: Field, val additional: Method, val guts: Method, val gutsVisible: Field)
+    private class CardMembers(
+        val type: Class<*>,
+        val playPause: Field,
+        val layout: Field,
+        val additional: Method,
+        val guts: Method,
+        val gutsVisible: Field,
+    )
 
     /** By the card scene's `ContentScope`. Main thread, as composition is. */
     private val cards = WeakHashMap<Any, Card>()
     private val lockViewModels = WeakHashMap<Any, Boolean>()
+
+    /** By scope too, so the title row and the row under it share one; held by what each composition remembers. */
+    private val views = WeakHashMap<Any, WeakReference<LargePlayerControlsView>>()
     private var members: CardMembers? = null
     private var broken = false
+
+    /** One of the large buttons' clicks is running, within which SystemUI asks whether the tap was a stray one. */
+    private var pressing = false
 
     fun install(hooks: Hooks) {
         hooks.before(carousel) { _, args ->
@@ -191,8 +210,32 @@ internal class LargePlayerControls(
         }
         // Ours first: the row is put in place before SystemUI's own play button and actions are left out.
         replace(hooks, navigation, ::compose)
-        replace(hooks, playPause) { _, _, _ -> }
+        replace(hooks, playPause) { card, args, _ -> composeTitle(card, args) }
         replace(hooks, secondary) { _, _, _ -> }
+        runCatching { trustPresses(hooks) }
+            .onFailure { logger.warn("The large buttons keep SystemUI's own check for stray taps", it) }
+    }
+
+    /**
+     * SystemUI takes a tap that slides more than 8 dp for a pocket's, and then turns the next few taps down too: what a
+     * thumb does on a run. The buttons are large and well apart, and tell a press from a swipe themselves, so its answer
+     * stands within their clicks only while something covers the phone.
+     */
+    private fun trustPresses(hooks: Hooks) {
+        val manager = scopeType.classLoader!!.hostClass("com.android.systemui.classifier.BrightLineFalsingManager")
+        val covered = manager.getMethod("isProximityNear")
+        hooks.replaceResult(manager.getMethod("isFalseTap", Int::class.javaPrimitiveType)) { target, _, result ->
+            if (pressing && result == true) covered.invoke(target) == true else result
+        }
+    }
+
+    private fun press(click: Any) {
+        pressing = true
+        try {
+            invoke0.invoke(click)
+        } finally {
+            pressing = false
+        }
     }
 
     /** Where [method] is called for a large lock screen card with the rework on, runs [instead] of it. */
@@ -214,7 +257,6 @@ internal class LargePlayerControls(
 
     private fun compose(card: Card, args: List<Any?>, proceed: (List<Any?>) -> Any?) {
         val composer = args[navigation.parameterTypes.indexOf(compose.composerType)]!!
-        var view: LargePlayerControlsView? = null
         val model = runCatching { model(card, args) }.getOrElse {
             fail(it)
             null
@@ -223,21 +265,57 @@ internal class LargePlayerControls(
             proceed(args)
             return
         }
-        val context = consume.invoke(composer, localContext.get(null)) as Context
-        compose.replaceable(composer, GROUP) {
-            // Remembered where it is composed, as `remember` would; one a replaced copy of the module left is dropped.
-            view = compose.remembered(composer) as? LargePlayerControlsView
-                ?: runCatching { LargePlayerControlsView(context, ::fail) }.onFailure(::fail).getOrNull()?.also { compose.remember(composer, it) }
-            view?.let {
-                runCatching { it.show(model) }.onFailure(::fail)
-                runCatching { clockView.invoke(null, it, args[navigationModifierAt], composer) }.onFailure(::fail).getOrThrow()
-            }
+        place(composer, args[0]!!, GROUP) { view ->
+            runCatching { view.show(model) }.onFailure(::fail)
+            runCatching { clockView.invoke(null, view, args[navigationModifierAt], composer) }.onFailure(::fail).getOrThrow()
         }
     }
 
+    /** In the place of SystemUI's play button by the title: the additional actions, sized to as many as there are. */
+    private fun composeTitle(card: Card, args: List<Any?>) {
+        val composer = args[playPause.parameterTypes.indexOf(compose.composerType)]!!
+        place(composer, args[0]!!, TITLE_GROUP) { view ->
+            runCatching {
+                val session = session(card) ?: return@runCatching
+                val members = membersOf(session.javaClass)
+                view.showActions(extras(members, session), playSlot(members, session), blocked(members, session))
+            }.onFailure(::fail)
+            val row = view.titleActions
+            runCatching {
+                val modifier = size.invoke(null, modifierCompanion, row.widthDp, TITLE_HEIGHT)
+                clockView.invoke(null, row, modifier, composer)
+            }.onFailure(::fail).getOrThrow()
+        }
+    }
+
+    /** Runs [body] in a group of its own with the card's view, made where there is none yet and remembered here. */
+    private fun place(composer: Any, scope: Any, group: Int, body: (LargePlayerControlsView) -> Unit) {
+        val context = consume.invoke(composer, localContext.get(null)) as Context
+        compose.replaceable(composer, group) {
+            // Remembered where it is composed, as `remember` would.
+            val remembered = compose.remembered(composer)
+            val view = views[scope]?.get()
+                ?: runCatching { LargePlayerControlsView(context, ::fail) }.onFailure(::fail).getOrNull()
+                ?: return@replaceable
+            views[scope] = WeakReference(view)
+            if (remembered !== view) compose.remember(composer, view)
+            body(view)
+        }
+    }
+
+    private fun session(card: Card): Any? = (getCards.invoke(card.viewModel) as List<*>).getOrNull(card.index)
+
+    private fun extras(members: CardMembers, session: Any) = (members.additional.invoke(session) as List<*>).mapNotNull(::action)
+
+    /** Whether the card composes SystemUI's play button by its title. */
+    private fun playSlot(members: CardMembers, session: Any) =
+        withPlayPause.isInstance(members.layout.get(session)) && members.playPause.get(session) != null
+
+    private fun blocked(members: CardMembers, session: Any) = members.gutsVisible.get(members.guts.invoke(session)) == true
+
     /** What the card shows now, or null for one whose player has just gone. */
     private fun model(card: Card, args: List<Any?>): PlayerModel? {
-        val session = (getCards.invoke(card.viewModel) as List<*>).getOrNull(card.index) ?: return null
+        val session = session(card) ?: return null
         val members = membersOf(session.javaClass)
         val state = args[1]!!
         val seekShown = args[2] == true
@@ -257,11 +335,12 @@ internal class LargePlayerControls(
             previous = if (previousShown) action(left) else null,
             next = if (nextShown) action(right) else null,
             transport = previousShown || nextShown,
-            extras = (members.additional.invoke(session) as List<*>).mapNotNull(::action),
+            extras = extras(members, session),
+            playSlot = playSlot(members, session),
             seek = if (showing && seekShown) seek(state) else null,
             primary = primary,
             onPrimary = onPrimary,
-            blocked = members.gutsVisible.get(members.guts.invoke(session)) == true,
+            blocked = blocked(members, session),
         )
     }
 
@@ -269,8 +348,10 @@ internal class LargePlayerControls(
     private fun membersOf(type: Class<*>): CardMembers {
         members?.takeIf { it.type == type }?.let { return it }
         val guts = type.getMethod("getGuts")
-        return CardMembers(type, type.field("playPauseAction"), type.getMethod("getAdditionalActions"), guts, guts.returnType.field("isVisible"))
-            .also { members = it }
+        return CardMembers(
+            type, type.field("playPauseAction"), type.field("actionButtonLayout"), type.getMethod("getAdditionalActions"),
+            guts, guts.returnType.field("isVisible"),
+        ).also { members = it }
     }
 
     /** An action's button, or null for the empty and space-keeping ones. */
@@ -281,7 +362,7 @@ internal class LargePlayerControls(
         icon,
         drawable = { context -> drawable(icon, context) },
         description = { context -> description(icon, context) },
-        onClick = click?.let { { invoke0.invoke(it) } },
+        onClick = click?.let { { press(it) } },
     )
 
     private fun drawable(icon: Any, context: Context): Drawable? = when {
@@ -354,9 +435,14 @@ internal class LargePlayerControls(
     private companion object {
         const val REMEDIA = "com.android.systemui.media.remedia.ui"
         const val VIEW_MODEL = "$REMEDIA.viewmodel"
+        const val REMEDIA_MODEL = "com.android.systemui.media.remedia.shared.model"
         const val SHARED = "com.android.systemui.common.shared.model"
 
-        /** The key of the Compose group our row is composed in: any constant of our own. */
+        /** The keys of the Compose groups our two rows are composed in: any constants of our own. */
         const val GROUP = 0x504C5343
+        const val TITLE_GROUP = 0x504C5354
+
+        /** The title row's actions are one touch target tall, in dp. */
+        const val TITLE_HEIGHT = 48f
     }
 }

@@ -11,9 +11,13 @@
 - Music visualizer: two new styles. **Bloom** layers soft scalloped shapes that
   swell and turn with the bass, mids and treble; **Spectrum** is an analyser
   with peaks that hold and fall.
-- Album art: the large player has **larger controls**, with a full-width seek bar,
-  a big play button and bigger skip buttons. Turn **Large controls** off on the
-  Album art page for Android's own layout.
+- Album art: the large player has **larger, expressive controls**. Play is a
+  scalloped shape that turns while music plays and becomes a wide pill when
+  paused; previous and next stand well apart from it, and a tap between them does
+  nothing. Like, shuffle and the rest moved up beside the title. Everything gives
+  under the finger and springs back, and presses made on the move count even if
+  the thumb slides a little. Turn **Large controls** off on the Album art page for
+  Android's own layout.
 
 ### Changed
 

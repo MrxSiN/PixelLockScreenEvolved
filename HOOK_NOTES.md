@@ -2308,3 +2308,23 @@ All on a Pixel 8 Pro, release builds v324 to v330.
 - v334, after review: no measuring while the large player is off; a scrub the media stops taking ends; the middle buttons
   close up before any falls under 48 dp (desk-tested). EXECUTED (v334): a shade held half open leaves the card's size
   alone. Desk tests: 209 pass.
+
+### Large player: expressive controls (v335 to v338)
+
+- Previous, play and next alone share the row (`LargePlayerButtons`, dead zones of 20 dp or more between their targets,
+  desk-tested at 348 and 384 dp). The additional actions take the place of `MediaKt.PlayPauseAction` in the title row,
+  composed only where the card has a play model and its layout is `MediaCardActionButtonLayout.WithPlayPause`; otherwise
+  they stay in the row.
+- **Click as the finger lifts.** A plain view posts its click, by when `BrightLineFalsingManager` has already scored the
+  touch as a generic gesture; a few of those made "bad history" and it turned real taps down. MEASURED (v335, v336,
+  injected taps): 3 of 16 and then 7 of 16 presses lost, against 0 of 16 with SystemUI's layout. Clicking within
+  `ACTION_UP` (v337): 1 of 32 lost, with no "bad history".
+- **Taps that slide.** `SingleTapClassifier` rejects a tap that moves over 8 dp, and the taps after it with it.
+  `LargePlayerControls.trustPresses` replaces `isFalseTap`'s answer, only within a large button's own click and only
+  while `isProximityNear` is false. EXECUTED (v338): a press sliding 22 dp counts, as do those after it; one that slides
+  off the button does nothing; a tap in the dead zone does nothing. A covered phone: NOT RUN.
+- EXECUTED (v335 to v338, Spotify, screen recordings): the cookie and pill morph, press and give, the skip glyph's slide,
+  the drag's time pill, the glide after a skip, the buffering spinner, new colours with a new track. MEASURED over 8 s,
+  twice each, playing: SystemUI's process used 8.6 and 8.8 s of CPU time with the new controls, 8.4 and 8.7 s with its
+  own; janky frames 3.8 to 4.0% against 3.1 to 3.3%. Desk tests: 211 pass. NOT RUN: the settings page's new preview on
+  the phone, haptics by feel, TalkBack, players with app-made skip actions or without transport controls.
