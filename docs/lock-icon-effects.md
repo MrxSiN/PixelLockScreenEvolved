@@ -37,7 +37,7 @@ The child hosts two things:
 
 Both painters speak one Material 3 Expressive language: flat tonal colour,
 pill bars and the wavy line of Material's progress indicators (`wavyArc`,
-shared). The preview in Wallpaper & style (`PickerVisualizerPreview`) draws
+shared); Bloom adds its soft cookie shapes. The preview in Wallpaper & style (`PickerVisualizerPreview`) draws
 with the same `VisualizerPainter`, fed a made-up beat, so it shows what the
 lock screen will.
 
@@ -45,13 +45,19 @@ lock screen will.
 
 | What | From | When |
 |---|---|---|
-| The music's levels | `Visualizer` on the active media session when identifiable, with the output mix as fallback, largest supported FFT window at the platform's capture rate, `SpectrumBands` into 32 log-spaced bands from 20 Hz to 20 kHz with gain based on recent levels and emphasis on new peaks | Only while media plays, the visualizer is on, and the view is drawn on an awake display |
+| The music's levels | `PlaybackCapture`: an `AudioPolicy` that loops back a 16 kHz mono copy of what media, games and players of unstated usage play, a 1024-sample FFT (`Spectrum`) every 256 samples, `SpectrumBands` into 32 log-spaced bands from 20 Hz to 8 kHz with gain based on recent levels and emphasis on new peaks | Only while media plays, the visualizer is on, and the view is drawn on an awake display |
 | Whether media plays | `AudioPlaybackCallback`, then `isMusicActive` (asked again 800 ms later) | Only while the visualizer is on |
 | Unlock steps | The framework's `FingerprintServiceReceiver` and `FaceServiceReceiver` (acquired, succeeded, failed, lockout) | Always; they only time an animation |
 | Charge | The sticky battery broadcast; live current once a second | Current only while an awake lock screen shows a charge |
 | USB link | The sticky `USB_STATE` broadcast; `UsbManager` port status (SystemUI holds `MANAGE_USB`) | On USB state and port changes |
 
-SystemUI already holds `RECORD_AUDIO`, so nothing new is granted. The levels
+The microphone is not involved: the capture works with **Microphone access**
+turned off. (The framework's `Visualizer`, used before, is an effect that
+needs the microphone's app op, so it heard only silence then.) SystemUI holds
+the permissions an audio policy needs, so nothing new is granted. As the
+system's own playback capture, it also hears apps that keep other apps from
+recording them; the samples live in one buffer in SystemUI until the next ones
+replace them, and only the band levels leave it, to be drawn. The levels
 and readings stay in SystemUI and are only drawn; nothing is written to the
 battery, the USB port or any setting. The capture shows no privacy indicator
 and no recording session (checked on device). Live USB transfer speed is not

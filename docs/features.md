@@ -261,11 +261,11 @@ and hold to see a failed one.
 | | |
 |---|---|
 | **Layout** | Circular, around the icon, or Horizontal, across the screen either side of it in Material 3 Expressive's style: flat pill bars, or the wavy line of its progress indicator rippling outward from the sensor. Each row fades in from the sensor and narrows at the screen's edge, the bass nearest the sensor. |
-| **Style** | In Material 3 Expressive's language, one flat tonal colour throughout. **Bars**: pill bars. **Wave**: Material's wavy line, a ring round the sensor or a line either side, rippling outward. **Halo**: flat rings or lines that reach further with the bass. |
+| **Style** | In Material 3 Expressive's language, one flat tonal colour throughout. **Bars**: pill bars. **Wave**: Material's wavy line, a ring round the sensor or a line either side, rippling outward. **Bloom**: translucent scalloped shapes layered behind the icon, or soft hills either side of it, one each for the bass, the mids and the treble, swelling and turning against each other. **Spectrum**: an analyser's columns of small pills, with peaks that hold a moment and then fall. |
 | **Arriving and leaving** | The music rises from the top of the sensor down both sides, or out from it along the rows; when playback stops it sinks back the same way. |
-| **Color** | Your wallpaper's accent, white, or your wallpaper's colours one into the next. |
+| **Color** | Your wallpaper's accent, white, or **Multicolor**: your wallpaper's colours one into the next. |
 | **Minimal icon while playing** | The icon's circle fades and its glyph shrinks, still showing the lock state; the full icon comes back the moment a finger or a face is being checked. |
-| **Size, Thickness, Spacing, Sensitivity, Smoothing** | Five stops each: how far it reaches, how thick bars and lines are, how far apart bars stand (and so how many there are), how strongly it reacts, and how quickly it falls back. |
+| **Size, Thickness, Spacing, Sensitivity, Smoothing** | Five stops each: how far it reaches, how thick bars and lines are, how far apart bars stand (and so how many there are), how strongly it reacts, and how quickly it falls back. Bloom has no Thickness and Wave no Spacing, as they have nothing to set. |
 | **Unlocking** | A touch on the sensor or a face being looked for makes the ring breathe, success sends one ripple out, a failure or lockout shakes it in the error colour. While one plays the music ducks out of the way. With animations removed in Accessibility, nothing shakes and nothing eases. |
 | **Always-on display** | Nothing is captured: a thin, still, dimmed outline shows that media is playing. **On always-on display** on the Music visualizer page turns it off. |
 | **Burn-in** | On the always-on display everything this module draws round the icon moves with SystemUI's own burn-in shifts of the icon, and besides turns a few degrees and grows or shrinks a pixel or two each minute (rows slide sideways instead), so no thin line lights the same pixels for long. On the awake lock screen it is always moving or gone within seconds. |
@@ -273,7 +273,7 @@ and hold to see a failed one.
 The music is read from the phone's output in SystemUI, which already holds
 the permission for it; it never leaves SystemUI, and only while the lock
 screen is drawn on an awake screen. No microphone is used and no privacy dot
-shows. If the output cannot be read, or SystemUI changed what the module
+shows; it works with **Microphone access** turned off. If the output cannot be read, or SystemUI changed what the module
 needs, the stock icon stays.
 
 </details>

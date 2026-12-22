@@ -492,12 +492,8 @@ clipboard (the system's clipboard preview showed it).
   `onAuthenticationFailed()`, `onError(int,int)` (7 and 9 are the lockouts).
   Only SystemUI's own keyguard authentication reaches these receivers in
   SystemUI's process; they run on binder threads.
-- Audio: SystemUI holds `RECORD_AUDIO` (system fixed) and
-  `MODIFY_AUDIO_ROUTING`, which exposes privileged playback configurations.
-  `VisualizerPlaybackApi` reads `AudioPlaybackConfiguration.isActive()` and
-  `getSessionId()` (framework SystemApi) to follow a single active media
-  session. With no identifiable session or when opening it fails, the
-  visualizer can use the output mix, which requires `MODIFY_AUDIO_SETTINGS`.
+- Audio: `PlaybackCapture` (since 2026-12-23; see the section of that date), an
+  `AudioPolicy` loopback, not `android.media.audiofx.Visualizer`.
   Verified on device: no privacy indicator and no recording activity while it
   captures. Capture starts from a draw on an awake display and stops on doze
   (`Display.getState() != STATE_ON`, heard through `DisplayListener`), on
@@ -1263,7 +1259,7 @@ Wallpaper & style:
   binds the sheet anew. `PickerSizeTab` compared a new height only with the one
   it had last written, so after the picker wrote its own (the bare Large clock
   row) the module never wrote back, and both tabs stayed squashed. It now always
-  goes through `PickerSliderApi.recordSizeTabHeight`, which compares with the
+  goes through `PickerSliderApi.recordSheetHeights`, which compares with the
   picker's current value; every layout of the slot repairs an overwrite.
 
 ## iOS font and the picker's small previews (`CP4A.261105.040.A1`)
@@ -2259,3 +2255,32 @@ Device (Pixel 8 Pro, v271 to v276, Android 17 QPR1 `CP4A.261205.008.B2`):
   not at hook installation, and a composition bringing the same modifier and cap gets the last answer back without
   reflective calls. EXECUTED (v308, screenshot): the card still ends above the lock icon.
 - Desk tests pass (v308). Frame times and allocation counts: NOT RUN (no profiler capture).
+
+## Clock sheet tabs, music without the microphone, and new visualizer styles (`CP4A.261205.008.B2`, 2026-12-23)
+
+All on a Pixel 8 Pro, release builds v324 to v330.
+
+- **Music levels.** `android.media.audiofx.Visualizer` needs the microphone's app op. EXECUTED (v324, a probe since
+  removed): with music playing its FFT peak was 0 with **Microphone access** off, and 0 with it on as well on this
+  build. `PlaybackCapture` registers an `android.media.audiopolicy.AudioPolicy` with one mix:
+  `ROUTE_FLAG_LOOP_BACK_RENDER`, 16 kHz mono PCM, usages media, unknown and game,
+  `allowPrivilegedPlaybackCapture(true)`. SystemUI holds `MODIFY_AUDIO_ROUTING`. Without the privileged flag the
+  loopback was silent; with it, sample peaks were 9,000 to 17,600 in both microphone states. MEASURED: registering
+  took 34 to 80 ms, on the capture's own thread. EXECUTED: no privacy indicator in the status bar; the deep buffer
+  output counted 0 underruns. NOT RUN: offloaded and MMAP players, which a new policy may reroute. A 16 kHz copy ends
+  the spectrum at 8 kHz.
+- `SpectrumBands` takes the first six audible reads (about 0.1 s) in before it shows any. Before (v329), music already
+  playing pinned every peak to the top at each wake; after (v330), three wakes with the microphone off did not.
+- **Styles.** Halo (stored 2) became Bloom, so a stored Halo opens as Bloom; Spectrum is 3. EXECUTED (v329,
+  screenshots, real playback): both, in both layouts, at the default and the largest size, and on the always-on
+  display. Multicolor was seen with the phone's neutral (Spritz) theme only. Their frame cost: NOT RUN.
+- **Clock sheet tabs.** `PickerSizeTab` glided the sheet's height by writing the picker's state each frame, which laid
+  the sheet out again each time, and fought the picker's own transition. Heights are now recorded once for all tabs
+  (`PickerSliderApi.recordSheetHeights`, `sheetHeightsWith`, desk-tested), and the picker's own transition moves the
+  sheet. Color's height counts its content too (view id `clock_floating_sheet_color_content`), so it is not cut off.
+  MEASURED from screen recordings of the same tab taps: before (v326), the sheet jumped in one step with gaps of up to
+  787 ms between frames; after (v327), each switch took about 20 steps over about 200 ms, longest gap 15 ms. EXECUTED
+  (v328): rapid switching settles on every tab at full height. NOT RUN: the stock clocks' Size tab, a dark theme change
+  with the sheet open.
+- **Headline's thumbnail.** Its lines are justified to the tile (`ClockThumbnail.justified`). `Paint.reset()` keeps the
+  text alignment on this build, so a shared paint let one tile's text spill into the next; each draw has its own.

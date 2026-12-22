@@ -8,9 +8,23 @@
   the wallpaper's layers with the tilt on the home screen as well. A home
   screen with a photo of its own gets that photo's layers, found the same
   way as the lock screen's. No clock moves there.
+- Music visualizer: two new styles. **Bloom** layers soft scalloped shapes that
+  swell and turn with the bass, mids and treble; **Spectrum** is an analyser
+  with peaks that hold and fall.
+
+### Changed
+
+- Music visualizer: Bloom takes the place of **Halo**. The colour that was called
+  Spectrum is now **Multicolor**.
 
 ### Fixed
 
+- Music visualizer: **it no longer depends on the microphone.** It hears what the
+  phone plays itself, so it also moves with Microphone access turned off.
+- Clock sheet: **switching between tabs stuttered**, and the Color tab was
+  sometimes cut off.
+- Clock page: the **Headline** clock's thumbnail was misdrawn, and could spill
+  over the tile beside it.
 - Depth effect: **Tilt motion made the lock screen and home screen drop frames**
   while swiping. The layers now stand still while the screen is touched and for
   a second after, move at about 60 frames a second, and take less of the GPU
