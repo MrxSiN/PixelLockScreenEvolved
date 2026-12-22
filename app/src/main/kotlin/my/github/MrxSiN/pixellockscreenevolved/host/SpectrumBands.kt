@@ -20,6 +20,9 @@ internal class SpectrumBands(private val count: Int, captureSize: Int, samplingR
     private val previousLevels = FloatArray(count)
     private var reference = MIN_REFERENCE
 
+    /** Audible reads left in which the levels are only taken in, so music already playing does not land as one great hit. */
+    private var settling = SETTLING_READS
+
     /** Music falls off toward the treble; each band is lifted by its share of [TREBLE_LIFT], so all of them move. */
     private val tilts = FloatArray(count) { TREBLE_LIFT.pow(it.toFloat() / count) }
 
@@ -63,11 +66,21 @@ internal class SpectrumBands(private val count: Int, captureSize: Int, samplingR
             val aboveAverage = level - recentLevels[b]
             recentLevels[b] += aboveAverage * BAND_FOLLOW
             peak = max(peak, level)
+            if (settling > 0) {
+                recentLevels[b] = level
+                out[b] = 0f
+                continue
+            }
             val drive = gain * (STEADY_WEIGHT * level + ACCENT_WEIGHT * aboveAverage.coerceAtLeast(0f) + HIT_WEIGHT * onset) / reference
             out[b] = 1f - exp(-drive)
         }
         // A kick may use the available headroom before the reference catches up to it.
-        reference += (max(MIN_REFERENCE, peak) - reference) * REFERENCE_FOLLOW
+        if (settling > 0 && peak > 0f) {
+            settling--
+            reference = max(reference, peak)
+        } else {
+            reference += (max(MIN_REFERENCE, peak) - reference) * REFERENCE_FOLLOW
+        }
     }
 
     private companion object {
@@ -76,6 +89,8 @@ internal class SpectrumBands(private val count: Int, captureSize: Int, samplingR
         // Against a full-scale tone's [Spectrum.FULL_TONE]. Gate the noise and bound the gain in quiet passages.
         const val NOISE_FLOOR = 0.1f
         const val MIN_REFERENCE = 1.5f
+        // About a tenth of a second of [PlaybackCapture]'s reads, past the first ones its window is only part full in.
+        const val SETTLING_READS = 6
         const val REFERENCE_FOLLOW = 0.075f
         const val BAND_FOLLOW = 0.12f
         const val STEADY_WEIGHT = 0.45f

@@ -10,6 +10,20 @@ class SpectrumBandsTest {
     private val sampleRate = 48_000f
     private val bands = SpectrumBands(count = 32, captureSize = size, samplingRateHz = sampleRate)
 
+    /** Reads [fft] until the levels show, past the first reads that only take them in. */
+    private fun SpectrumBands.settle(fft: FloatArray, gain: Float, out: FloatArray) = repeat(7) { read(fft, gain, out) }
+
+    @Test
+    fun musicAlreadyPlayingDoesNotLandAsOneGreatHit() {
+        val fft = FloatArray(size) { 40f }
+        val out = FloatArray(32)
+        repeat(20) {
+            bands.read(fft, gain = 1f, out = out)
+            assertTrue("read $it stood at ${out.max()}", out.max() < 0.5f)
+        }
+        assertTrue(out.max() > 0f)
+    }
+
     @Test
     fun silenceAndDcOrNyquistDoNotMoveTheSpectrum() {
         val fft = FloatArray(size)
@@ -29,7 +43,7 @@ class SpectrumBandsTest {
         val fft = FloatArray(size)
         fft[2] = 8f // The first bin is shared by bands narrower than the FFT resolution.
         fft[4] = 50f // 93.75 Hz.
-        bands.read(fft, gain = 1f, out = out)
+        bands.settle(fft, gain = 1f, out = out)
         assertTrue(out.first() > 0f)
         assertTrue(out.withIndex().maxBy { it.value }.index < 8)
         assertTrue(out.drop(8).all { it == 0f })
@@ -53,7 +67,7 @@ class SpectrumBandsTest {
             val bin = (1000f * size / sampleRate).toInt()
             fft[2 * bin + 1] = -64f
             val out = FloatArray(32)
-            SpectrumBands(out.size, size, sampleRate).read(fft, gain = 1f, out = out)
+            SpectrumBands(out.size, size, sampleRate).settle(fft, gain = 1f, out = out)
             return out.indices.single { out[it] > 0f }
         }
         assertEquals(bandAt(44_100f), bandAt(sampleRate))
@@ -65,7 +79,7 @@ class SpectrumBandsTest {
         val out = FloatArray(32)
         fun firstLevel(bin: Float, gain: Float): Float {
             fft[2] = bin
-            SpectrumBands(out.size, size, sampleRate).read(fft, gain, out)
+            SpectrumBands(out.size, size, sampleRate).settle(fft, gain, out)
             return out[0]
         }
 
@@ -103,7 +117,7 @@ class SpectrumBandsTest {
     fun aLowSamplingRateStillFillsEveryBand() {
         val fft = FloatArray(size) { 40f }
         val out = FloatArray(32)
-        SpectrumBands(out.size, size, 16_000f).read(fft, gain = 1f, out = out)
+        SpectrumBands(out.size, size, 16_000f).settle(fft, gain = 1f, out = out)
         assertTrue(out.all { it > 0f })
     }
 
