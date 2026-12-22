@@ -33,6 +33,13 @@ interface Hooks {
      * its result instead. A [transform] that throws leaves the result as it was.
      */
     fun replaceResult(method: Method, transform: (thisObject: Any?, args: List<Any?>, result: Any?) -> Any?)
+
+    /**
+     * Runs [body] in place of every call to [method], with the call's arguments and the call itself to make, or not,
+     * as it sees fit. Should [body] throw anything but what the host's own call threw, the call is made as the
+     * caller made it, unless [body] had made it already.
+     */
+    fun around(method: Method, body: (args: List<Any?>, proceed: (List<Any?>) -> Any?) -> Any?)
 }
 
 /**
@@ -84,6 +91,30 @@ class XposedHooks(
             runCatching { transform(chain.thisObject, chain.args, result) }
                 .onFailure { logger.warn("Hook body failed for ${method.declaringClass.simpleName}.${method.name}", it) }
                 .getOrDefault(result)
+        }
+        logger.info("Hooked ${method.declaringClass.simpleName}.${method.name}")
+    }
+
+    override fun around(method: Method, body: (args: List<Any?>, proceed: (List<Any?>) -> Any?) -> Any?) {
+        hook(method).intercept { chain ->
+            var proceeded = false
+            var result: Any? = null
+            var thrownByHost: Throwable? = null
+            try {
+                body(chain.args) { args ->
+                    proceeded = true
+                    try {
+                        chain.proceed(args.toTypedArray()).also { result = it }
+                    } catch (error: Throwable) {
+                        thrownByHost = error
+                        throw error
+                    }
+                }
+            } catch (error: Throwable) {
+                if (error === thrownByHost) throw error
+                logger.warn("Hook body failed for ${method.declaringClass.simpleName}.${method.name}", error)
+                if (proceeded) result else chain.proceed()
+            }
         }
         logger.info("Hooked ${method.declaringClass.simpleName}.${method.name}")
     }

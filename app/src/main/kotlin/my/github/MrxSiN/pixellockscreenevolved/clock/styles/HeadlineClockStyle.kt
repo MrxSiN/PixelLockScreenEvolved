@@ -40,9 +40,10 @@ class HeadlineClockStyle : ClockStyle {
     }
 
     override fun createThumbnail(context: Context): Drawable = ClockThumbnail(context) { canvas, box, paint ->
-        ClockThumbnail.stacked(
+        paint.letterSpacing = TRACKING
+        ClockThumbnail.justified(
             canvas, box, paint, CUT, listOf("0941", "THU", "4/6"),
-            heightShare = 0.8f, widthShare = 0.6f, align = { -1 }, lineGap = LINE_GAP,
+            heightShare = 0.8f, widthShare = 0.6f, lineGap = THUMBNAIL_LINE_GAP,
         )
     }
 
@@ -129,5 +130,8 @@ class HeadlineClockStyle : ClockStyle {
         /** Kept this wide so the headline's start lines up with the lock screen's. */
         const val BLOCK_WIDTH = 0.86f
         const val LINE_GAP = 0.03f
+
+        /** Wider than the face's: at a thumbnail's size the face's gap closes up. */
+        const val THUMBNAIL_LINE_GAP = 0.08f
     }
 }

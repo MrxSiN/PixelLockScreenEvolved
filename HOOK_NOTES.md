@@ -492,12 +492,8 @@ clipboard (the system's clipboard preview showed it).
   `onAuthenticationFailed()`, `onError(int,int)` (7 and 9 are the lockouts).
   Only SystemUI's own keyguard authentication reaches these receivers in
   SystemUI's process; they run on binder threads.
-- Audio: SystemUI holds `RECORD_AUDIO` (system fixed) and
-  `MODIFY_AUDIO_ROUTING`, which exposes privileged playback configurations.
-  `VisualizerPlaybackApi` reads `AudioPlaybackConfiguration.isActive()` and
-  `getSessionId()` (framework SystemApi) to follow a single active media
-  session. With no identifiable session or when opening it fails, the
-  visualizer can use the output mix, which requires `MODIFY_AUDIO_SETTINGS`.
+- Audio: `PlaybackCapture` (since 2026-12-23; see the section of that date), an
+  `AudioPolicy` loopback, not `android.media.audiofx.Visualizer`.
   Verified on device: no privacy indicator and no recording activity while it
   captures. Capture starts from a draw on an awake display and stops on doze
   (`Display.getState() != STATE_ON`, heard through `DisplayListener`), on
@@ -1263,7 +1259,7 @@ Wallpaper & style:
   binds the sheet anew. `PickerSizeTab` compared a new height only with the one
   it had last written, so after the picker wrote its own (the bare Large clock
   row) the module never wrote back, and both tabs stayed squashed. It now always
-  goes through `PickerSliderApi.recordSizeTabHeight`, which compares with the
+  goes through `PickerSliderApi.recordSheetHeights`, which compares with the
   picker's current value; every layout of the slot repairs an overwrite.
 
 ## iOS font and the picker's small previews (`CP4A.261105.040.A1`)
@@ -2259,3 +2255,99 @@ Device (Pixel 8 Pro, v271 to v276, Android 17 QPR1 `CP4A.261205.008.B2`):
   not at hook installation, and a composition bringing the same modifier and cap gets the last answer back without
   reflective calls. EXECUTED (v308, screenshot): the card still ends above the lock icon.
 - Desk tests pass (v308). Frame times and allocation counts: NOT RUN (no profiler capture).
+
+## Clock sheet tabs, music without the microphone, and new visualizer styles (`CP4A.261205.008.B2`, 2026-12-23)
+
+All on a Pixel 8 Pro, release builds v324 to v330.
+
+- **Music levels.** `android.media.audiofx.Visualizer` needs the microphone's app op. EXECUTED (v324, a probe since
+  removed): with music playing its FFT peak was 0 with **Microphone access** off, and 0 with it on as well on this
+  build. `PlaybackCapture` registers an `android.media.audiopolicy.AudioPolicy` with one mix:
+  `ROUTE_FLAG_LOOP_BACK_RENDER`, 16 kHz mono PCM, usages media, unknown and game,
+  `allowPrivilegedPlaybackCapture(true)`. SystemUI holds `MODIFY_AUDIO_ROUTING`. Without the privileged flag the
+  loopback was silent; with it, sample peaks were 9,000 to 17,600 in both microphone states. MEASURED: registering
+  took 34 to 80 ms, on the capture's own thread. EXECUTED: no privacy indicator in the status bar; the deep buffer
+  output counted 0 underruns. NOT RUN: offloaded and MMAP players, which a new policy may reroute. A 16 kHz copy ends
+  the spectrum at 8 kHz.
+- `SpectrumBands` takes the first six audible reads (about 0.1 s) in before it shows any. Before (v329), music already
+  playing pinned every peak to the top at each wake; after (v330), three wakes with the microphone off did not.
+- **Styles.** Halo (stored 2) became Bloom, so a stored Halo opens as Bloom; Spectrum is 3. EXECUTED (v329,
+  screenshots, real playback): both, in both layouts, at the default and the largest size, and on the always-on
+  display. Multicolor was seen with the phone's neutral (Spritz) theme only. Their frame cost: NOT RUN.
+- **Clock sheet tabs.** `PickerSizeTab` glided the sheet's height by writing the picker's state each frame, which laid
+  the sheet out again each time, and fought the picker's own transition. Heights are now recorded once for all tabs
+  (`PickerSliderApi.recordSheetHeights`, `sheetHeightsWith`, desk-tested), and the picker's own transition moves the
+  sheet. Color's height counts its content too (view id `clock_floating_sheet_color_content`), so it is not cut off.
+  MEASURED from screen recordings of the same tab taps: before (v326), the sheet jumped in one step with gaps of up to
+  787 ms between frames; after (v327), each switch took about 20 steps over about 200 ms, longest gap 15 ms. EXECUTED
+  (v328): rapid switching settles on every tab at full height. NOT RUN: the stock clocks' Size tab, a dark theme change
+  with the sheet open.
+- **Headline's thumbnail.** Its lines are justified to the tile (`ClockThumbnail.justified`). `Paint.reset()` keeps the
+  text alignment on this build, so a shared paint let one tile's text spill into the next; each draw has its own.
+
+### Large player: room above the lock icon, and larger controls (v331, v332)
+
+- **Cause of the overlap.** The height cap was worked out once per composition of `MediaKt.Media`, and the lock screen
+  passes its modifier marked unchanged, so a later, smaller room was ignored. MEASURED before: the same card ended at
+  1644 px in one wake and at 1722 px in another. The room is now a Compose state (`LockScreenLargePlayer.Fit`): read
+  as the card is positioned and up to four times a second while the shade window draws, taken only once two readings
+  agree, never while dozing; the unchanged marks are taken off. With too little room the card keeps SystemUI's
+  `Default` presentation (`LargePlayerLayout.largeFits`, desk-tested).
+- `LayoutCoordinates.isAttached` is not in SystemUI (R8 removed it): with it the fit did not install (v331).
+  `boundsInWindow` is, and throws for a card no longer laid out.
+- **Controls.** `LargePlayerControls` replaces `MediaKt.Navigation` with one view for the lock screen's `Large` cards,
+  and leaves `PlayPauseAction` and `SecondaryAction` out there, driven by the card's own view model. SystemUI's play and
+  pause are animated vectors that stay on their first frame, which is the other picture, in a plain view, so
+  `PlayPauseGlyph` is drawn in their place; an app's own picture is kept.
+- EXECUTED (v332, Spotify, lock screen): pause, play, next, a drag on the seek bar; the option turned off and on with the
+  player showing; the card ended 48 dp above the lock icon through three wakes, a new notification and the shade
+  pulled down and back; the shade's player unchanged; the long-press menu covers the controls. MEASURED over 8 s, twice
+  each: 50th/90th/99th percentile frame 14/15/19 ms with the larger controls and 14/15/18 to 19 ms with SystemUI's, at
+  most one janky frame in about 1,000. NOT RUN: the largest display size, two players at once, TalkBack, right-to-left
+  languages, players without a seek bar.
+- v334, after review: no measuring while the large player is off; a scrub the media stops taking ends; the middle buttons
+  close up before any falls under 48 dp (desk-tested). EXECUTED (v334): a shade held half open leaves the card's size
+  alone. Desk tests: 209 pass.
+
+### Large player: expressive controls (v335 to v338)
+
+- Previous, play and next alone share the row (`LargePlayerButtons`, dead zones of 20 dp or more between their targets,
+  desk-tested at 348 and 384 dp). The additional actions take the place of `MediaKt.PlayPauseAction` in the title row,
+  composed only where the card has a play model and its layout is `MediaCardActionButtonLayout.WithPlayPause`; otherwise
+  they stay in the row.
+- **Click as the finger lifts.** A plain view posts its click, by when `BrightLineFalsingManager` has already scored the
+  touch as a generic gesture; a few of those made "bad history" and it turned real taps down. MEASURED (v335, v336,
+  injected taps): 3 of 16 and then 7 of 16 presses lost, against 0 of 16 with SystemUI's layout. Clicking within
+  `ACTION_UP` (v337): 1 of 32 lost, with no "bad history".
+- **Taps that slide.** `SingleTapClassifier` rejects a tap that moves over 8 dp, and the taps after it with it.
+  `LargePlayerControls.trustPresses` replaces `isFalseTap`'s answer, only within a large button's own click and only
+  while `isProximityNear` is false. EXECUTED (v338): a press sliding 22 dp counts, as do those after it; one that slides
+  off the button does nothing; a tap in the dead zone does nothing. A covered phone: NOT RUN.
+- EXECUTED (v335 to v338, Spotify, screen recordings): the cookie and pill morph, press and give, the skip glyph's slide,
+  the drag's time pill, the glide after a skip, the buffering spinner, new colours with a new track. MEASURED over 8 s,
+  twice each, playing: SystemUI's process used 8.6 and 8.8 s of CPU time with the new controls, 8.4 and 8.7 s with its
+  own; janky frames 3.8 to 4.0% against 3.1 to 3.3%. Desk tests: 211 pass. NOT RUN: the settings page's new preview on
+  the phone, haptics by feel, TalkBack, players with app-made skip actions or without transport controls.
+
+### Waking with the large player and the visualizer (v339 to v344)
+
+- **The card's height snapped about 0.75 s into a wake.** On the way to the always-on display the card already stands
+  lower while the display is still `STATE_ON`; that place was taken for the lit one, so the next wake opened too short
+  and corrected itself. `LockScreenLargePlayer.Fit` now reads only while `PowerManager.isInteractive`, and a new room is
+  glided to over 300 ms. MEASURED on screen recordings (Pixel 8 Pro): one frame differed by 15.8 of 255 at 748 ms before;
+  four wakes of v344 have no change above 2 after 420 ms.
+- **The visualizer went flat and then sprang up.** The outline was blended toward levels not yet heard, and the capture
+  opened within the wake. The capture now opens 700 ms after it, the outline holding until then, and what is heard is
+  blended in over 350 ms.
+- **Less work.** The buttons' entrance, hidden by SystemUI's own reveal of the card, is gone, and with it a layer per
+  button; the playing cookie is one GPU layer that is turned; it and the seek bar's wave stand still for the first
+  500 ms; the card's place is not read every frame; the visualizer's gradients are made in 16 steps of the way rather
+  than each frame.
+- MEASURED cost, CPU cycles of SystemUI's process per wake (simpleperf, three wakes each). With the big cores held to
+  about 1.16 GHz by heat: v338 3,023 and 3,027 million, v344 2,894, both features off 2,768. At 2.9 GHz: v344 3,263
+  against 2,775 off. One run each for v344, so take the difference as modest.
+- **Heat decides the frame rate, not the module.** Frames drawn in the first 600 ms of a wake, both features off: 50 and
+  58 with the cores free, 35 and 30 at 1.1 GHz. With both on (v344's predecessors): 56 to 60 and 25. Compare builds only
+  at the same `scaling_max_freq`.
+- EXECUTED: the visualizer off the always-on display, three quick sleeps and wakes, both while playing. NOT RUN: Bars,
+  Bloom and Spectrum through a wake on the phone, the glide seen in a recording.

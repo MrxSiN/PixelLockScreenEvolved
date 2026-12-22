@@ -1,7 +1,11 @@
 package my.github.MrxSiN.pixellockscreenevolved.host
 
+import android.animation.ValueAnimator
+import android.os.PowerManager
+import android.view.Display
 import android.view.View
 import android.view.ViewGroup
+import android.view.animation.PathInterpolator
 
 import java.lang.ref.WeakReference
 import java.lang.reflect.Method
@@ -14,7 +18,8 @@ import my.github.MrxSiN.pixellockscreenevolved.hook.Hooks
 /**
  * Grows the lock screen's media player into a large card filled with the album art, where the album art's style
  * asks for it ([NowPlayingArtStyle.largePlayer]): SystemUI's own player, in the presentation it already draws for
- * the Glanceable Hub, rather than anything drawn over it.
+ * the Glanceable Hub, rather than anything drawn over it. The large card's controls are this module's unless turned
+ * off ([LargePlayerControls]).
  *
  * Android 17's player is Compose (`remedia`): the lock screen calls its `Media` composable with the `Default`
  * presentation at the `LOCKSCREEN` location, the hub with `Large`. Each call at the lock screen is handed `Large`
@@ -23,8 +28,11 @@ import my.github.MrxSiN.pixellockscreenevolved.hook.Hooks
  * build to build, so its overloads are found by the two enum types they take, not by signature.
  *
  * The large card is as tall as the screen is wide, and on a Pixel 8 Pro it ran down onto the lock icon. So its
- * modifier also reports where the card's top stands ([Fit]) and, from then on, caps its height to end a little above
- * the lock icon, the art cropped to fit. Where any of that cannot be found the card is left as SystemUI sizes it.
+ * modifier also reports where the card's top stands ([Fit]) and caps its height to end a little above the lock icon,
+ * the art cropped to fit; where that leaves too little for a large card, it keeps SystemUI's `Default` one. The room
+ * is a Compose state read as `Media` is called, and the lock screen's own call marks the presentation and modifier as
+ * never changing, so that mark is taken off: otherwise a new cap was passed over and the card stayed as tall as
+ * before. Where any of that cannot be found the card is left as SystemUI sizes it.
  */
 internal class LockScreenLargePlayer(private val hooks: Hooks, private val logger: Logger) : HostPatch {
 
@@ -37,47 +45,111 @@ internal class LockScreenLargePlayer(private val hooks: Hooks, private val logge
             method.name == "Media" && method.parameterTypes.count { it == style } == 1 && method.parameterTypes.count { it == location } == 1
         }
         check(entries.isNotEmpty()) { "No Media composable takes a presentation and a location" }
-        // Looked up as the lock screen first shows the large player, not as SystemUI starts.
-        val fit by lazy(LazyThreadSafetyMode.NONE) {
-            runCatching { Fit(classLoader) }.onFailure { logger.warn("The large player cannot be fitted above the lock icon", it) }.getOrNull()
+
+        val compose = runCatching { ComposeHost(classLoader) }
+            .onFailure { logger.warn("The large player cannot follow its settings or fit the lock icon", it) }
+            .getOrNull()
+        if (compose == null) {
+            for (method in entries) {
+                val styleAt = method.parameterTypes.indexOf(style)
+                val locationAt = method.parameterTypes.indexOf(location)
+                hooks.replaceArguments(method) { _, args ->
+                    if (!NowPlayingBackdrop.largePlayer || args[locationAt] !== lockScreen) return@replaceArguments args
+                    args.toMutableList().also { it[styleAt] = large }
+                }
+            }
+            return
         }
+
+        // Ticked as the settings change, so what read it is composed again. Made as first composed, not as SystemUI starts.
+        val settings = lazy(LazyThreadSafetyMode.NONE) { compose.state(0) }
+        NowPlayingBackdrop.onPlayerSettings = {
+            if (settings.isInitialized()) compose.write(settings.value, (compose.read(settings.value) as Int) + 1)
+        }
+        val fit = runCatching { Fit(classLoader, compose) }
+            .onFailure { logger.warn("The large player cannot be fitted above the lock icon", it) }
+            .getOrNull()
+        // Whether the `Media` now composing is the lock screen's; null outside any. Composition is on the main thread.
+        var composing: Boolean? = null
+        runCatching { LargePlayerControls(classLoader, logger, compose, { settings.value }, { composing }).install(hooks) }
+            .onFailure { logger.warn("The large player keeps SystemUI's controls", it) }
+
+        var wasLarge = true
         for (method in entries) {
             val styleAt = method.parameterTypes.indexOf(style)
             val locationAt = method.parameterTypes.indexOf(location)
-            val modifierAt by lazy(LazyThreadSafetyMode.NONE) { fit?.let { method.parameterTypes.indexOf(it.modifierType) } ?: -1 }
-            hooks.replaceArguments(method) { _, args ->
-                if (!NowPlayingBackdrop.largePlayer || args[locationAt] !== lockScreen) return@replaceArguments args
-                args.toMutableList().also {
-                    it[styleAt] = large
-                    val at = modifierAt
-                    if (at >= 0) fit?.let { f -> it[at] = f.apply(it[at]) }
+            val composerAt = method.parameterTypes.indexOf(compose.composerType)
+            val changedAt = composerAt + 1
+            val modifierAt = fit?.let { method.parameterTypes.indexOf(it.modifierType) } ?: -1
+            hooks.around(method) { args, proceed ->
+                // One overload calls the other: the outer call has done all there is to do.
+                if (composing != null) return@around proceed(args)
+                val atLockScreen = args[locationAt] === lockScreen
+                composing = atLockScreen
+                try {
+                    // The low bit is `Media` composing itself again, with what it was last handed: nothing to change.
+                    if (!atLockScreen || (args[changedAt] as Int) and 1 != 0) return@around proceed(args)
+                    compose.movable(args[composerAt]!!, GROUP) {
+                        val passed = args.toMutableList()
+                        var changed = args[changedAt] as Int and unmarked(styleAt)
+                        if (modifierAt >= 0) changed = changed and unmarked(modifierAt)
+                        passed[changedAt] = changed
+                        runCatching {
+                            compose.read(settings.value)
+                            val room = fit?.room() ?: Float.NaN
+                            wasLarge = LargePlayerLayout.largeFits(wasLarge, room)
+                            if (NowPlayingBackdrop.largePlayer) {
+                                if (wasLarge) passed[styleAt] = large
+                                if (modifierAt >= 0) passed[modifierAt] = fit!!.apply(args[modifierAt], if (wasLarge) room else Float.NaN)
+                            }
+                        }.onFailure { logger.warn("The large player could not be composed", it) }
+                        proceed(passed)
+                    }
+                } finally {
+                    composing = null
                 }
             }
         }
         logger.info("Large media player ready on ${entries.size} entry points")
     }
 
-    /** Caps the large card's height so it ends [GAP_DP] above the lock icon, from where the card's top last stood. */
-    private class Fit(classLoader: ClassLoader) {
+    /**
+     * The room between the card's top and the lock icon, followed as either moves, and the modifier that reports the
+     * card's place and caps it to that room.
+     *
+     * The card's top is read as it is positioned and again shortly after frames are drawn over the lock icon's window,
+     * which hears of the moves no layout callback does, such as the wake animation's; a new value is believed only
+     * once read twice running ([LargePlayerLayout.Room]). The top stays where it is whatever the card's height, so
+     * capping the height cannot move it again.
+     */
+    private class Fit(classLoader: ClassLoader, private val compose: ComposeHost) {
         val modifierType: Class<*> = classLoader.hostClass(MODIFIER)
         private val heightIn: Method = classLoader.hostClass(SIZE_KT)
             .getMethod("heightIn-VpY3zN4", modifierType, Float::class.javaPrimitiveType, Float::class.javaPrimitiveType)
         private val function1 = classLoader.hostClass(FUNCTION1)
         private val positioned: Method = classLoader.hostClass(POSITIONED_KT).getMethod("onGloballyPositioned", modifierType, function1)
+        private val coordinatesType = classLoader.hostClass(COORDINATES)
         private val boundsInWindow: Method = classLoader.hostClass(COORDINATES_KT)
-            .getMethod("boundsInWindow", classLoader.hostClass(COORDINATES), Boolean::class.javaPrimitiveType)
+            .getMethod("boundsInWindow", coordinatesType, Boolean::class.javaPrimitiveType)
         private val rectTop = classLoader.hostClass(RECT).getField("top")
 
-        /** Where the card's top stood in the window as last laid out, in pixels; NaN until it has been. Main thread. */
-        private var cardTop = Float.NaN
+        private val measured = LargePlayerLayout.Room()
+        private val state = lazy(LazyThreadSafetyMode.NONE) { compose.state(Float.NaN) }
+        private var card: WeakReference<Any>? = null
         private var icon: WeakReference<View>? = null
         private val where = IntArray(2)
+        private var due = false
+        private var target = Float.NaN
+        private var glide: ValueAnimator? = null
+        private val check = Runnable { measure() }
 
         /** One listener for every call, so the modifier compares equal from one composition to the next. */
         private val watcher: Any = Proxy.newProxyInstance(classLoader, arrayOf(function1)) { proxy, method, args ->
             when (method.name) {
                 "invoke" -> {
-                    runCatching { cardTop = rectTop.getFloat(boundsInWindow.invoke(null, args[0], false)) }
+                    card = WeakReference(args[0])
+                    // Every frame of the wake animation places the card anew: once the icon is known, a look after it will do.
+                    icon?.get()?.takeIf { it.isAttachedToWindow }?.let(::measureSoon) ?: measure()
                     null
                 }
                 "equals" -> proxy === args?.firstOrNull()
@@ -86,33 +158,64 @@ internal class LockScreenLargePlayer(private val hooks: Hooks, private val logge
             }
         }
 
-        /** The last call's modifier, cap and answer: a composition that brings the same pair is answered again. */
-        private var lastIn: Any? = null
-        private var lastMost = Float.NaN
-        private var lastOut: Any? = null
+        /** The room in dp, or NaN until known; reading it has the composition run again as it changes. */
+        fun room(): Float = compose.read(state.value) as Float
 
-        /** [modifier] reporting the card's place and, once that is known, capped to end above the lock icon. */
-        fun apply(modifier: Any?): Any? {
-            val most = mostHeightDp()
-            // NaN never equals NaN, so the uncapped answer is matched by its own test.
-            if (modifier === lastIn && lastOut != null && (most == lastMost || most.isNaN() && lastMost.isNaN())) return lastOut
+        /** [modifier] reporting the card's place and, unless [most] is NaN, no taller than [most] dp. */
+        fun apply(modifier: Any?, most: Float): Any? {
             val watched = positioned.invoke(null, modifier, watcher)
-            val out = if (most.isNaN()) watched else heightIn.invoke(null, watched, Float.NaN, most)
-            lastIn = modifier
-            lastMost = most
-            lastOut = out
-            return out
+            return if (most.isNaN()) watched else heightIn.invoke(null, watched, Float.NaN, most)
         }
 
-        /** The most the card may be tall, in dp, or NaN while its place or the lock icon's is not known. */
-        private fun mostHeightDp(): Float {
-            val top = cardTop
-            if (top.isNaN()) return Float.NaN
-            val found = icon?.get()?.takeIf { it.isAttachedToWindow } ?: (WindowRoots.notificationShade()?.let(::findIcon) ?: return Float.NaN)
-                .also { icon = WeakReference(it) }
-            found.getLocationInWindow(where)
-            val density = found.resources.displayMetrics.density
-            return ((where[1] - top) / density - GAP_DP).coerceAtLeast(LEAST_DP)
+        private fun measure() {
+            due = false
+            if (!NowPlayingBackdrop.largePlayer) return
+            runCatching {
+                val coordinates = card?.get() ?: return
+                val found = icon() ?: return
+                // Dozing, the card and the icon stand elsewhere than on the lit lock screen, and already do on the way
+                // there, while the display is still on: a room taken then had the next wake open the card too short.
+                if (found.display?.state != Display.STATE_ON || !power(found).isInteractive) return
+                // Throws for a card no longer laid out: the room stays as last believed, until a card is placed again.
+                val top = rectTop.getFloat(boundsInWindow.invoke(null, coordinates, false))
+                found.getLocationInWindow(where)
+                val again = measured.read((where[1] - top) / found.resources.displayMetrics.density - GAP_DP)
+                if (state.isInitialized()) glideTo(measured.believed)
+                if (again) measureSoon(found)
+            }.onFailure { card = null }
+        }
+
+        /** Has the card grow or shrink to a new [room] rather than snap: it stands lit on the screen as this is found. */
+        private fun glideTo(room: Float) {
+            if (room.compareTo(target) == 0) return
+            target = room
+            glide?.cancel()
+            val from = compose.read(state.value) as Float
+            if (from.isNaN() || room.isNaN()) return compose.write(state.value, room)
+            glide = ValueAnimator.ofFloat(from, room).apply {
+                duration = GLIDE_MS
+                interpolator = PathInterpolator(0.2f, 0f, 0f, 1f)
+                addUpdateListener { step -> runCatching { compose.write(state.value, step.animatedValue as Float) } }
+                start()
+            }
+        }
+
+        private fun power(view: View) = view.context.getSystemService(PowerManager::class.java)
+
+        private fun measureSoon(view: View) {
+            if (due) return
+            due = true
+            view.postDelayed(check, SETTLE_MS)
+        }
+
+        private fun icon(): View? {
+            icon?.get()?.takeIf { it.isAttachedToWindow }?.let { return it }
+            val found = WindowRoots.notificationShade()?.let(::findIcon) ?: return null
+            icon = WeakReference(found)
+            // A frame drawn may have moved the card or the icon; at most one look every so often, the last one after.
+            due = false
+            BeforeEachDraw.follow(found) { if (icon?.get() === found) measureSoon(found) }
+            return found
         }
 
         private fun findIcon(view: View): View? {
@@ -141,7 +244,15 @@ internal class LockScreenLargePlayer(private val hooks: Hooks, private val logge
          */
         const val GAP_DP = 48f
 
-        /** The card is never capped shorter than this, in dp: past it, it is no longer a large player. */
-        const val LEAST_DP = 180f
+        /** How long after a frame the card and the icon are looked at again, in milliseconds. */
+        const val SETTLE_MS = 250L
+
+        const val GLIDE_MS = 300L
+
+        /** The key of the Compose group the lock screen's `Media` is composed in: any constant of our own. */
+        const val GROUP = 0x504C534D
+
+        /** A mask for Compose's `changed` argument that leaves parameter [at] to be compared, not taken as unchanged. */
+        fun unmarked(at: Int): Int = (0b111 shl (3 * at + 1)).inv()
     }
 }

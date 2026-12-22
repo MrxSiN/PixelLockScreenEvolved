@@ -11,7 +11,6 @@ import android.graphics.Matrix
 import android.hardware.display.DisplayManager
 import android.media.AudioManager
 import android.media.AudioPlaybackConfiguration
-import android.media.audiofx.Visualizer
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
@@ -37,8 +36,8 @@ import my.github.MrxSiN.pixellockscreenevolved.host.VisualizerPainter.Companion.
  * the icon keeps its touch handling, its fingerprint area and what it says to TalkBack.
  *
  * While media plays (`AudioManager.isMusicActive`, heard through the playback callback) the visualizer grows out of
- * the icon and moves with the music. `Visualizer` follows the active media session when available and can fall
- * back to the output mix. The levels stay in this process, only drawn. Where chosen ([VisualizerMinimalIcon]) the
+ * the icon and moves with the music, heard as it is played and never through the microphone ([PlaybackCapture]). The
+ * levels stay in this process, only drawn. Where chosen ([VisualizerMinimalIcon]) the
  * icon shrinks to its glyph meanwhile, still showing whether the phone is locked: its circle fades (transition
  * alpha) and the glyph shrinks (animation matrix), two properties SystemUI never sets, so nothing it animates is
  * fought over. A touch on the sensor or a face being looked for brings the full icon back at once, with a pulse;
@@ -91,20 +90,21 @@ internal class VisualizerRing(
     private var dozing = false
     private var listening = false
 
-    private var capture: Visualizer? = null
-    private var playbackSession: Int? = null
-    private var useOutputMix = false
+    private var capture: PlaybackCapture? = null
     private var captureFailed = false
-    private var retryCaptureAt = 0L
-    private var spectrum: SpectrumBands? = null
     private var presence = 0f
+
+    /** How far the drawing has gone over from the still outline to what is heard. */
+    private var heard = 0f
     private var minimal = 0f
     private var shownMinimal = 0f
     private var lastFrame = 0L
-    private var lastDrawn = 0L
     private var awakeRadius = 0f
     private var ambient = 0f
     private var ambientTarget = Float.NaN
+
+    /** When, on the uptime clock, the lock screen has settled after a wake and the music may be listened to. */
+    private var hearFrom = 0L
     private val ambientAnimation = ValueAnimator().apply {
         interpolator = PathInterpolator(0.2f, 0f, 0f, 1f)
         addUpdateListener {
@@ -119,34 +119,18 @@ internal class VisualizerRing(
 
     private val playback = object : AudioManager.AudioPlaybackCallback() {
         override fun onPlaybackConfigChanged(configs: MutableList<AudioPlaybackConfiguration>) = guarded {
-            refresh(configs)
+            refresh()
             // A pause or skip can report an intermediate player list. Query it again after the change settles.
             main.removeCallbacks(recheck)
             main.postDelayed(recheck, RECHECK_MS)
         }
     }
-    private val recheck = Runnable { guarded { refresh(settled = true) } }
+    private val recheck = Runnable { guarded { refresh() } }
 
     private val screen = object : DisplayManager.DisplayListener {
         override fun onDisplayChanged(displayId: Int) = guarded { if (displayId == display?.displayId) refresh() }
         override fun onDisplayAdded(displayId: Int) = Unit
         override fun onDisplayRemoved(displayId: Int) = Unit
-    }
-
-    private val listener = object : Visualizer.OnDataCaptureListener {
-        override fun onWaveFormDataCapture(visualizer: Visualizer, waveform: ByteArray, samplingRate: Int) = Unit
-
-        override fun onFftDataCapture(visualizer: Visualizer, fft: ByteArray, samplingRate: Int) = guarded {
-            if (visualizer !== capture) return@guarded
-            if (SystemClock.uptimeMillis() - lastDrawn > STALE_MS) {
-                // Not drawn for a while: covered or gone. The next draw starts it again.
-                stopCapture()
-                invalidate()
-                return@guarded
-            }
-            val bands = spectrum ?: SpectrumBands(VisualizerPainter.BANDS, fft.size, samplingRate / 1000f).also { spectrum = it }
-            bands.read(fft, VisualizerLevels.GAINS[sensitivity], levels.targets)
-        }
     }
 
     /** Redraws on the always-on display at the turn of each minute, for burn-in ([AodBurnIn]). */
@@ -226,26 +210,15 @@ internal class VisualizerRing(
     }
 
     /** Reads what plays and how the screen stands, and stops capturing the moment it is not wanted. */
-    private fun refresh(configs: List<AudioPlaybackConfiguration>? = null, settled: Boolean = false) {
+    private fun refresh() {
         val wasPlaying = playing
         // Asked of the audio service only while the visualizer is on.
         playing = enabled && audio.isMusicActive
-        if (playing && (!wasPlaying || configs != null || settled)) {
-            val session = VisualizerPlaybackApi.activeSession(configs ?: audio.activePlaybackConfigurations)
-            // During a skip the old player can stop before its replacement starts.
-            // Keep the current source through that gap and use the settled list if necessary.
-            if ((session != null || settled || !wasPlaying) && (session != playbackSession || !wasPlaying)) {
-                stopCapture()
-                playbackSession = session
-                useOutputMix = false
-                captureFailed = false
-                retryCaptureAt = 0
-            }
-        }
+        if (playing && !wasPlaying) captureFailed = false
         dozing = display?.state.let { it != null && it != Display.STATE_ON }
         val goingToSleep = !power.isInteractive
         updateAmbient(if (goingToSleep) 1f else 0f)
-        if (!wanted() || dozing || goingToSleep || (settled && capture?.enabled == false)) stopCapture()
+        if (!wanted() || dozing || goingToSleep) stopCapture()
         if (!dozing) removeCallbacks(minuteMove)
         charge.screen(dozing)
         invalidate()
@@ -253,13 +226,14 @@ internal class VisualizerRing(
 
     /** Wakefulness changes can announce the transition before the display switches to or from doze. */
     private fun updateAmbient(target: Float) {
-        if (ambientTarget.isNaN() || !wanted() || (!onAod && presence == 0f)) {
+        if (ambientTarget.isNaN() || !wanted()) {
             ambientAnimation.cancel()
             ambient = target
         } else if (target != ambientTarget) {
             ambientAnimation.cancel()
             ambientAnimation.setFloatValues(ambient, target)
             ambientAnimation.duration = AOD_MORPH_MS
+            hearFrom = SystemClock.uptimeMillis() + WAKE_MS
             ambientAnimation.start()
         }
         ambientTarget = target
@@ -303,52 +277,23 @@ internal class VisualizerRing(
         (parent as? ViewGroup)?.removeView(this)
     }
 
-    private fun startCapture(now: Long) {
-        var opened: Visualizer? = null
-        val session = if (useOutputMix) OUTPUT_MIX_SESSION else playbackSession ?: OUTPUT_MIX_SESSION
-        try {
-            // A longer window resolves kick and bass frequencies in the output mix.
-            val captureSize = Visualizer.getCaptureSizeRange().last()
-            opened = Visualizer(session)
-            if (opened.enabled) {
-                // An equalizer or Now Playing can already hold this effect.
-                opened.release()
-                retryCapture(now)
-                return
-            }
-            check(opened.setCaptureSize(captureSize) == Visualizer.SUCCESS) { "capture size refused" }
-            // Keep the difference in level between a hit and the audio around it.
-            check(opened.setScalingMode(Visualizer.SCALING_MODE_AS_PLAYED) == Visualizer.SUCCESS) { "scaling mode refused" }
-            check(opened.setDataCaptureListener(listener, Visualizer.getMaxCaptureRate(), false, true) == Visualizer.SUCCESS) { "listener refused" }
-            check(opened.setEnabled(true) == Visualizer.SUCCESS && opened.enabled) { "capture refused" }
-            capture = opened
-            AndroidLogger.info(if (session == OUTPUT_MIX_SESSION) "Music visualizer capturing the output mix" else "Music visualizer capturing the media session")
-        } catch (error: Exception) {
-            runCatching { opened?.release() }
-            if (session != OUTPUT_MIX_SESSION) {
-                useOutputMix = true
-                retryCapture(now)
-                AndroidLogger.warn("Music visualizer could not capture the media session; trying the output mix", error)
-            } else {
-                captureFailed = true
-                AndroidLogger.warn("Music visualizer could not capture the output; the lock icon stays as it is", error)
-            }
+    /** The newest levels of what plays into [levels], opening the capture where it is not, or giving up on one that failed. */
+    private fun hear() {
+        val open = capture?.takeIf { it.isOpen || it.failed }
+            ?: PlaybackCapture(context, VisualizerPainter.BANDS, VisualizerLevels.GAINS[sensitivity]).also { capture = it }
+        if (open.failed) {
+            stopCapture()
+            captureFailed = true
+        } else {
+            open.gain = VisualizerLevels.GAINS[sensitivity]
+            open.read(levels.targets)
         }
     }
 
-    private fun retryCapture(now: Long) {
-        retryCaptureAt = now + RECHECK_MS
-        postInvalidateDelayed(RECHECK_MS)
-    }
-
     private fun stopCapture() {
-        val open = capture ?: return
+        capture?.close() ?: return
         capture = null
-        spectrum = null
-        runCatching { open.setEnabled(false) }
-        runCatching { open.release() }
         levels.targets.fill(0f)
-        AndroidLogger.info("Music visualizer stopped capturing")
     }
 
     override fun onDraw(canvas: Canvas) {
@@ -367,14 +312,21 @@ internal class VisualizerRing(
 
     private fun frame(canvas: Canvas) {
         val now = SystemClock.uptimeMillis()
-        lastDrawn = now
         val dt = VisualizerLevels.frameStep(now, lastFrame)
         lastFrame = now
         val awake = !dozing && ambientTarget == 0f
-        if (wanted() && awake && capture == null && now >= retryCaptureAt) startCapture(now)
+        // Not before the wake animation is over: opening the capture costs the audio server and SystemUI frames of it.
+        val waiting = wanted() && awake && (ambient > 0f || now < hearFrom)
+        if (wanted() && awake && !waiting) hear()
+        heard = when {
+            ambient == 1f || presence == 0f -> 0f
+            capture?.hearing == true -> min(1f, heard + dt / HEARD_MS)
+            awake && wanted() -> max(0f, heard - dt / HEARD_MS)
+            else -> heard
+        }
 
         val showAmbient = onAod && (ambient > 0f || ambientTarget == 1f)
-        val target = if (wanted() && (showAmbient || capture != null)) 1f else 0f
+        val target = if (wanted() && (showAmbient || onAod && waiting || capture != null)) 1f else 0f
         val still = dozing && !ambientAnimation.isRunning
         presence = if (still) target else VisualizerLevels.arrive(presence, target, dt)
         val duck = if (awake) steps.duck(now) else 0f
@@ -397,7 +349,7 @@ internal class VisualizerRing(
         if (presence > 0f) {
             val fromRadius = if (ambient > 0f && awakeRadius > 0f) awakeRadius else radius
             steps.apply(painter, now)
-            painter.draw(canvas, cx, cy, lerp(fromRadius, aodRadius, ambient), cx, levels, presence, minimal, ambient)
+            painter.draw(canvas, cx, cy, lerp(fromRadius, aodRadius, ambient), cx, levels, presence, minimal, ambient, heard)
         }
         // The charging ring has the icon: the unlock steps play round it as they do round the music.
         val stepsOnCharge = awake && !musicOwnsIcon && charge.ringShown
@@ -406,7 +358,7 @@ internal class VisualizerRing(
         val charging = charge.draw(canvas, cx, cy, radius, now, dt, music = musicOwnsIcon, burst = burst)
         if (stepsOnCharge) painter.drawSteps(canvas, cx, cy, radius, charge.ringRadius(radius))
         if (burnIn > 0f) canvas.restore()
-        val settled = presence == target && minimal == wantMinimal && capture == null && !moving && !steps.active(now) && !charging
+        val settled = presence == target && minimal == wantMinimal && capture == null && !waiting && !moving && !steps.active(now) && !charging
         if (!dozing && !settled) postInvalidateOnAnimation()
     }
 
@@ -465,10 +417,12 @@ internal class VisualizerRing(
 
         private const val ROOM = 3
         private const val WIDE_ROOM = 5
-        private const val STALE_MS = 1000L
         private const val AOD_MORPH_MS = 380L
-        private const val OUTPUT_MIX_SESSION = 0
+        private const val WAKE_MS = 700L
         private const val RECHECK_MS = 800L
+
+        /** How long the still outline takes to come alive once the music is heard. */
+        private const val HEARD_MS = 350f
         private const val ICON_SHARE = 0.62f
 
         /** Every setting of the visualizer and the charge starts with one of these. */

@@ -61,6 +61,8 @@ class FeatureHooksTest {
         override fun replaceResult(method: Method, transform: (thisObject: Any?, args: List<Any?>, result: Any?) -> Any?) {
             this.transform = transform
         }
+
+        override fun around(method: Method, body: (args: List<Any?>, proceed: (List<Any?>) -> Any?) -> Any?) = Unit
     }
 
     private object SilentLogger : Logger {

@@ -51,6 +51,10 @@ internal class PickerAlbumArtPreview(context: Context) : ScreenPreview(context, 
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
+        closers += NowPlayingArtControlsSetting.watch(context.contentResolver) {
+            player.largeControls = it
+            player.invalidate()
+        }
         closers += NowPlayingArtStyleSetting.observe(context.contentResolver) {
             val large = NowPlayingArtStyleSetting.get(context.contentResolver).largePlayer
             player.visibility = if (large) VISIBLE else GONE
@@ -97,8 +101,26 @@ internal class PickerAlbumArtPreview(context: Context) : ScreenPreview(context, 
         private val scrim = Paint(Paint.ANTI_ALIAS_FLAG)
         private val ink = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
         private val button = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = context.getColor(android.R.color.system_accent1_100) }
+        private val glyph = PlayPauseGlyph().apply {
+            setTint(context.getColor(android.R.color.system_accent1_900))
+            show(playing = true, animate = false)
+        }
+        private val previous = SkipGlyph(-1).apply { setTint(Color.WHITE) }
+        private val next = SkipGlyph(1).apply { setTint(Color.WHITE) }
+        private val buttonShape = Path()
+        private val radii = FloatArray(8)
         private val matrix = Matrix()
         private val pill = RectF()
+        private val track = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            style = Paint.Style.STROKE
+            strokeCap = Paint.Cap.ROUND
+            strokeWidth = 5f * density
+        }
+        private val wave = Path()
+
+        /** As [NowPlayingArtControlsSetting] has it: the large controls, or SystemUI's own. */
+        var largeControls = true
 
         override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
             val margin = MARGIN_DP * density
@@ -122,6 +144,7 @@ internal class PickerAlbumArtPreview(context: Context) : ScreenPreview(context, 
             canvas.drawPath(shape, scrim)
             val pad = PAD_DP * density
             val line = LINE_DP * density
+            if (largeControls) return drawLargeControls(canvas, pad, line)
             // The title and the artist, as two bars, the play button, and the seek bar's track.
             ink.alpha = 230
             pill.set(card.left + pad, card.bottom - pad * 4.2f, card.left + card.width() * 0.55f, card.bottom - pad * 4.2f + line)
@@ -134,6 +157,67 @@ internal class PickerAlbumArtPreview(context: Context) : ScreenPreview(context, 
             ink.alpha = 200
             pill.set(card.left + pad, card.bottom - pad * 1.4f, card.right - pad, card.bottom - pad * 1.4f + line * 0.4f)
             canvas.drawRoundRect(pill, line, line, ink)
+        }
+
+        /**
+         * The title and the artist with two actions beside them, a wavy seek bar, and the playing cookie between the
+         * halves of the split skip buttons.
+         */
+        private fun drawLargeControls(canvas: Canvas, pad: Float, line: Float) {
+            val middle = card.centerX()
+            val tier = LargePlayerLayout.TIERS.first()
+            val row = card.bottom - pad - tier.play / 2 * density
+            val seek = row - (tier.play / 2 + tier.seek / 2) * density
+            val title = seek - pad * 2f
+            ink.alpha = 230
+            pill.set(card.left + pad, title - line * 1.4f, card.left + card.width() * 0.5f, title - line * 0.2f)
+            canvas.drawRoundRect(pill, line, line, ink)
+            ink.alpha = 160
+            pill.set(card.left + pad, title + line * 0.4f, card.left + card.width() * 0.34f, title + line * 1.2f)
+            canvas.drawRoundRect(pill, line, line, ink)
+            for (i in 0..1) {
+                val x = card.right - pad - (24f + i * 52f) * density
+                ink.alpha = 51
+                canvas.drawCircle(x, title, 20f * density, ink)
+                ink.alpha = 220
+                canvas.drawCircle(x, title, 7f * density, ink)
+            }
+
+            val played = card.left + card.width() * 0.45f
+            wave.rewind()
+            var x = card.left + pad
+            wave.moveTo(x, seek)
+            while (x < played) {
+                x += 2f * density
+                wave.lineTo(x, seek + 3f * density * sin((x - card.left - pad) / (28f * density) * 2 * PI.toFloat()))
+            }
+            track.alpha = 255
+            canvas.drawPath(wave, track)
+            track.alpha = 77
+            canvas.drawLine(played + 10f * density, seek, card.right - pad, seek, track)
+            canvas.drawLine(played + 3f * density, seek - 10f * density, played + 3f * density, seek + 10f * density, track.apply { alpha = 255 })
+            ink.alpha = 255
+            canvas.drawCircle(card.right - pad, seek, 2f * density, ink)
+
+            val slots = LargePlayerLayout.row(card.width() / density - 2 * LargePlayerLayout.SIDE, tier, transport = true, extras = 0)
+            val left = card.left + LargePlayerLayout.SIDE * density
+            buttonShape.morphShape(
+                middle, row, 0f, 0f, tier.play / 2 * density, PlayerShapes.DEPTH, turn = 0f, at = 1f,
+            )
+            canvas.drawPath(buttonShape, button)
+            val half = (22f * density).toInt()
+            glyph.setBounds(middle.toInt() - half, row.toInt() - half, middle.toInt() + half, row.toInt() + half)
+            glyph.draw(canvas)
+            for ((slot, skip) in listOf(slots.previous!! to previous, slots.next!! to next)) {
+                val start = left + slot.left * density
+                pill.set(start + 4f * density, row - (tier.skip / 2 - 4f) * density, start + (slot.width - 4f) * density, row + (tier.skip / 2 - 4f) * density)
+                buttonShape.splitShape(pill, pill.height() / 2, 16f * density, skip === previous, radii)
+                ink.alpha = 51
+                canvas.drawPath(buttonShape, ink)
+                val size = (16f * density).toInt()
+                skip.setBounds(pill.centerX().toInt() - size, row.toInt() - size, pill.centerX().toInt() + size, row.toInt() + size)
+                skip.draw(canvas)
+            }
         }
     }
 

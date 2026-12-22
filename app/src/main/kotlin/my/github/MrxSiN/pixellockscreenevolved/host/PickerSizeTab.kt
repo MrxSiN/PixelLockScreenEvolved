@@ -1,15 +1,11 @@
 package my.github.MrxSiN.pixellockscreenevolved.host
 
-import android.animation.ValueAnimator
 import android.view.View
 import android.view.ViewGroup
 import android.widget.CompoundButton
 
-import kotlin.math.roundToInt
-
 import my.github.MrxSiN.pixellockscreenevolved.clock.ClockStyle
 import my.github.MrxSiN.pixellockscreenevolved.core.Logger
-import my.github.MrxSiN.pixellockscreenevolved.motion.ExpressiveSpring
 import my.github.MrxSiN.pixellockscreenevolved.motion.SystemMotion
 import my.github.MrxSiN.pixellockscreenevolved.host.ConstraintParams.constrain
 import my.github.MrxSiN.pixellockscreenevolved.host.ConstraintParams.validate
@@ -31,8 +27,10 @@ import my.github.MrxSiN.pixellockscreenevolved.host.ConstraintParams.validate
  * The height is recorded again whenever the rows shown change it, because the
  * picker animates its sheet to each tab's height, measured once, and holds the
  * tab's content to it. It is measured only when what the slot shows changes
- * ([invalidateHeight] for a change within a tab's rows): measured on every
- * layout of the window, it was measured on every frame the sheet animated.
+ * ([invalidateHeight] for a change within a tab's rows) or a tab's content comes
+ * or goes: measured on every layout of the window, it was measured on every
+ * frame the sheet animated. The Color tab's height is kept here too
+ * ([keepHeight]).
  *
  * When a tab of ours closes because Style or Color was chosen, the picker is
  * fading this slot out. Swapping its rows then, and recording the size rows'
@@ -49,6 +47,8 @@ internal class PickerSizeTab(
     /** Each of this module's tabs' rows, where it could be built. */
     private val tabRows: Map<ClockSheetTab, View>,
     private val largeSwitch: CompoundButton?,
+    /** The Color tab's content, or null where the sheet has none by that id. */
+    private val colorContent: View?,
     private val sliders: PickerSliderApi,
     private val previewed: () -> ClockStyle?,
     private val state: PickerClockState,
@@ -67,12 +67,10 @@ internal class PickerSizeTab(
     private var shown: ClockStyle? = null
     private var shownTab: ClockSheetTab? = null
     private var shownOnce = false
-    private var recordedHeight = -1
-    private var heightGlide: ValueAnimator? = null
-
-    /** What the slot was last measured showing, and its height then. */
+    /** What the slot was last measured showing, its height then, and the Color tab's. */
     private var measuredFor: Any? = null
     private var measuredHeight = 0
+    private var colorHeight = 0
 
     init {
         content.addView(rows, topParams())
@@ -81,8 +79,8 @@ internal class PickerSizeTab(
         state.onTabChanged { showFor(previewed()) }
         content.viewTreeObserver.addOnGlobalLayoutListener {
             showFor(previewed())
-            keepHeight()
             fadeInShownSlots()
+            keepHeight()
         }
         showFor(previewed())
     }
@@ -93,7 +91,7 @@ internal class PickerSizeTab(
         if (shownOnce && style === shown && open == shownTab) return
         // Left for another tab: the picker is fading the slot out; it is swapped once hidden (a later layout).
         if (shownOnce && style === shown && shownTab != null && open == null && content.isShown && !isSelected()) return
-        // Between the size rows and a tab of ours the picker keeps its Size tab, so it animates nothing itself.
+        // Between the size rows and a tab of ours the picker keeps its Size tab, so it fades nothing itself.
         val swapping = shownOnce && style === shown && content.isShown && !SystemMotion.isReduced
         val leaving = shownTab?.let(tabRows::get) ?: rows
         val coming = open?.let(tabRows::get) ?: rows
@@ -108,14 +106,14 @@ internal class PickerSizeTab(
         onStyle(style)
         // Recorded now, before the picker selects the slot and animates the sheet to it: recorded at the
         // next layout, the sheet first grew to the old rows' height and then snapped to the new one.
-        keepHeight(glide = swapping)
+        keepHeight()
         if (swapping && leaving !== coming) crossfade(leaving, coming)
     }
 
-    /** Measures the slot again, for a change within the rows it shows, and glides the sheet to its new height. */
+    /** Measures the slot again, for a change within the rows it shows; the picker animates its sheet there. */
     fun invalidateHeight() {
         measuredFor = null
-        keepHeight(glide = content.isShown && !SystemMotion.isReduced)
+        keepHeight()
     }
 
     /** Fades in each slot the picker has just shown, which it shows at full strength once the old one has faded. */
@@ -125,6 +123,7 @@ internal class PickerSizeTab(
             val slot = sheet.getChildAt(i)
             val shownNow = slot.visibility == View.VISIBLE
             val was = slotsShown.put(slot, shownNow)
+            if (was != shownNow) measuredFor = null
             if (was != false || !shownNow || !sheet.isShown || SystemMotion.isReduced) continue
             slot.animate().cancel()
             slot.alpha = 0f
@@ -137,8 +136,9 @@ internal class PickerSizeTab(
         leaving.animate().cancel()
         coming.animate().cancel()
         leaving.visibility = View.VISIBLE
-        leaving.alpha = 1f
-        leaving.animate().alpha(0f).setDuration(FADE_OUT_MS).withEndAction {
+        // A view's animator keeps the delay it was last given: rows that had faded in would wait before fading
+        // out, and the two sets of rows showed through each other.
+        leaving.animate().alpha(0f).setStartDelay(0).setDuration(FADE_OUT_MS).withEndAction {
             leaving.visibility = View.GONE
             leaving.alpha = 1f
         }.start()
@@ -155,56 +155,50 @@ internal class PickerSizeTab(
     }
 
     /**
-     * Records the slot's height for the rows now shown; with [glide], moves
-     * the recorded height there on the spatial spring, a frame at a time, so
-     * the sheet grows or shrinks with the rows rather than jumping.
+     * Records the slot's height for the rows now shown, once, at its final
+     * value, and the Color tab's where the picker holds it short. The picker
+     * starts a new animation of its sheet at every height written, leaving the
+     * ones before running, and shows and hides its tabs' content as it does:
+     * written a frame at a time, as this module once glided it, the sheet
+     * restarted its own animation on every frame and stuttered.
+     *
+     * The picker records Color's height from its content as laid out inside
+     * the sheet, and then stops listening: laid out while the sheet was still
+     * short, Color stayed cut off. It is measured here with nothing holding it
+     * in, and only ever raised ([sheetHeightsWith]).
+     *
+     * Compared with the picker's own values, not with what this last wrote: the
+     * picker measures its tabs again as it binds the sheet anew, and wrote the
+     * bare Large clock row's height over this one, which, never written back,
+     * left the Size and Position tabs squashed (owner's report).
      */
-    private fun keepHeight(glide: Boolean = false) {
-        if (!glide && heightGlide != null) return
+    private fun keepHeight() {
+        // A sheet bound anew leaves the old slot listening for tabs; it must not write over the new one's height.
+        if (!content.isAttachedToWindow) return
         // The slot has no width of its own until it is first shown; it is as wide as the sheet's content.
         val width = content.width.takeIf { it > 0 } ?: (content.parent as? View)?.width ?: 0
         if (width <= 0) return
         val measuring = Triple(width, shown, shownTab)
         if (measuring != measuredFor) {
-            content.measure(
-                View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
-                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
-            )
             measuredFor = measuring
-            measuredHeight = content.measuredHeight
+            measuredHeight = unheldHeight(content, width)
+            colorHeight = colorContent?.let { unheldHeight(it, width) } ?: 0
         }
-        val target = measuredHeight
-        val from = recordedHeight
-        heightGlide?.cancel()
-        heightGlide = null
-        if (!glide || from <= 0 || from == target) return record(target)
-        heightGlide = RESIZE.animator(
-            update = { seconds -> record((from + (target - from) * RESIZE.valueAt(seconds)).roundToInt()) },
-            end = {
-                if (heightGlide != null) {
-                    heightGlide = null
-                    record(target)
-                }
-            },
-        ).apply { start() }
-    }
-
-    /**
-     * Writes [height] into the picker's sheet heights, unless they already hold it. Compared with the
-     * picker's own value, not with what this last wrote: the picker measures its tabs again as it binds
-     * the sheet anew, and wrote the bare Large clock row's height over this one, which, never written
-     * back, left the Size and Position tabs squashed (owner's report).
-     */
-    private fun record(height: Int) {
-        recordedHeight = height
-        runCatching { sliders.recordSizeTabHeight(height) }
-            .onFailure { if (!heightFailureReported) logger.warn("Size tab height could not be recorded", it) }
+        runCatching { sliders.recordSheetHeights(measuredHeight, colorHeight) }
+            .onFailure { if (!heightFailureReported) logger.warn("The sheet's tab heights could not be recorded", it) }
             .onFailure { heightFailureReported = true }
     }
 
+    /** How tall [view] is at [width] with nothing holding its height in. */
+    private fun unheldHeight(view: View, width: Int): Int {
+        view.measure(
+            View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
+        )
+        return view.measuredHeight
+    }
+
     private companion object {
-        /** The picker's own sheet spring, as its tabs resize the sheet. */
-        val RESIZE = ExpressiveSpring.DEFAULT_SPATIAL
         const val FADE_OUT_MS = 100L
         const val FADE_IN_MS = 200L
     }

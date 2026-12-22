@@ -8,9 +8,36 @@
   the wallpaper's layers with the tilt on the home screen as well. A home
   screen with a photo of its own gets that photo's layers, found the same
   way as the lock screen's. No clock moves there.
+- Music visualizer: two new styles. **Bloom** layers soft scalloped shapes that
+  swell and turn with the bass, mids and treble; **Spectrum** is an analyser
+  with peaks that hold and fall.
+- Album art: the large player has **larger, expressive controls**. Play is a
+  scalloped shape that turns while music plays and becomes a wide pill when
+  paused; previous and next stand well apart from it, and a tap between them does
+  nothing. Like, shuffle and the rest moved up beside the title. Everything gives
+  under the finger and springs back, and presses made on the move count even if
+  the thumb slides a little. Turn **Large controls** off on the Album art page for
+  Android's own layout.
+- Waking from the always-on display with the large player and the visualizer is
+  calmer: the player opens at its right height, later changes of height glide,
+  and the visualizer flows from its still outline into the music instead of going
+  flat and springing up. Both also do less work while the screen wakes.
+
+### Changed
+
+- Music visualizer: Bloom takes the place of **Halo**. The colour that was called
+  Spectrum is now **Multicolor**.
 
 ### Fixed
 
+- Album art: **the large player could still reach the fingerprint sensor.** It now
+  follows the room above the lock icon as that changes.
+- Music visualizer: **it no longer depends on the microphone.** It hears what the
+  phone plays itself, so it also moves with Microphone access turned off.
+- Clock sheet: **switching between tabs stuttered**, and the Color tab was
+  sometimes cut off.
+- Clock page: the **Headline** clock's thumbnail was misdrawn, and could spill
+  over the tile beside it.
 - Depth effect: **Tilt motion made the lock screen and home screen drop frames**
   while swiping. The layers now stand still while the screen is touched and for
   a second after, move at about 60 frames a second, and take less of the GPU

@@ -15,6 +15,17 @@ import java.lang.reflect.Proxy
 internal const val SHEET_BINDING = "com.android.customization.picker.clock.ui.binder.ClockFloatingSheetBinder\$bind\$13\$1"
 
 /**
+ * The heights [current] holds for the sheet (Style, Color, Size, preset slider)
+ * with Size's at [size] and Color's raised to [color]; null where that changes
+ * nothing. Color's is only raised, as the picker's is only ever wrong by being
+ * short, and left unset until the picker has recorded one.
+ */
+internal fun sheetHeightsWith(current: List<Int?>, size: Int, color: Int): List<Int?>? {
+    val (style, colorNow, _, presetSlider) = current
+    return listOf(style, colorNow?.let { maxOf(it, color) }, size, presetSlider).takeIf { it != current }
+}
+
+/**
  * Wallpaper & style's clock sheet and its Material slider, reached through the
  * picker's class loader.
  *
@@ -78,19 +89,16 @@ internal class PickerSliderApi(classLoader: ClassLoader) {
     private val shapeSetFillColor = shapeDrawableType.getMethod("setFillColor", ColorStateList::class.java)
 
     /**
-     * Records the size tab's content as [height] tall in the sheet heights the
-     * picker animates its sheet to, unless it already is.
+     * Records the Size tab's content as [size] tall, and the Color tab's as at
+     * least [color], in the sheet heights the picker animates its sheet to,
+     * in one write, unless they already are.
      */
-    fun recordSizeTabHeight(height: Int) {
+    fun recordSheetHeights(size: Int, color: Int) {
         val flow = sheetHeights.get(null) ?: return
         val getValue = flow.javaClass.getMethod("getValue")
         val current = getValue.invoke(flow) ?: return
         val values = heightFields.map { it.get(current) as Int? }
-        if (values[SIZE_HEIGHT] == height) return
-
-        val updated = heightsConstructor.newInstance(
-            *values.mapIndexed { index, value -> if (index == SIZE_HEIGHT) height else value }.toTypedArray(),
-        )
+        val updated = heightsConstructor.newInstance(*(sheetHeightsWith(values, size, color) ?: return).toTypedArray())
         flow.javaClass.getMethod("updateState", Any::class.java, Any::class.java).invoke(flow, null, updated)
     }
 
@@ -169,8 +177,6 @@ internal class PickerSliderApi(classLoader: ClassLoader) {
 
     private companion object {
         const val SHEET_BINDER = "com.android.customization.picker.clock.ui.binder.ClockFloatingSheetBinder"
-
-        const val SIZE_HEIGHT = 2
 
         /** `BaseSlider.TICK_VISIBILITY_HIDDEN`. */
         const val TICKS_HIDDEN = 2
