@@ -7,8 +7,10 @@ import android.content.Context
 import android.content.res.ColorStateList
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.ColorFilter
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.PixelFormat
 import android.graphics.RectF
 import android.graphics.Typeface
 import android.graphics.drawable.Animatable
@@ -92,6 +94,11 @@ internal class LargePlayerControlsView(context: Context, private val onFault: (T
     private var transport = true
     private var blocked = false
     private var playing = false
+    private var playIcon: Any? = null
+    private val glyph = PlayPauseGlyph()
+
+    /** Whether the play button's picture is SystemUI's own play or pause, not one an app brought, such as a stop. */
+    private var standard = false
     private val spinner by lazy(LazyThreadSafetyMode.NONE) { ProgressBar(context).indeterminateDrawable }
 
     init {
@@ -114,7 +121,13 @@ internal class LargePlayerControlsView(context: Context, private val onFault: (T
         previous.show(model.previous, FILL_TONAL, Color.WHITE)
         next.show(model.next, FILL_TONAL, Color.WHITE)
         val button = model.play
-        play.show(button, model.primary, model.onPrimary, if (model.buffering) spinner else null)
+        if (button != null && button.icon != playIcon) {
+            playIcon = button.icon
+            // SystemUI's are animated vectors, which stay on their first frame, the other picture, in a plain view.
+            standard = button.drawable(context) is Animatable
+        }
+        play.show(button, model.primary, model.onPrimary, if (model.buffering) spinner else glyph.takeIf { standard })
+        glyph.show(model.playing, animate = play.isShown)
         if (playing != model.playing) {
             playing = model.playing
             play.round(playCorner(), animate = true)
@@ -261,8 +274,8 @@ internal class LargePlayerControlsView(context: Context, private val onFault: (T
     }
 
     private companion object {
-        const val PLAY_ICON = 32f
-        const val SKIP_ICON = 28f
+        const val PLAY_ICON = 40f
+        const val SKIP_ICON = 24f
         const val EXTRA_ICON = 24f
         const val EXTRA_HEIGHT = 48f
         const val SQUIRCLE = 0.3f
@@ -272,6 +285,75 @@ internal class LargePlayerControlsView(context: Context, private val onFault: (T
         const val RIPPLE = 0x40FFFFFF
         val SPRING = ExpressiveSpring.FAST_SPATIAL
         val SPRING_CURVE = TimeInterpolator { SPRING.valueAt(it * SPRING.settleMillis / 1000f) }
+    }
+}
+
+/** Material's rounded play triangle, which parts into the two bars of pause. */
+internal class PlayPauseGlyph : Drawable() {
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL_AND_STROKE
+        strokeJoin = Paint.Join.ROUND
+    }
+    private val path = Path()
+    private var playing = false
+    private var pause = 0f
+    private var morph: ValueAnimator? = null
+
+    fun show(playing: Boolean, animate: Boolean) {
+        if (this.playing == playing) return
+        this.playing = playing
+        morph?.cancel()
+        val to = if (playing) 1f else 0f
+        if (!animate) return stand(to)
+        morph = ValueAnimator.ofFloat(pause, to).apply {
+            duration = MORPH_MS
+            addUpdateListener { stand(it.animatedValue as Float) }
+            start()
+        }
+    }
+
+    private fun stand(at: Float) {
+        pause = at
+        invalidateSelf()
+    }
+
+    override fun draw(canvas: Canvas) {
+        val unit = bounds.width() / GRID
+        paint.strokeWidth = 2f * unit
+        path.rewind()
+        for (half in 0 until PLAY.size / HALF) {
+            for (i in 0 until HALF step 2) {
+                val at = half * HALF + i
+                val x = bounds.left + unit * (PLAY[at] + (PAUSE[at] - PLAY[at]) * pause)
+                val y = bounds.top + unit * (PLAY[at + 1] + (PAUSE[at + 1] - PLAY[at + 1]) * pause)
+                if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+            }
+            path.close()
+        }
+        canvas.drawPath(path, paint)
+    }
+
+    override fun setTint(tint: Int) {
+        paint.color = tint
+        invalidateSelf()
+    }
+
+    override fun getIntrinsicWidth(): Int = GRID.toInt()
+    override fun getIntrinsicHeight(): Int = GRID.toInt()
+    override fun setAlpha(alpha: Int) = Unit
+    override fun setColorFilter(filter: ColorFilter?) = Unit
+
+    @Deprecated("Deprecated in Java")
+    override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
+
+    private companion object {
+        const val MORPH_MS = 200L
+
+        /** Both pictures on a 24 grid, as two four-cornered halves, x then y. */
+        const val GRID = 24f
+        const val HALF = 8
+        val PLAY = floatArrayOf(8f, 5.5f, 13.5f, 8.75f, 13.5f, 15.25f, 8f, 18.5f, 13.5f, 8.75f, 19f, 12f, 19f, 12f, 13.5f, 15.25f)
+        val PAUSE = floatArrayOf(7f, 6f, 9.5f, 6f, 9.5f, 18f, 7f, 18f, 14.5f, 6f, 17f, 6f, 17f, 18f, 14.5f, 18f)
     }
 }
 

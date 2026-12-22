@@ -126,7 +126,6 @@ internal class LockScreenLargePlayer(private val hooks: Hooks, private val logge
         private val function1 = classLoader.hostClass(FUNCTION1)
         private val positioned: Method = classLoader.hostClass(POSITIONED_KT).getMethod("onGloballyPositioned", modifierType, function1)
         private val coordinatesType = classLoader.hostClass(COORDINATES)
-        private val isAttached = coordinatesType.getMethod("isAttached")
         private val boundsInWindow: Method = classLoader.hostClass(COORDINATES_KT)
             .getMethod("boundsInWindow", coordinatesType, Boolean::class.javaPrimitiveType)
         private val rectTop = classLoader.hostClass(RECT).getField("top")
@@ -165,10 +164,11 @@ internal class LockScreenLargePlayer(private val hooks: Hooks, private val logge
         private fun measure() {
             due = false
             runCatching {
-                val coordinates = card?.get()?.takeIf { isAttached.invoke(it) == true } ?: return
+                val coordinates = card?.get() ?: return
                 val found = icon() ?: return
                 // Dozing, the card and the icon stand elsewhere than on the lit lock screen.
                 if (found.display?.state != Display.STATE_ON) return
+                // Throws for a card no longer laid out, which leaves the room as last believed.
                 val top = rectTop.getFloat(boundsInWindow.invoke(null, coordinates, false))
                 found.getLocationInWindow(where)
                 val again = measured.read((where[1] - top) / found.resources.displayMetrics.density - GAP_DP)
