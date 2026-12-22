@@ -8,7 +8,9 @@ import android.media.AudioRecord
 import android.os.Process
 import android.os.SystemClock
 
-import java.util.concurrent.Executors
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
 
 import kotlin.math.PI
 import kotlin.math.cos
@@ -164,7 +166,8 @@ internal class PlaybackCapture(private val context: Context, bandCount: Int, @Vo
         /** A player that never says what it plays counts as media, as the system counts it. */
         val USAGES = intArrayOf(AudioAttributes.USAGE_MEDIA, AudioAttributes.USAGE_UNKNOWN, AudioAttributes.USAGE_GAME)
 
-        val THREAD = Executors.newSingleThreadExecutor { Thread(it, "PixelLockScreenEvolved-music").apply { isDaemon = true } }
+        /** One thread, gone soon after the last capture, so a hot reload leaves none holding the old code. */
+        val THREAD = ThreadPoolExecutor(0, 1, 5, TimeUnit.SECONDS, LinkedBlockingQueue()) { Thread(it, "PixelLockScreenEvolved-music").apply { isDaemon = true } }
     }
 }
 
