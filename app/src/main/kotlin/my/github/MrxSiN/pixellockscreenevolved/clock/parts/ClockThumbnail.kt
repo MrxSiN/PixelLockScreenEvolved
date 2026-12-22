@@ -94,9 +94,7 @@ class ClockThumbnail(
 
         /**
          * Writes [lines] in [cut], stacked and centred in [box], as large as
-         * [heightShare] of its height and [widthShare] of its width allow; each
-         * line's horizontal place within the block comes from [align], -1 start,
-         * 0 centre, 1 end.
+         * [heightShare] of its height and [widthShare] of its width allow.
          */
         fun stacked(
             canvas: Canvas,
@@ -106,7 +104,6 @@ class ClockThumbnail(
             lines: List<String>,
             heightShare: Float = 0.7f,
             widthShare: Float = 0.8f,
-            align: (index: Int) -> Int = { 0 },
             lineGap: Float = 0.08f,
         ) {
             paint.fontVariationSettings = cut.settings
@@ -117,14 +114,46 @@ class ClockThumbnail(
             val totalPerSize = lineHeight * (lines.size + lineGap * (lines.size - 1))
             paint.textSize = minOf(box.height() * heightShare / totalPerSize, box.width() * widthShare / widest)
             val step = lineHeight * paint.textSize * (1f + lineGap)
-            val blockWidth = widest * paint.textSize
-            val blockLeft = box.exactCenterX() - blockWidth / 2
             var top = box.exactCenterY() - lineHeight * paint.textSize * (lines.size + lineGap * (lines.size - 1)) / 2
-            lines.forEachIndexed { index, line ->
-                val width = paint.measureText(line)
-                val left = blockLeft + (blockWidth - width) * (align(index) + 1) / 2f
+            lines.forEach { line ->
+                val left = box.exactCenterX() - paint.measureText(line) / 2
                 canvas.drawText(line, left, top - digits.top / PROBE * paint.textSize, paint)
                 top += step
+            }
+        }
+
+        /**
+         * Writes [lines] in [cut] as one block centred in [box], each line at
+         * the text size that runs it across the block's whole width, [lineGap]
+         * of that width between them, as large as [heightShare] of the box's
+         * height and [widthShare] of its width allow. Each line is placed by
+         * the bounds of its own glyphs: letters and a slash stand taller or
+         * lower than figures.
+         */
+        fun justified(
+            canvas: Canvas,
+            box: Rect,
+            paint: Paint,
+            cut: FlexCut,
+            lines: List<String>,
+            heightShare: Float,
+            widthShare: Float,
+            lineGap: Float,
+        ) {
+            paint.fontVariationSettings = cut.settings
+            paint.textSize = PROBE
+            val inks = lines.map { line -> Rect().also { paint.getTextBounds(line, 0, line.length, it) } }
+            // How tall the block is for each pixel of its width.
+            var tall = lineGap * (lines.size - 1)
+            inks.forEach { tall += it.height().toFloat() / it.width() }
+            val width = minOf(box.width() * widthShare, box.height() * heightShare / tall)
+            val left = box.exactCenterX() - width / 2
+            var top = box.exactCenterY() - width * tall / 2
+            lines.zip(inks).forEach { (line, ink) ->
+                val scale = width / ink.width()
+                paint.textSize = PROBE * scale
+                canvas.drawText(line, left - ink.left * scale, top - ink.top * scale, paint)
+                top += ink.height() * scale + width * lineGap
             }
         }
 

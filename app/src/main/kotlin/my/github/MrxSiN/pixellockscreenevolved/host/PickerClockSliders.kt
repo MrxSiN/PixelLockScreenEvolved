@@ -110,6 +110,7 @@ internal class PickerClockSliders(
                 state.chooseSizeAdaptive(checked)
             }
         }
+        val colorContent = sheet.findViewById<View>(id(sheet, "clock_floating_sheet_color_content"))
         var steps = 0
         val onStyle = { style: ClockStyle? ->
             sheetTabs?.isAvailable = style != null
@@ -127,7 +128,7 @@ internal class PickerClockSliders(
             position?.view?.let { put(ClockSheetTab.POSITION, it) }
             type?.view?.let { put(ClockSheetTab.CUSTOM, it) }
         }
-        val slot = PickerSizeTab(sizeContent, rows, tabRows, largeSwitch, sliders, previewed, state, { sheetTabs?.isSizeSelected ?: true }, onStyle, logger)
+        val slot = PickerSizeTab(sizeContent, rows, tabRows, largeSwitch, colorContent, sliders, previewed, state, { sheetTabs?.isSizeSelected ?: true }, onStyle, logger)
         position?.onResized = slot::invalidateHeight
     }
 
