@@ -35,13 +35,17 @@ internal enum class VisualizerLayout(val value: Int, val title: String, val desc
 internal enum class VisualizerStyle(val value: Int, val title: String, val description: String) {
     BARS(0, "Bars", "A bar for each band, rising with it"),
     WAVE(1, "Wave", "One line that ripples with the music"),
-    HALO(2, "Halo", "A soft glow that swells with the beat"),
+    BLOOM(2, "Bloom", "Layered shapes that swell and turn with the music"),
+    SPECTRUM(3, "Spectrum", "Stacked columns with peaks that hold and fall"),
     ;
 
     companion object {
         val setting = SecureIntSetting("pixel_lock_screen_evolved_visualizer_style", BARS.value)
 
-        fun get(resolver: ContentResolver): VisualizerStyle = entries.firstOrNull { it.value == setting.get(resolver) } ?: BARS
+        /** The style stored as [value]; bars for one this version does not know. */
+        fun of(value: Int): VisualizerStyle = entries.firstOrNull { it.value == value } ?: BARS
+
+        fun get(resolver: ContentResolver): VisualizerStyle = of(setting.get(resolver))
 
         fun put(resolver: ContentResolver, style: VisualizerStyle) = setting.put(resolver, style.value)
 
@@ -53,7 +57,7 @@ internal enum class VisualizerStyle(val value: Int, val title: String, val descr
 internal enum class VisualizerColor(val value: Int, val title: String, val description: String) {
     WALLPAPER(0, "Wallpaper", "Your wallpaper's accent colour"),
     WHITE(1, "White", "Plain white, as the lock icon"),
-    SPECTRUM(2, "Spectrum", "Your wallpaper's colours, one into the next"),
+    MULTICOLOR(2, "Multicolor", "Your wallpaper's colours, one into the next"),
     ;
 
     companion object {

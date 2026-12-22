@@ -8,7 +8,7 @@ import android.view.ViewGroup
  * The Music visualizer page, opened from the Visualizer page ([PickerLockIconPage]), under a pinned live preview ([PickerVisualizerPreview]) that stays in
  * view as the page scrolls, so each change shows without scrolling back: the switch ([VisualizerSetting]), then,
  * while it is on, where it runs ([VisualizerLayout]), how it draws ([VisualizerStyle]) and its shape beside that
- * (size, thickness and, where the style draws apart lines, spacing), its colour ([VisualizerColor]), how it responds
+ * (size and, where the style has them, thickness and spacing), its colour ([VisualizerColor]), how it responds
  * to the music (sensitivity and smoothing: [VisualizerStep]), and the lock icon's display ([VisualizerMinimalIcon],
  * [VisualizerAodSetting]). Each group of sliders is one card, as the picker groups its rows. The preview and SystemUI
  * both follow each change at once.
@@ -89,10 +89,10 @@ internal class PickerVisualizerPage(private val rows: PickerRows) {
             icon.shown = shown == View.VISIBLE
             shape.shown = shown == View.VISIBLE
             response.shown = shown == View.VISIBLE
-            // Spacing parts the bars, and a horizontal halo's lines; the other styles draw nothing apart.
+            // Bloom's filled shapes have no line to thicken; the wave is one line, with nothing to set apart.
             val style = VisualizerStyle.get(resolver)
-            val spaced = style == VisualizerStyle.BARS || (style == VisualizerStyle.HALO && VisualizerLayout.get(resolver) == VisualizerLayout.HORIZONTAL)
-            shapeSliders.getValue(VisualizerStep.SPACING).visibility = if (spaced) View.VISIBLE else View.GONE
+            shapeSliders.getValue(VisualizerStep.THICKNESS).visibility = if (style != VisualizerStyle.BLOOM) View.VISIBLE else View.GONE
+            shapeSliders.getValue(VisualizerStep.SPACING).visibility = if (style != VisualizerStyle.WAVE) View.VISIBLE else View.GONE
             rows.shape(shapeSliders.values.first().parent as ViewGroup)
             preview.read(resolver)
         }
