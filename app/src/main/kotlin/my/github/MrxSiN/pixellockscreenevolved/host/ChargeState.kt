@@ -229,8 +229,14 @@ internal object ChargeText {
             usb.mode?.takeIf { usbShown && usb.carriesData },
             usb.mbps?.takeIf { usbShown && usb.carriesData }?.let(::speed),
             "Powering accessory".takeIf { usbShown && usb.powerOut },
-        ).joinToString(" · ").ifEmpty { null }
+        ).joinToString(SEPARATOR).ifEmpty { null }
     }
+
+    /** [line] as it may wrap on a narrow screen: between its figures, never inside one ("1.7 A"). */
+    fun wrappable(line: String): String = line.split(SEPARATOR).joinToString(SEPARATOR) { it.replace(' ', NO_BREAK) }
+
+    private const val SEPARATOR = " · "
+    private const val NO_BREAK = '\u00A0'
 
     /** "18 W", "7.5 W"; nothing below half a watt, where the battery reports no useful figure. */
     fun watts(watts: Float): String? = when {

@@ -136,6 +136,11 @@ class ChargeStateTest {
     }
 
     @Test
+    fun theLineWrapsBetweenItsFiguresOnly() {
+        assertEquals("18\u00A0W\u00A0now · 4.5\u00A0A", ChargeText.wrappable("18 W now · 4.5 A"))
+    }
+
+    @Test
     fun thePeakCountsOnceSettledAndEndsWithThePlug() {
         val peak = ChargePeak(20_000)
         assertEquals(0f, peak.of(state(plugged = 0), 1_000).peakWatts, 0f)
