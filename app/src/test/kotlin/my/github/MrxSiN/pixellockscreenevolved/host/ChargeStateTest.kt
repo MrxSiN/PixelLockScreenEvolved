@@ -123,7 +123,36 @@ class ChargeStateTest {
         assertEquals(turn * 0.1f - 2 * gap, ChargeArcs.of(0.9f, 0.8f, gap).reserveSweep, 1e-5f)
     }
 
+    @Test
+    fun peakAndChargerStandBesideThePowerNow() {
+        val three = setOf(ChargeDetail.POWER, ChargeDetail.PEAK, ChargeDetail.CHARGER)
+        val s = state().copy(peakWatts = 22.4f)
+        assertEquals("18 W now · 22 W peak · 27 W charger", ChargeText.line(s, UsbLink.NONE, three))
+        assertEquals("22 W peak", ChargeText.line(s, UsbLink.NONE, setOf(ChargeDetail.PEAK)))
+        assertEquals("27 W charger", ChargeText.line(s, UsbLink.NONE, setOf(ChargeDetail.CHARGER)))
+        // No peak yet, and a charger that does not tell its voltage: the power now alone, as before.
+        assertEquals("18 W", ChargeText.line(state(maxVoltageUv = 0), UsbLink.NONE, three))
+        assertNull(ChargeText.line(s.copy(charging = false), UsbLink.NONE, three))
+    }
+
+    @Test
+    fun thePeakCountsOnceSettledAndEndsWithThePlug() {
+        val peak = ChargePeak(20_000)
+        assertEquals(0f, peak.of(state(plugged = 0), 1_000).peakWatts, 0f)
+        // Left over from before the plug-in.
+        assertEquals(0f, peak.of(state(), 5_000).peakWatts, 0f)
+        assertEquals(8f, peak.of(state(currentUa = 2_000_000), 21_000).peakWatts, 1e-3f)
+        assertEquals(18f, peak.of(state(), 22_000).peakWatts, 1e-3f)
+        assertEquals(18f, peak.of(state(currentUa = 2_000_000), 23_000).peakWatts, 1e-3f)
+        // The charger's rating, with no current reading, is no peak.
+        assertEquals(18f, peak.of(state(currentUa = 0), 24_000).peakWatts, 1e-3f)
+        assertEquals(0f, peak.of(state(plugged = 0), 25_000).peakWatts, 0f)
+        // Already plugged in when first read: counts at once.
+        assertEquals(18f, ChargePeak(20_000).of(state(), 0).peakWatts, 1e-3f)
+    }
+
     private companion object {
-        val ALL = ChargeDetail.entries.toSet()
+        /** Those on by default. */
+        val ALL = ChargeDetail.entries.toSet() - ChargeDetail.PEAK - ChargeDetail.CHARGER
     }
 }

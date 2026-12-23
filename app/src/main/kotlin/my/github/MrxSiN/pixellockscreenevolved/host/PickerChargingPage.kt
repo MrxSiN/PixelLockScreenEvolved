@@ -6,7 +6,7 @@ import android.content.ContentResolver
  * The Charging effects page, opened from the Visualizer page ([PickerLockIconPage]), under a pinned live preview ([PickerChargingPreview]) of the lock screen
  * or, as chosen beside it, the always-on display: the switch ([ChargingEffectsSetting]), then, while it is on, whether
  * the always-on display shows the ring too ([ChargingAodSetting]) and whether a line above SystemUI's charging line
- * tells details ([ChargingDetailsSetting]), and which ([ChargeDetail]): power, current, battery temperature and the
+ * tells details ([ChargingDetailsSetting]), and which ([ChargeDetail]): power now, its peak, the charger's limit, current, battery temperature and the
  * USB connection, each its own switch, greyed while the line is off. Kept to these on purpose: the look follows the
  * music visualizer's colour.
  */
