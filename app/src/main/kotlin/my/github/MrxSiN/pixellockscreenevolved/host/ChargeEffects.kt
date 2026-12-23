@@ -111,7 +111,7 @@ internal class ChargeEffects(
     private fun say(line: String?) {
         if (line == said) return
         said = line
-        words(line)
+        words(line?.let(ChargeText::wrappable))
     }
 
     private fun keepLive() {

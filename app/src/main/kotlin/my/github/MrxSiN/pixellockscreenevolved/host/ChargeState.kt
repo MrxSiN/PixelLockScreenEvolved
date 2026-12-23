@@ -59,7 +59,8 @@ internal enum class ChargePolicy {
  * [watts] is what flows in now where the battery reports its current, else what the charger offers, to a tenth
  * of a watt, so a reading that has not really changed compares equal and draws nothing new; [amps] the
  * current into the battery, to a tenth of an amp (0 where unknown); [celsius] the battery's temperature, where known;
- * [policy] Pixel's battery protection, and [cap] the level it lets the battery reach (1 where none).
+ * [peakWatts] the most that flowed in since plugging in ([ChargePeak]) and [chargerWatts] the most the charger agreed
+ * to supply, both 0 where unknown; [policy] Pixel's battery protection, and [cap] the level it lets the battery reach (1 where none).
  */
 internal data class ChargeState(
     val plugged: Boolean,
@@ -71,6 +72,8 @@ internal data class ChargeState(
     val amps: Float = 0f,
     val celsius: Int? = null,
     val policy: ChargePolicy = ChargePolicy.NONE,
+    val peakWatts: Float = 0f,
+    val chargerWatts: Float = 0f,
 ) {
     val cap: Float get() = if (policy == ChargePolicy.NONE) 1f else LIMIT
 
@@ -114,6 +117,8 @@ internal data class ChargeState(
                 amps = if (live > 0f) tenths(abs(currentUa) / 1e6f) else 0f,
                 celsius = if (temperatureTenths == UNKNOWN) null else (temperatureTenths / 10f).roundToInt(),
                 policy = policy,
+                // Only with a voltage of its own: the assumed 5 V is good enough for a wave, not for a figure.
+                chargerWatts = if (maxVoltageUv > 0) tenths(rated) else 0f,
             )
         }
 
@@ -137,6 +142,33 @@ internal data class ChargeState(
         private const val HEALTH_FAILURE = 6
         private const val HEALTH_COLD = 7
         private const val DEFAULT_VOLTAGE_UV = 5_000_000
+    }
+}
+
+/**
+ * The most power that flowed into the battery since plugging in, from the readings taken: every second on an awake
+ * lock screen, else with the battery broadcasts. The first [settleMs] after a plug-in are left out, as the average
+ * current still holds what the phone was using, with a sign that differs between devices.
+ */
+internal class ChargePeak(private val settleMs: Long) {
+    private var peak = 0f
+    private var countsFrom = 0L
+
+    /** [state], read at [now] (ms), with the peak so far. */
+    fun of(state: ChargeState, now: Long): ChargeState {
+        if (!state.plugged) {
+            peak = 0f
+            countsFrom = now + settleMs
+            return state
+        }
+        // With no current reading, the watts are the charger's rating.
+        if (state.charging && state.amps > 0f && now >= countsFrom) peak = maxOf(peak, state.watts)
+        return state.copy(peakWatts = peak)
+    }
+
+    fun clear() {
+        peak = 0f
+        countsFrom = 0L
     }
 }
 
@@ -176,24 +208,35 @@ internal object ChargeText {
     /**
      * A warning from the USB port, always; nothing beside the battery's own warnings; otherwise those of the power
      * and current flowing in, the battery's temperature and what the USB link carries that are among [details];
-     * null where there is nothing SystemUI does not say. Only the power that flows now: the charger's rating is not shown, as what it
-     * reports is not what it delivers.
+     * null where there is nothing SystemUI does not say. The power that flows now stands alone, or says "now" beside
+     * its peak or the charger's rating; the rating says whose it is, as it is a limit and not what flows.
      */
     fun line(state: ChargeState, usb: UsbLink, details: Set<ChargeDetail>): String? {
         if (!state.plugged) return null
         // SystemUI tells the battery's own warnings; the port's it does not.
         state.warning?.let { return if (it.fromPort) it.text else null }
         val usbShown = ChargeDetail.USB in details
+        val peak = watts(state.peakWatts)?.takeIf { ChargeDetail.PEAK in details && state.charging }?.let { "$it peak" }
+        val charger = watts(state.chargerWatts)?.takeIf { ChargeDetail.CHARGER in details && state.charging }?.let { "$it charger" }
         return listOfNotNull(
             // Measured power only: with no current reading, [ChargeState.watts] is the charger's rating.
-            watts(state.watts).takeIf { ChargeDetail.POWER in details && state.charging && state.amps > 0f },
+            watts(state.watts).takeIf { ChargeDetail.POWER in details && state.charging && state.amps > 0f }
+                ?.let { if (peak != null || charger != null) "$it now" else it },
+            peak,
+            charger,
             amps(state.amps).takeIf { ChargeDetail.CURRENT in details && state.charging },
             state.celsius?.takeIf { ChargeDetail.TEMPERATURE in details }?.let { "$it °C" },
             usb.mode?.takeIf { usbShown && usb.carriesData },
             usb.mbps?.takeIf { usbShown && usb.carriesData }?.let(::speed),
             "Powering accessory".takeIf { usbShown && usb.powerOut },
-        ).joinToString(" · ").ifEmpty { null }
+        ).joinToString(SEPARATOR).ifEmpty { null }
     }
+
+    /** [line] as it may wrap on a narrow screen: between its figures, never inside one ("1.7 A"). */
+    fun wrappable(line: String): String = line.split(SEPARATOR).joinToString(SEPARATOR) { it.replace(' ', NO_BREAK) }
+
+    private const val SEPARATOR = " · "
+    private const val NO_BREAK = '\u00A0'
 
     /** "18 W", "7.5 W"; nothing below half a watt, where the battery reports no useful figure. */
     fun watts(watts: Float): String? = when {

@@ -68,8 +68,8 @@ shown: Android has no source for it.
 SystemUI's own charging line, on the lock screen and the always-on display,
 already says the percentage, how fast and the time to full, and the battery's
 own warnings. One more line, just above it, says only what it does not: the
-power flowing in now (not the charger's rating, which is not what it
-delivers), the current, the battery's temperature, the USB mode and negotiated speed, and the
+power flowing in now, and where turned on its peak since plugging in and the
+charger's limit (labelled "charger", as it is not what it delivers), the current, the battery's temperature, the USB mode and negotiated speed, and the
 port's own warnings (liquid or debris, an unreliable cable, a charger limiting
 power). Battery warnings
 only tint the ring.
