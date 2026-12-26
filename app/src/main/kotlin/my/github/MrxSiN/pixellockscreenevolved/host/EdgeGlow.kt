@@ -59,6 +59,9 @@ internal class EdgeGlow(context: Context, private val corner: () -> Float) : Fra
     private var progress = 1f
     var onEnd: () -> Unit = {}
 
+    /** The longest a pulse plays, in ms. */
+    val lasts: Long get() = PULSE_MS
+
     init {
         addView(glow, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         addView(line, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
@@ -82,6 +85,13 @@ internal class EdgeGlow(context: Context, private val corner: () -> Float) : Fra
         animator.start()
     }
 
+    /** Takes the light away at once. */
+    fun stop() {
+        removeCallbacks(finishing)
+        animator.cancel()
+        finish()
+    }
+
     private fun finish() {
         visibility = GONE
         onEnd()
@@ -93,8 +103,8 @@ internal class EdgeGlow(context: Context, private val corner: () -> Float) : Fra
     }
 
     override fun onDetachedFromWindow() {
-        animator.cancel()
-        removeCallbacks(finishing)
+        // Heard here too: a hot reload takes the window away in the middle of a pulse.
+        stop()
         super.onDetachedFromWindow()
     }
 

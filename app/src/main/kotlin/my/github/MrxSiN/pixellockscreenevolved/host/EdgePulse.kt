@@ -1,5 +1,6 @@
 package my.github.MrxSiN.pixellockscreenevolved.host
 
+import android.app.KeyguardManager
 import android.app.Notification
 import android.app.NotificationManager
 import android.content.Context
@@ -10,7 +11,9 @@ import android.os.PowerManager
 import android.os.SystemClock
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
+import android.view.Display
 import android.view.RoundedCorner
+import android.view.View
 import android.view.WindowManager
 
 import my.github.MrxSiN.pixellockscreenevolved.core.Logger
@@ -21,14 +24,15 @@ import my.github.MrxSiN.pixellockscreenevolved.hook.Hooks
 internal object EdgePulseSetting : SecureSwitch("pixel_lock_screen_evolved_edge_pulse")
 
 /**
- * Lights the screen's edge in Material colours ([EdgeGlow]) as a notification that would alert arrives while the
- * screen is on, over everything, the lock screen and apps alike. Heard from SystemUI's own notification listener
+ * Lights the screen's edge in Material colours ([EdgeGlow]) as a notification that would alert arrives on the lock
+ * screen or the always-on display ([onLockScreen]), never over apps or the home screen. Heard from SystemUI's own notification listener
  * (`NotificationListener.onNotificationPosted`); the light is a window of its own that touches cannot reach, made on
  * the first pulse and kept, its root gone (its surface hidden) between pulses.
  *
  * Not every post lights it ([shouldPulse]): not ongoing or foreground service ones, not silent or minimised ones,
  * not those Do Not Disturb holds back, not an update that asks to alert only once, not the half of a group that
- * does not alert; and not more than one each [GAP_MS]. Never on the always-on display.
+ * does not alert; and not more than one each [GAP_MS]. On the always-on display a wake lock keeps the CPU up for
+ * the one pulse; an unlock stops a pulse as it plays.
  *
  * Each post costs near nothing while it is off: the setting is followed into [on] and read on SystemUI's binder
  * thread first; only a post that would alert reaches the main thread.
@@ -46,9 +50,17 @@ internal class EdgePulse(private val hooks: Hooks, private val logger: Logger, p
     }
     private var lastAt = -GAP_MS
     private var context: Context? = null
+    private var shade: View? = null
     private var power: PowerManager? = null
+    private var keyguard: KeyguardManager? = null
+    private var wake: PowerManager.WakeLock? = null
     private var glow: EdgeGlow? = null
     private var tries = 0
+
+    /** Followed only while a pulse plays. */
+    private val unlocked = KeyguardManager.KeyguardLockedStateListener { locked ->
+        if (!locked) runCatching { glow?.stop() }.onFailure(onFault)
+    }
 
     /** Finds the shade's window, whose context SystemUI's listener lacks, and follows the setting from it. */
     private val adopt = object : Runnable {
@@ -59,9 +71,12 @@ internal class EdgePulse(private val hooks: Hooks, private val logger: Logger, p
                     if (++tries < MAX_TRIES) main.postDelayed(this, RETRY_MS)
                     return
                 }
+                this@EdgePulse.shade = shade
                 val found = shade.context
                 context = found
                 power = found.getSystemService(PowerManager::class.java)
+                keyguard = found.getSystemService(KeyguardManager::class.java)
+                wake = power?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, WAKE_TAG)?.apply { setReferenceCounted(false) }
                 removeStale()
                 EdgePulseSetting.watch(found.contentResolver) { on = it }
             }.onFailure(onFault)
@@ -96,10 +111,17 @@ internal class EdgePulse(private val hooks: Hooks, private val logger: Logger, p
     private fun onAlerting(key: String, alertsOnce: Boolean) {
         val seenBefore = seen.put(key, Unit) != null
         val now = SystemClock.uptimeMillis()
-        if (!later(alertsOnce, seenBefore, now - lastAt) || power?.isInteractive != true) return
+        if (!later(alertsOnce, seenBefore, now - lastAt)) return
         val context = context ?: return
+        val shade = shade?.takeIf { it.isAttachedToWindow } ?: WindowRoots.notificationShade().also { shade = it } ?: return
+        val keyguard = keyguard ?: return
+        val state = shade.display?.state ?: Display.STATE_UNKNOWN
+        if (!onLockScreen(keyguard.isKeyguardLocked, shade.visibility == View.VISIBLE, state)) return
         lastAt = now
-        (glow ?: makeWindow(context) ?: return).pulse()
+        val glow = glow ?: makeWindow(context) ?: return
+        if (power?.isInteractive == false) wake?.acquire(glow.lasts + WAKE_SPARE_MS)
+        keyguard.addKeyguardLockedStateListener(context.mainExecutor, unlocked)
+        glow.pulse()
     }
 
     private fun makeWindow(context: Context): EdgeGlow? {
@@ -109,6 +131,10 @@ internal class EdgePulse(private val hooks: Hooks, private val logger: Logger, p
         // Read as the light is sized, not as it draws.
         val view = EdgeGlow(window) { window.display?.getRoundedCorner(RoundedCorner.POSITION_TOP_LEFT)?.radius?.toFloat() ?: 0f }
         view.tag = TAG
+        view.onEnd = {
+            keyguard?.removeKeyguardLockedStateListener(unlocked)
+            wake?.release()
+        }
         val params = WindowManager.LayoutParams(
             WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT, OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
@@ -137,6 +163,10 @@ internal class EdgePulse(private val hooks: Hooks, private val logger: Logger, p
         private const val WINDOW_TITLE = "PixelLockScreenEvolvedEdgePulse"
         private const val TAG = "pixel_lock_screen_evolved_edge_pulse"
         private const val SEEN_MAX = 256
+        private const val WAKE_TAG = "PixelLockScreenEvolved:EdgePulse"
+
+        /** How much longer than the pulse its wake lock may be held, should its end go unheard. */
+        private const val WAKE_SPARE_MS = 500L
         private const val MAX_TRIES = 30
         private const val RETRY_MS = 2_000L
 
@@ -148,6 +178,14 @@ internal class EdgePulse(private val hooks: Hooks, private val logger: Logger, p
 
         /** The least time between two pulses, so a burst of notifications lights the edge once. */
         const val GAP_MS = 1500L
+
+        /**
+         * Whether the lock screen or the always-on display is what shows: the keyguard up, SystemUI's shade window
+         * [shown] (it is invisible while an app occludes the lock screen), and [display], a `Display.STATE_*`, lit
+         * or dozing.
+         */
+        fun onLockScreen(locked: Boolean, shown: Boolean, display: Int): Boolean =
+            locked && shown && display != Display.STATE_OFF && display != Display.STATE_UNKNOWN
 
         /** Whether [n] is the half of its group that does not alert, as its group's alert behaviour says. */
         private fun groupQuiet(n: Notification): Boolean {
