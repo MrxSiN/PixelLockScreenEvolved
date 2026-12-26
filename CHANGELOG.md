@@ -23,6 +23,15 @@
   under the finger and springs back, and presses made on the move count even if
   the thumb slides a little. Turn **Large controls** off on the Album art page for
   Android's own layout.
+- Album art: with **several players**, the large player keeps the whole width and
+  shows the others as **small records** of their album art beside the app icon.
+  Tap one, or swipe, and the two cards pull apart, one narrowing to a pill as the
+  other grows out of one, then spring back to full size.
+- Album art: **swipe the large player up** to make it Android's small one, so the
+  notifications under it can be read on the lock screen, and **down** to make it
+  large again. It follows your finger, and stays small until you swipe it back.
+- Fixed the large player covering the fingerprint area for half a second when the
+  weather line appeared above it.
 - Waking from the always-on display with the large player and the visualizer is
   calmer: the player opens at its right height, later changes of height glide,
   and the visualizer flows from its still outline into the music instead of going
@@ -32,11 +41,15 @@
 
 - Music visualizer: Bloom takes the place of **Halo**. The colour that was called
   Spectrum is now **Multicolor**.
+- Notification pulse: it plays **only on the lock screen and the always-on
+  display**, no longer over apps or the home screen.
 
 ### Fixed
 
 - Album art: **the large player could still reach the fingerprint sensor.** It now
   follows the room above the lock icon as that changes.
+- Album art: **a second player squeezed the large one** and showed as a tiny
+  bubble beside it.
 - Music visualizer: **it no longer depends on the microphone.** It hears what the
   phone plays itself, so it also moves with Microphone access turned off.
 - Clock sheet: **switching between tabs stuttered**, and the Color tab was

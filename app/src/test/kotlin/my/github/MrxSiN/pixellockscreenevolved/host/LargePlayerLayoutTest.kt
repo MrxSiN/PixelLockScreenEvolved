@@ -18,6 +18,13 @@ class LargePlayerLayoutTest {
     }
 
     @Test
+    fun onlyAnotherCarouselsPromptChangeIsAnEcho() {
+        assertTrue(LargePlayerLayout.isEcho(another = true, since = 800))
+        assertFalse(LargePlayerLayout.isEcho(another = false, since = 100))
+        assertFalse(LargePlayerLayout.isEcho(another = true, since = LargePlayerLayout.ECHO_MS))
+    }
+
+    @Test
     fun aNewRoomIsBelievedOnlyOnceReadTwiceRunning() {
         val room = LargePlayerLayout.Room()
         assertTrue(room.read(300f))
@@ -104,5 +111,44 @@ class LargePlayerLayoutTest {
         val valley = (Math.PI / PlayerShapes.LOBES).toFloat()
         assertEquals(48f * (1 - PlayerShapes.DEPTH), radius(valley, 1f), 0.05f)
         for (i in 0..360) assertTrue(radius(Math.toRadians(i.toDouble()).toFloat(), 1f) <= 48.01f)
+    }
+
+    @Test
+    fun twoCardsLetGoOfTheirEdgesAlikeAndRestWhole() {
+        assertEquals(0f, LargePlayerLayout.apart(1f), 0f)
+        assertEquals(0f, LargePlayerLayout.apart(0f), 0f)
+        assertEquals(1f, LargePlayerLayout.apart(0.5f), 0f)
+        assertEquals(LargePlayerLayout.apart(0.05f), LargePlayerLayout.apart(0.95f), 1e-5f)
+    }
+
+    @Test
+    fun whatIsOnACardIsWholeAtRestAndGoneOnceAPageAway() {
+        assertEquals(1f, LargePlayerLayout.contentAlpha(0f), 0f)
+        assertEquals(LargePlayerLayout.contentAlpha(0.3f), LargePlayerLayout.contentAlpha(-0.3f), 0f)
+        assertEquals(0f, LargePlayerLayout.contentAlpha(0.6f), 0f)
+    }
+
+    @Test
+    fun aFlickResizesByItsWayAndASlowDragByHowFarItCame() {
+        assertTrue(LargePlayerLayout.endsSmall(was = false, moved = -10f, speed = -900f))
+        assertFalse(LargePlayerLayout.endsSmall(was = true, moved = 10f, speed = 900f))
+        assertFalse(LargePlayerLayout.endsSmall(was = false, moved = -80f, speed = 900f))
+        assertTrue(LargePlayerLayout.endsSmall(was = false, moved = -80f, speed = 0f))
+        assertFalse(LargePlayerLayout.endsSmall(was = false, moved = -20f, speed = 0f))
+        assertTrue(LargePlayerLayout.endsSmall(was = true, moved = 20f, speed = 0f))
+        assertFalse(LargePlayerLayout.endsSmall(was = true, moved = 80f, speed = 0f))
+    }
+
+    @Test
+    fun theOldControlsAreGoneBeforeTheNewAreHalfThereAndBothAreWholeAtRest() {
+        for (incoming in listOf(true, false)) assertEquals(1f, LargePlayerLayout.handover(incoming, Float.NaN), 0f)
+        for (step in 0..100) {
+            val age = step / 100f
+            assertTrue(LargePlayerLayout.handover(true, age) + LargePlayerLayout.handover(false, age) <= 1f)
+        }
+        assertEquals(1f, LargePlayerLayout.handover(true, LargePlayerLayout.HANDOVER), 0f)
+        assertEquals(0f, LargePlayerLayout.sliver(large = true, age = Float.NaN), 0f)
+        assertEquals(1f, LargePlayerLayout.sliver(large = false, age = Float.NaN), 0f)
+        assertEquals(1f, LargePlayerLayout.sliver(large = true, age = 0f), 0f)
     }
 }

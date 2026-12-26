@@ -1,8 +1,10 @@
 package my.github.MrxSiN.pixellockscreenevolved.host
 
 import android.animation.ValueAnimator
+import android.app.KeyguardManager
 import android.os.PowerManager
 import android.view.Display
+import android.view.HapticFeedbackConstants
 import android.view.View
 import android.view.ViewGroup
 import android.view.animation.PathInterpolator
@@ -14,12 +16,14 @@ import java.lang.reflect.Proxy
 import my.github.MrxSiN.pixellockscreenevolved.core.Logger
 import my.github.MrxSiN.pixellockscreenevolved.hook.HostPatch
 import my.github.MrxSiN.pixellockscreenevolved.hook.Hooks
+import my.github.MrxSiN.pixellockscreenevolved.motion.ExpressiveSpring
+import my.github.MrxSiN.pixellockscreenevolved.motion.SystemMotion
 
 /**
  * Grows the lock screen's media player into a large card filled with the album art, where the album art's style
  * asks for it ([NowPlayingArtStyle.largePlayer]): SystemUI's own player, in the presentation it already draws for
  * the Glanceable Hub, rather than anything drawn over it. The large card's controls are this module's unless turned
- * off ([LargePlayerControls]).
+ * off ([LargePlayerControls]), and with several players each takes the whole width in turn ([LargePlayerDeck]).
  *
  * Android 17's player is Compose (`remedia`): the lock screen calls its `Media` composable with the `Default`
  * presentation at the `LOCKSCREEN` location, the hub with `Large`. Each call at the lock screen is handed `Large`
@@ -29,7 +33,8 @@ import my.github.MrxSiN.pixellockscreenevolved.hook.Hooks
  *
  * The large card is as tall as the screen is wide, and on a Pixel 8 Pro it ran down onto the lock icon. So its
  * modifier also reports where the card's top stands ([Fit]) and caps its height to end a little above the lock icon,
- * the art cropped to fit; where that leaves too little for a large card, it keeps SystemUI's `Default` one. The room
+ * the art cropped to fit; where that leaves too little for a large card, it keeps SystemUI's `Default` one, as it does
+ * once swiped up, to make way for the notifications, until swiped down again ([LargePlayerSwipe]). The room
  * is a Compose state read as `Media` is called, and the lock screen's own call marks the presentation and modifier as
  * never changing, so that mark is taken off: otherwise a new cap was passed over and the card stayed as tall as
  * before. Where any of that cannot be found the card is left as SystemUI sizes it.
@@ -71,10 +76,17 @@ internal class LockScreenLargePlayer(private val hooks: Hooks, private val logge
             .getOrNull()
         // Whether the `Media` now composing is the lock screen's; null outside any. Composition is on the main thread.
         var composing: Boolean? = null
-        runCatching { LargePlayerControls(classLoader, logger, compose, { settings.value }, { composing }).install(hooks) }
+        runCatching { LargePlayerControls(classLoader, logger, compose, { settings.value }, { composing }).also { it.install(hooks) } }
             .onFailure { logger.warn("The large player keeps SystemUI's controls", it) }
+            .onSuccess { controls ->
+                runCatching { LargePlayerDeck(classLoader, logger, compose, controls).install(hooks) }
+                    .onFailure { logger.warn("The large player keeps SystemUI's carousel", it) }
+            }
+        if (fit != null) {
+            runCatching { LargePlayerSwipe(classLoader, fit).install(hooks) }
+                .onFailure { logger.warn("The large player cannot be swiped smaller", it) }
+        }
 
-        var wasLarge = true
         for (method in entries) {
             val styleAt = method.parameterTypes.indexOf(style)
             val locationAt = method.parameterTypes.indexOf(location)
@@ -91,16 +103,16 @@ internal class LockScreenLargePlayer(private val hooks: Hooks, private val logge
                     if (!atLockScreen || (args[changedAt] as Int) and 1 != 0) return@around proceed(args)
                     compose.movable(args[composerAt]!!, GROUP) {
                         val passed = args.toMutableList()
-                        var changed = args[changedAt] as Int and unmarked(styleAt)
-                        if (modifierAt >= 0) changed = changed and unmarked(modifierAt)
+                        var changed = args[changedAt] as Int and ComposeHost.unmarked(styleAt)
+                        if (modifierAt >= 0) changed = changed and ComposeHost.unmarked(modifierAt)
                         passed[changedAt] = changed
                         runCatching {
                             compose.read(settings.value)
-                            val room = fit?.room() ?: Float.NaN
-                            wasLarge = LargePlayerLayout.largeFits(wasLarge, room)
+                            val isLarge = fit?.isLarge() ?: true
                             if (NowPlayingBackdrop.largePlayer) {
-                                if (wasLarge) passed[styleAt] = large
-                                if (modifierAt >= 0) passed[modifierAt] = fit!!.apply(args[modifierAt], if (wasLarge) room else Float.NaN)
+                                if (isLarge) passed[styleAt] = large
+                                // Swiped small, it is capped too: SystemUI shrinks it from the height the large one last had.
+                                if (modifierAt >= 0) passed[modifierAt] = fit!!.apply(args[modifierAt], if (isLarge || fit.isSmall) fit.height() else Float.NaN)
                             }
                         }.onFailure { logger.warn("The large player could not be composed", it) }
                         proceed(passed)
@@ -121,8 +133,12 @@ internal class LockScreenLargePlayer(private val hooks: Hooks, private val logge
      * which hears of the moves no layout callback does, such as the wake animation's; a new value is believed only
      * once read twice running ([LargePlayerLayout.Room]). The top stays where it is whatever the card's height, so
      * capping the height cannot move it again.
+     *
+     * A card pushed down, as by the smartspace line appearing above it, cannot wait for that: at its old height it stood
+     * on the lock icon until then. It is cut to what room there is as it is placed ([hold]), and grows back if the move
+     * was a passing one.
      */
-    private class Fit(classLoader: ClassLoader, private val compose: ComposeHost) {
+    internal class Fit(classLoader: ClassLoader, private val compose: ComposeHost) {
         val modifierType: Class<*> = classLoader.hostClass(MODIFIER)
         private val heightIn: Method = classLoader.hostClass(SIZE_KT)
             .getMethod("heightIn-VpY3zN4", modifierType, Float::class.javaPrimitiveType, Float::class.javaPrimitiveType)
@@ -132,6 +148,9 @@ internal class LockScreenLargePlayer(private val hooks: Hooks, private val logge
         private val boundsInWindow: Method = classLoader.hostClass(COORDINATES_KT)
             .getMethod("boundsInWindow", coordinatesType, Boolean::class.javaPrimitiveType)
         private val rectTop = classLoader.hostClass(RECT).getField("top")
+        private val rectLeft = classLoader.hostClass(RECT).getField("left")
+        private val rectRight = classLoader.hostClass(RECT).getField("right")
+        private val rectBottom = classLoader.hostClass(RECT).getField("bottom")
 
         private val measured = LargePlayerLayout.Room()
         private val state = lazy(LazyThreadSafetyMode.NONE) { compose.state(Float.NaN) }
@@ -141,6 +160,9 @@ internal class LockScreenLargePlayer(private val hooks: Hooks, private val logge
         private var due = false
         private var target = Float.NaN
         private var glide: ValueAnimator? = null
+        private val small = lazy(LazyThreadSafetyMode.NONE) { compose.state(false) }
+        private var fits = true
+        private var held = false
         private val check = Runnable { measure() }
 
         /** One listener for every call, so the modifier compares equal from one composition to the next. */
@@ -148,6 +170,7 @@ internal class LockScreenLargePlayer(private val hooks: Hooks, private val logge
             when (method.name) {
                 "invoke" -> {
                     card = WeakReference(args[0])
+                    runCatching { hold(args[0]) }
                     // Every frame of the wake animation places the card anew: once the icon is known, a look after it will do.
                     icon?.get()?.takeIf { it.isAttachedToWindow }?.let(::measureSoon) ?: measure()
                     null
@@ -158,8 +181,85 @@ internal class LockScreenLargePlayer(private val hooks: Hooks, private val logge
             }
         }
 
-        /** The room in dp, or NaN until known; reading it has the composition run again as it changes. */
-        fun room(): Float = compose.read(state.value) as Float
+        /** The card's height at most, in dp, or NaN until known; reading it has the composition run again as it changes. */
+        fun height(): Float = compose.read(state.value) as Float
+
+        /** Whether the card is to be large: there is room for it and it is not swiped small. Read as [height] is. */
+        fun isLarge(): Boolean {
+            height()
+            fits = LargePlayerLayout.largeFits(fits, measured.believed)
+            return fits && !isSmall
+        }
+
+        /** Whether the card has been swiped to SystemUI's own size. */
+        var isSmall: Boolean
+            get() = compose.read(small.value) as Boolean
+            set(value) = compose.write(small.value, value)
+
+        /** Whether a card at ([x], [y]) in the window can be swiped to another height now, lit on the lock screen. */
+        fun canResizeAt(x: Float, y: Float): Boolean {
+            if (!NowPlayingBackdrop.largePlayer || !fits || measured.believed.isNaN()) return false
+            // A card no longer on the screen has no bounds to give.
+            val bounds = runCatching { boundsInWindow.invoke(null, card?.get() ?: return false, true) }
+                .onFailure { card = null }.getOrNull() ?: return false
+            if (x < rectLeft.getFloat(bounds) || x > rectRight.getFloat(bounds)) return false
+            if (y < rectTop.getFloat(bounds) || y > rectBottom.getFloat(bounds)) return false
+            val icon = icon() ?: return false
+            return lit(icon) && icon.isShown && icon.context.getSystemService(KeyguardManager::class.java).isKeyguardLocked
+        }
+
+        /** The root of the lock screen's window. */
+        val window: View? get() = icon?.get()?.rootView
+
+        /** Holds the card at [height] dp, within what it can be, as a finger drags it. */
+        fun drag(height: Float) {
+            held = true
+            glide?.cancel()
+            target = Float.NaN
+            compose.write(state.value, height.coerceAtMost(measured.believed).coerceAtLeast(LargePlayerLayout.LEAST_ROOM))
+        }
+
+        /** Lets the card go: it springs to all the room there is, or to SystemUI's own size where [small]. */
+        fun settle(small: Boolean) {
+            held = false
+            if (small != isSmall) icon?.get()?.performHapticFeedback(HapticFeedbackConstants.GESTURE_END)
+            isSmall = small
+            glide?.cancel()
+            // SystemUI takes it from here down to its own size, which is less than any the large card has.
+            if (small) return
+            val from = height()
+            target = measured.believed
+            if (SystemMotion.isReduced) {
+                compose.write(state.value, target)
+                return
+            }
+            val spring = ExpressiveSpring.DEFAULT_SPATIAL
+            glide = spring.animator(
+                update = { seconds -> runCatching { compose.write(state.value, from + (target - from) * spring.valueAt(seconds)) } },
+                end = {},
+            ).apply { start() }
+        }
+
+        /** Cuts the card just placed to the room it has there, at once: see the class. */
+        private fun hold(coordinates: Any) {
+            val shown = height()
+            val icon = icon?.get()?.takeIf { it.isAttachedToWindow } ?: return
+            if (shown.isNaN() || !NowPlayingBackdrop.largePlayer || isSmall) return
+            val room = room(coordinates, icon)
+            if (room > shown - 1f || !lit(icon)) return
+            glide?.cancel()
+            // Whatever is believed next is glided to, the same as before or not.
+            target = Float.NaN
+            compose.write(state.value, room.coerceAtLeast(LargePlayerLayout.LEAST_ROOM))
+        }
+
+        private fun room(coordinates: Any, icon: View): Float {
+            val top = rectTop.getFloat(boundsInWindow.invoke(null, coordinates, false))
+            icon.getLocationInWindow(where)
+            return (where[1] - top) / icon.resources.displayMetrics.density - GAP_DP
+        }
+
+        private fun lit(view: View) = view.display?.state == Display.STATE_ON && power(view).isInteractive
 
         /** [modifier] reporting the card's place and, unless [most] is NaN, no taller than [most] dp. */
         fun apply(modifier: Any?, most: Float): Any? {
@@ -175,12 +275,11 @@ internal class LockScreenLargePlayer(private val hooks: Hooks, private val logge
                 val found = icon() ?: return
                 // Dozing, the card and the icon stand elsewhere than on the lit lock screen, and already do on the way
                 // there, while the display is still on: a room taken then had the next wake open the card too short.
-                if (found.display?.state != Display.STATE_ON || !power(found).isInteractive) return
+                if (!lit(found)) return
                 // Throws for a card no longer laid out: the room stays as last believed, until a card is placed again.
-                val top = rectTop.getFloat(boundsInWindow.invoke(null, coordinates, false))
-                found.getLocationInWindow(where)
-                val again = measured.read((where[1] - top) / found.resources.displayMetrics.density - GAP_DP)
-                if (state.isInitialized()) glideTo(measured.believed)
+                val again = measured.read(room(coordinates, found))
+                // While the card still moves, what was believed before says nothing of where it will stand.
+                if (!held && state.isInitialized() && (!again || height().isNaN())) glideTo(measured.believed)
                 if (again) measureSoon(found)
             }.onFailure { card = null }
         }
@@ -250,9 +349,6 @@ internal class LockScreenLargePlayer(private val hooks: Hooks, private val logge
         const val GLIDE_MS = 300L
 
         /** The key of the Compose group the lock screen's `Media` is composed in: any constant of our own. */
-        const val GROUP = 0x504C534D
-
-        /** A mask for Compose's `changed` argument that leaves parameter [at] to be compared, not taken as unchanged. */
-        fun unmarked(at: Int): Int = (0b111 shl (3 * at + 1)).inv()
+        const val GROUP = 0x504C534E
     }
 }
