@@ -2,6 +2,7 @@ package my.github.MrxSiN.pixellockscreenevolved.host
 
 import android.content.Context
 import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
 
@@ -22,13 +23,16 @@ import my.github.MrxSiN.pixellockscreenevolved.host.VisualizerPainter.Companion.
  *
  * - a charger's cable: two wavy lines run up round the icon from the port's side, then a soft burst, primary;
  * - USB: blocks light up one by one round the icon, then a rounded square, secondary;
- * - wireless: arcs close in from all round, then a flower, tertiary.
+ * - wireless: arcs close in from all round, then a flower, tertiary;
+ * - Extreme charging: jagged bolts race round the icon into one ring, then a sharp star, its liquid in two colours,
+ *   the brightest primary over tertiary.
  *
  * A warning takes the error colour. Charging past the limit ([ChargeState.recalibrating]) the full shape turns a
  * tone darker and fills once more, as far as the charge has gone past.
  *
  * Everything stays within [REACH_DP] of the icon's circle, the room SystemUI leaves free round it: text, chips and
- * cards stand just outside, and nothing here may cross them or go under them.
+ * cards stand just outside, and nothing here may cross them or go under them. While music plays it draws in closer
+ * ([snug]), and the music stands round it ([VisualizerPainter.room]).
  *
  * On the always-on display between events it is a dim outline and a fainter fill, drawn once ([rest]).
  *
@@ -37,7 +41,20 @@ import my.github.MrxSiN.pixellockscreenevolved.host.VisualizerPainter.Companion.
 internal class ChargePainter(context: Context) {
 
     /** One colour role's tones: the empty part, the wave behind, the charge, and the edge. */
-    private class Look(val container: Int, val behind: Int, val fill: Int, val edge: Int)
+    private class Look(var container: Int, var behind: Int, var fill: Int, var edge: Int) {
+        fun blend(from: Look, to: Look, u: Float) {
+            container = blend(from.container, to.container, u)
+            behind = blend(from.behind, to.behind, u)
+            fill = blend(from.fill, to.fill, u)
+            edge = blend(from.edge, to.edge, u)
+        }
+
+        private fun blend(from: Int, to: Int, u: Float): Int = Color.rgb(
+            lerp(Color.red(from).toFloat(), Color.red(to).toFloat(), u).roundToInt(),
+            lerp(Color.green(from).toFloat(), Color.green(to).toFloat(), u).roundToInt(),
+            lerp(Color.blue(from).toFloat(), Color.blue(to).toFloat(), u).roundToInt(),
+        )
+    }
 
     private val density = context.resources.displayMetrics.density
     private val looks = with(context) {
@@ -53,6 +70,10 @@ internal class ChargePainter(context: Context) {
             Look(
                 getColor(android.R.color.system_accent3_800), getColor(android.R.color.system_accent3_400),
                 getColor(android.R.color.system_accent3_200), getColor(android.R.color.system_accent3_50),
+            ),
+            Look(
+                getColor(android.R.color.system_accent1_800), getColor(android.R.color.system_accent3_300),
+                getColor(android.R.color.system_accent1_100), getColor(android.R.color.system_accent1_10),
             ),
         )
     }
@@ -75,15 +96,31 @@ internal class ChargePainter(context: Context) {
     private val shape = FloatArray(POINTS)
     private var shaped: ChargeSource? = null
 
+    /** The colours shown, on their way from one look to the next. */
+    private var look = looks[0]
+    private val eased = Look(0, 0, 0, 0)
+    private val before = Look(0, 0, 0, 0)
+    private var towards: Look? = null
+    private var turned = 1f
+
     /** How far the shape has morphed out of a circle, for the outline being drawn. */
     private var morphed = 1f
 
+    /** How far the charge draws in to leave the music its room round it, 0 to 1. */
+    var snug = 0f
+
+    /** [dp] past the icon's circle, in pixels. */
+    private fun out(dp: Float) = dp * density * lerp(1f, SNUG, snug)
+
+    /** As far as anything here reaches from the centre of an icon whose visible circle ends at [inner]. */
+    fun taken(inner: Float): Float = inner + out(REACH_DP)
+
     /** The radius the shape stands at round an icon whose visible circle ends at [inner]. */
-    fun coreRadius(inner: Float): Float = inner + CORE_DP * density
+    fun coreRadius(inner: Float): Float = inner + out(CORE_DP)
 
     /**
-     * Everything [pose] shows of [state], round an icon at ([cx], [cy]) whose visible circle ends at [inner]; [t] the
-     * act's own time in ms, [dt] since the last frame, [strength] how brightly, 0 to 1, [grown] how much larger an
+     * Everything [pose] shows of [state], round an icon at ([cx], [cy]) whose visible circle ends at [inner]; [t] a
+     * running time in ms, [dt] since the last frame, [strength] how brightly, 0 to 1, [grown] how much larger an
      * unlock has thrown the shape. [hollow] keeps clear of the icon, where it has no circle to hide what is behind it.
      */
     fun draw(
@@ -91,16 +128,20 @@ internal class ChargePainter(context: Context) {
         strength: Float, grown: Float, hollow: Boolean,
     ) {
         if (strength <= 0f) return
-        settle(state.source, dt)
-        val look = lookOf(state)
-        if (pose.head > pose.tail) arrival(canvas, cx, cy, inner, state.source, look, pose.head, pose.tail, t, strength)
+        settle(state, dt)
+        if (pose.energyShows) {
+            canvas.save()
+            // Sinks in behind the icon, also where the icon has no circle to hide it.
+            if (hollow) cutHole(canvas, cx, cy, inner)
+            arrival(canvas, cx, cy, inner, state.source, look, pose.head, pose.sink, t, strength)
+            canvas.restore()
+        }
         if (pose.core <= 0f) return
 
-        // Sits behind the icon at 0, so it comes out from it rather than fading in; its spring never takes it past the free room.
-        val size = min(lerp(inner * HIDDEN, coreRadius(inner), pose.core), inner + REACH_DP * density) + grown
+        val size = sizeOf(inner, pose) + grown
         val x = cx + pose.shake * SHAKE_DP * density
         val left = strength * min(1f, pose.core * CORE_FADE)
-        morphed = pose.morph
+        morphed = pose.morph * lerp(1f, SNUG, snug)
         outline(x, cy, size, pose.spin)
         canvas.save()
         canvas.clipPath(path)
@@ -119,30 +160,50 @@ internal class ChargePainter(context: Context) {
         }
     }
 
-    /** The charge at rest on the always-on display, [strength] of it: a dim outline and a fainter fill, still, clear of the icon. */
-    fun rest(canvas: Canvas, cx: Float, cy: Float, inner: Float, state: ChargeState, strength: Float) {
+    /** The charge at rest on the always-on display, [strength] of it: a dim outline and a fainter fill, still, clear of the icon.
+     * As an event's shape comes from it or settles into it, it stands as [pose] does, so that the two are one shape. */
+    fun rest(canvas: Canvas, cx: Float, cy: Float, inner: Float, state: ChargeState, strength: Float, pose: ChargePose? = null) {
         if (strength <= 0f) return
-        settle(state.source, Float.MAX_VALUE)
-        morphed = 1f
-        val look = lookOf(state)
-        val size = coreRadius(inner)
-        outline(cx, cy, size, 0f)
+        settle(state, if (pose == null) Float.MAX_VALUE else 0f)
+        morphed = (pose?.morph ?: 1f) * lerp(1f, SNUG, snug)
+        val size = if (pose == null) coreRadius(inner) else sizeOf(inner, pose)
+        val x = cx + (pose?.shake ?: 0f) * SHAKE_DP * density
+        val spin = pose?.spin ?: 0f
+        val fill = pose?.fill ?: 1f
+        outline(x, cy, size, spin)
         canvas.save()
         canvas.clipPath(path)
         cutHole(canvas, cx, cy, inner)
         paint.style = Paint.Style.FILL
         paint.color = withAlpha(look.fill, REST_FILL_ALPHA * strength)
-        canvas.drawRect(cx - size, cy + size - 2f * size * state.fill, cx + size, cy + size, paint)
+        canvas.drawRect(x - size, cy + size - 2f * size * state.fill * fill, x + size, cy + size, paint)
         // Past the limit, a second fill over the first.
-        if (state.recalibrating) canvas.drawRect(cx - size, cy + size - 2f * size * max(state.over, LEAST_OVER), cx + size, cy + size, paint)
+        if (state.recalibrating) canvas.drawRect(x - size, cy + size - 2f * size * max(state.over, LEAST_OVER) * fill, x + size, cy + size, paint)
         canvas.restore()
-        outline(cx, cy, size, 0f)
+        outline(x, cy, size, spin)
         stroke(canvas, look.fill, REST_DP, REST_ALPHA * strength)
     }
 
+    /** Behind the icon at 0, so the shape comes out from it rather than fading in; its spring never takes it past the free room. */
+    private fun sizeOf(inner: Float, pose: ChargePose): Float =
+        min(lerp(inner * HIDDEN, coreRadius(inner), pose.core), taken(inner))
+
     private fun lookOf(state: ChargeState): Look = if (state.warning?.severe == true) error else looks[state.source.ordinal]
 
-    private fun settle(source: ChargeSource, dt: Float) {
+    /** Eases the shape and the colours over to [state]'s, by [dt] ms. */
+    private fun settle(state: ChargeState, dt: Float) {
+        val source = state.source
+        val next = lookOf(state)
+        if (next !== towards) {
+            before.blend(look, look, 0f)
+            turned = if (towards == null) 1f else 0f
+            towards = next
+        }
+        if (turned < 1f) {
+            turned = min(1f, turned + dt / LOOK_MS)
+            eased.blend(before, next, turned)
+        }
+        look = if (turned < 1f) eased else next
         val target = shapes[source.ordinal]
         val share = if (shaped == null) 1f else min(1f, dt / SHAPE_MS)
         shaped = source
@@ -207,25 +268,26 @@ internal class ChargePainter(context: Context) {
         canvas.drawPath(path, paint)
     }
 
-    /** The energy between its [tail] and its [head] as it comes to the icon from [source]; run backwards, as it leaves. */
+    /** The energy up to its [head] as it comes to the icon from [source], or gone round and [sink] of the way in behind it; run backwards, as it leaves. */
     private fun arrival(
-        canvas: Canvas, cx: Float, cy: Float, inner: Float, source: ChargeSource, look: Look, head: Float, tail: Float, t: Float, strength: Float,
+        canvas: Canvas, cx: Float, cy: Float, inner: Float, source: ChargeSource, look: Look, head: Float, sink: Float, t: Float, strength: Float,
     ) {
-        val radius = inner + LANE_DP * density
+        val radius = lerp(inner + out(LANE_DP), inner * SUNK, sink)
         when (source) {
-            ChargeSource.CABLE -> lines(canvas, cx, cy, radius, look, head, tail, t, strength)
-            ChargeSource.USB -> blocks(canvas, cx, cy, radius, look, head, tail, strength)
-            ChargeSource.WIRELESS -> field(canvas, cx, cy, inner, look, (head + tail) / 2f, t, strength)
+            ChargeSource.CABLE -> lines(canvas, cx, cy, radius, look, head, t, strength)
+            ChargeSource.USB -> blocks(canvas, cx, cy, radius, look, head, strength)
+            ChargeSource.WIRELESS -> field(canvas, cx, cy, inner, look, (head + sink) / 2f, t, strength)
+            ChargeSource.EXTREME -> bolts(canvas, cx, cy, radius, look, head, t, strength)
         }
     }
 
     /** Material's wavy line twice, from the bottom, where the port is, up both sides to meet at the top. */
-    private fun lines(canvas: Canvas, cx: Float, cy: Float, radius: Float, look: Look, head: Float, tail: Float, t: Float, strength: Float) {
+    private fun lines(canvas: Canvas, cx: Float, cy: Float, radius: Float, look: Look, head: Float, t: Float, strength: Float) {
         val half = Moments.TURN / 2f
-        val sweep = half * (head - tail)
+        val sweep = half * head
         val pinch = PINCH_DP * density / radius
         for (side in 0..1) {
-            val from = if (side == 0) half * (1f - head) else half * (1f + tail)
+            val from = if (side == 0) half * (1f - head) else half
             // Both waves run up, away from the port.
             val phase = LINE_SPEED * t * (if (side == 0) -1f else 1f)
             path.wavyArc(cx, cy, radius, LINE_WAVES, phase, from, sweep) { run ->
@@ -235,20 +297,37 @@ internal class ChargePainter(context: Context) {
         }
     }
 
-    /** Blocks round the icon, clockwise from the bottom, each springing up as the head reaches it and gone as the tail does. */
-    private fun blocks(canvas: Canvas, cx: Float, cy: Float, radius: Float, look: Look, head: Float, tail: Float, strength: Float) {
+    /** Blocks round the icon, clockwise from the bottom, each springing up as the head reaches it. */
+    private fun blocks(canvas: Canvas, cx: Float, cy: Float, radius: Float, look: Look, head: Float, strength: Float) {
         paint.style = Paint.Style.FILL
         for (i in 0 until BLOCKS) {
             val at = i / BLOCKS.toFloat()
             // The last one is up as the head arrives.
-            val up = min((head * (1f + 1f / BLOCK_POP) - at) * BLOCK_POP, (at - tail) * BLOCK_POP + 1f).coerceIn(0f, 1f)
-            if (up <= 0f || tail >= 1f) continue
+            val up = ((head * (1f + 1f / BLOCK_POP) - at) * BLOCK_POP).coerceIn(0f, 1f)
+            if (up <= 0f) continue
             val half = BLOCK_DP * density * up / 2f
             paint.color = withAlpha(if (i % 2 == 0) look.fill else look.behind, 255 * strength)
             canvas.save()
             canvas.rotate(at * 360f, cx, cy)
             canvas.drawRoundRect(cx - half, cy + radius - half, cx + half, cy + radius + half, half * BLOCK_CORNER, half * BLOCK_CORNER, paint)
             canvas.restore()
+        }
+    }
+
+    /** Jagged bolts from evenly round the icon, racing clockwise as each grows to where the next began. */
+    private fun bolts(canvas: Canvas, cx: Float, cy: Float, radius: Float, look: Look, head: Float, t: Float, strength: Float) {
+        val share = Moments.TURN / BOLTS
+        val steps = (BOLT_TEETH * head).roundToInt().coerceAtLeast(1)
+        for (bolt in 0 until BOLTS) {
+            val from = PI.toFloat() / 2f + share * bolt + BOLT_SPEED * t
+            path.rewind()
+            for (i in 0..steps) {
+                val angle = from + share * head * i / steps
+                // Ends on the ring's own line, so the bolts join as they meet.
+                val r = radius + if (i == 0 || i == steps) 0f else BOLT_DP * density * (if (i % 2 == 0) 1f else -1f)
+                if (i == 0) path.moveTo(cx + r * cos(angle), cy + r * sin(angle)) else path.lineTo(cx + r * cos(angle), cy + r * sin(angle))
+            }
+            stroke(canvas, if (bolt % 2 == 0) look.fill else look.behind, LINE_DP, 255 * strength)
         }
     }
 
@@ -259,7 +338,7 @@ internal class ChargePainter(context: Context) {
         for (ring in 0 until FIELD_RINGS) {
             val p = (u - ring * FIELD_LAG) / (1f - (FIELD_RINGS - 1) * FIELD_LAG)
             if (p <= 0f || p >= 1f) continue
-            val radius = inner + lerp(REACH_DP - FIELD_DP / 2f, 0f, p) * density
+            val radius = inner + out(lerp(REACH_DP - FIELD_DP / 2f, 0f, p))
             val turn = t * FIELD_SPEED * (if (ring % 2 == 0) 1f else -1f) + ring * 40f
             paint.color = withAlpha(if (ring % 2 == 0) look.fill else look.behind, 255 * sin(PI.toFloat() * p) * strength)
             for (arc in 0 until FIELD_ARCS) {
@@ -282,10 +361,17 @@ internal class ChargePainter(context: Context) {
         const val REACH_DP = 20f
         const val CORE_DP = 17f
 
+        /** What is left of those, and of the shapes' depth, with the music standing round it: no dip of a shape falls inside the icon's circle. */
+        const val SNUG = 0.65f
+
         /** The size of the shape hidden behind the icon, against the icon's circle. */
         const val HIDDEN = 0.9f
         const val CORE_FADE = 4f
         const val SHAPE_MS = 120f
+        const val LOOK_MS = 250f
+
+        /** Where the energy ends behind the icon, against the icon's circle: strokes and waves are hidden there. */
+        const val SUNK = 0.8f
         const val SHAKE_DP = 3f
 
         /** A circle's radius, against the shapes', that a shape morphs out of. */
@@ -316,6 +402,11 @@ internal class ChargePainter(context: Context) {
         const val BLOCK_DP = 9f
         const val BLOCK_CORNER = 0.55f
         const val BLOCK_POP = 5f
+
+        const val BOLTS = 4
+        const val BOLT_TEETH = 8
+        const val BOLT_DP = 3.5f
+        const val BOLT_SPEED = 0.004f
 
         const val FIELD_RINGS = 3
         const val FIELD_LAG = 0.2f

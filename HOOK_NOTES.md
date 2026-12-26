@@ -2445,6 +2445,36 @@ All on a Pixel 8 Pro, release builds v324 to v330.
 - **Frames.** MEASURED (v385, no recording, 3 runs of 4 s each, wireless plug-in on the awake lock screen): 13, 0 and 1
   janky of 687, 590 and 585; 95th percentile 15 to 18 ms. SystemUI main thread 217 to 285 ms/s, against 125 to 185 with
   the effects off.
+- **Long life is not "held".** A Pixel 11 Pro with the limit on tells charging state 4 while still charging at 48%
+  (`dumpsys battery`, a real charger), so v388 called it done; v389 asks the status and level too. EXECUTED on that phone
+  (v389, same build ID, simulated broadcasts, recorded): each source, 90% recalibrating, Adaptive at 80%, too warm awake,
+  wireless and too cold on the always-on display, and the large clock's wake, one glide up. MEASURED there: 11 janky
+  frames of 1,838. SystemUI's own "Use Extreme charging" button covers its own line, and the module's, with or without
+  the module's line.
+- **Extreme charging** ("bodega" in the code). SystemUIGoogle's `BatteryChargingRepository.setBodegaEnabled` sets the mode
+  through `PowerExtManagerImpl` and keeps it in `Settings.Global` `bodega_enabled`, which its own flow observes;
+  `handleDeviceUnplugged` clears it. A Pixel 8 Pro on the same build has no such key. The module only reads it. Android
+  offers the mode at 50% and below. EXECUTED on a Pixel 11 Pro (v390, v391) by writing that key alone, at a
+  simulated 60%: plugged in with it on, turned on while plugged in, always-on display. NOT RUN: the real mode.
+- **Hand-overs (v393).** Seen frame by frame on a Pixel 11 Pro (v391): the energy crossed the shape coming out, on the
+  always-on display the shape shrank inside the outline fading in, and at sleep it dropped to its dimmer strength, or
+  vanished with the always-on effects off, in one frame. Now the energy and the shape are never out together
+  (`ChargeShowTest`), an act that finds the shape out goes on from it (`ChargePose.easeFrom`), and strength, burn-in shift
+  and radius ease over 300 ms. EXECUTED (v392, v393, simulated broadcasts, recorded): plug-in, unplug awake and on the
+  always-on display, sleep midway and as the shape leaves, wake, a warning midway, always-on effects on and off.
+  MEASURED, plug-in then sleep, 2 runs of 6 s each: 95 janky frames of 2,668 with the effects, 64 of 2,605 without.
+- **With music (v397).** The charge no longer waits for the music to stop: the music parts round it (docs/lock-icon-effects.md,
+  "Both at once"). EXECUTED with a test tone and simulated broadcasts, recorded: on a Pixel 11 Pro all four styles in both
+  layouts, minimal icon on and off, cable, USB, wireless and Extreme, music starting and stopping mid-event, sleep, wake,
+  unplugging awake and on the always-on display, always-on effects on and off; on a Pixel 8 Pro the wave in both layouts.
+  NOT RUN: a finger or a face unlocking with both on, a real wireless or USB charger with music.
+- **The icon goes before the screen does.** On a Pixel 8 Pro that is unlocked, SystemUI hides `DeviceEntryIconView` on sleep
+  about 125 ms before `ACTION_SCREEN_OFF` arrives (MEASURED, v395), and fades it in again on wake. `VisualizerRing` now looks
+  before each draw of the window and hands over to `ChargeStage`, the music too (v396), and the stage fades out on wake (v397).
+- **Two-line text.** With it on, SystemUI's line wraps awake, inside a view of fixed height, so no layout runs and
+  `IndicationLine` kept its old gap and overlapped it; it now also follows the text (v391). MEASURED, 8 s each: 20 janky
+  frames of 1,749 with Extreme charging, 24 of 1,906 by cable, 23 of 1,837 with the effects off.
+- **The dark circle behind the fingerprint** is SystemUI's `device_entry_icon_bg`; it stays with the module's icon effects off.
 - **Warnings.** SystemUI's line tells no battery health warning: at most the level ("60%") on the always-on display,
   nothing awake (seen in v386 for health 3, 4, 5 and 7), so the module's line now writes each out.
 - **Faking any state.** `am broadcast -p com.android.systemui -a android.intent.action.BATTERY_CHANGED --ei plugged 1
@@ -2453,5 +2483,5 @@ All on a Pixel 8 Pro, release builds v324 to v330.
 - EXECUTED on a Pixel 8 Pro with such broadcasts (screen recordings): plug-in by cable, USB and wireless; 80% reached and
   held; 90% with the limit on; Adaptive Charging waiting at 80%, going on at 90% and full (v387);
   too warm, too cold, over voltage and battery fault, awake and too warm and too cold on the always-on display (v386, v387); unplugging by USB; a sip while charging; sleep and wake; wireless plug-in on the always-on
-  display; the picker's preview, both looks. NOT RUN: a real charger, a real wireless pad or a real recalibration, a real
-  warning or Adaptive Charging night, animations off, music starting over an event, a locked (untrusted) phone, Pixel 11 Pro.
+  display; the picker's preview, both looks. NOT RUN: a real plug-in, a real wireless pad or a real recalibration, a real
+  warning or Adaptive Charging night, animations off, music starting over an event, a locked (untrusted) phone.

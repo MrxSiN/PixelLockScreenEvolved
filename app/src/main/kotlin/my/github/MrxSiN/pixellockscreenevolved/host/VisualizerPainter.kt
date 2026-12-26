@@ -62,6 +62,10 @@ internal class VisualizerPainter(context: Context) {
     var ripple = OFF
     var shake = OFF
 
+    /** How far the music has made way for the charge round the icon, 0 to 1, which then takes all up to [taken] from the centre. */
+    var room = 0f
+    var taken = 0f
+
     private val density = context.resources.displayMetrics.density
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
@@ -92,6 +96,10 @@ internal class VisualizerPainter(context: Context) {
     private var disc = 0f
     private var thrown = 0f
     private var reach = 0f
+
+    /** Where the music would start and how far it would reach with nothing to make way for: what counts are taken from, so none changes on the way. */
+    private var ownInner = 0f
+    private var ownReach = 0f
     private var stroke = 0f
     private var pitch = 0f
     private var presence = 0f
@@ -138,8 +146,12 @@ internal class VisualizerPainter(context: Context) {
         this.presence = presence
         fade = min(1f, presence * FADE_LEAD)
         val base = if (layout == VisualizerLayout.CIRCULAR) radius else lerp(radius, radius * GLYPH_SHARE, minimal)
-        inner = base + GAP_DP * density
-        reach = radius * REACH[size] * lerp(1f, AOD_REACH, ambient)
+        ownInner = base + GAP_DP * density
+        ownReach = radius * REACH[size] * lerp(1f, AOD_REACH, ambient)
+        val pushed = room * max(0f, taken - base)
+        inner = ownInner + pushed
+        // Round the icon it gets shorter by as much, down to the smallest size, so it takes little more room than on its own.
+        reach = if (layout == VisualizerLayout.CIRCULAR) max(min(ownReach, radius * REACH[0]), ownReach - pushed) else ownReach
         stroke = THICKNESS_DP[thickness] * density * lerp(1f, AOD_STROKE, ambient)
         pitch = stroke + (SPACING_DP[spacing] + AOD_SPACING_DP * ambient) * density
         wavePhase = levels.phase
@@ -188,7 +200,7 @@ internal class VisualizerPainter(context: Context) {
 
     /** Pill bars standing out round the sensor, mirrored about its top: the bass meets itself there, the treble below. */
     private fun ringBars(canvas: Canvas) {
-        val n = barCount(2 * PI.toFloat() * inner, pitch)
+        val n = barCount(2 * PI.toFloat() * ownInner, pitch)
         val half = n / 2
         val shortest = stroke / 2
         var j = 0
@@ -216,7 +228,7 @@ internal class VisualizerPainter(context: Context) {
         val quiet = QUIET_DP * density
         val swing = reach * WAVE_SWING
         val middle = inner + quiet + swing
-        val waves = max(MIN_WAVES, (2 * PI.toFloat() * middle / (WAVELENGTH_DP * density)).roundToInt())
+        val waves = max(MIN_WAVES, (2 * PI.toFloat() * (ownInner + quiet + ownReach * WAVE_SWING) / (WAVELENGTH_DP * density)).roundToInt())
         path.wavyArc(cx, cy, middle, waves, wavePhase, 0f, 2 * PI.toFloat()) { turn ->
             // Mirrored about the top, as the bars are.
             val from = (turn / PI.toFloat()).let { if (it <= 1f) it else 2f - it }
@@ -233,7 +245,7 @@ internal class VisualizerPainter(context: Context) {
      * is open in the middle, so only the icon stands there, minimal or not.
      */
     private fun ringBloom(canvas: Canvas) {
-        val hole = disc + thrown - 1f
+        val hole = inner - GAP_DP * density - 1f
         for (k in BLOOM_LOBES.indices) {
             val level = bandPeak(source, BLOOM_BANDS[k], BLOOM_BANDS[k + 1])
             val rest = BLOOM_REST + (BLOOM_LOBES.size - 1 - k) * BLOOM_SPREAD[spacing]
@@ -287,7 +299,10 @@ internal class VisualizerPainter(context: Context) {
         val gap = max(SEGMENT_GAP_DP * density, tall * SEGMENT_SHARE)
         // Counted from the lock screen's look, so nothing jumps on the way to the always-on display.
         val rows = segmentCount(disc * (RING_BASE + REACH[size]) + gap, tall + gap)
-        val step = (disc * RING_BASE * lerp(1f, AOD_REACH, ambient) + reach) / rows
+        val base = disc * RING_BASE * lerp(1f, AOD_REACH, ambient)
+        val step = (base + reach) / rows
+        // Flatter where the columns have less room to stand in.
+        val flat = tall * (base + reach) / (base + ownReach)
         val pitch = wide + SPACING_DP[spacing] * density
         val n = min(MAX_RING_COLUMNS, barCount(2 * PI.toFloat() * (disc + GAP_DP * density), pitch))
         val half = n / 2
@@ -307,15 +322,15 @@ internal class VisualizerPainter(context: Context) {
             lines[j++] = cy + s * r - c * side
             return j
         }
-        val across = max(0f, wide - tall) / 2
+        val across = max(0f, wide - flat) / 2
         for (row in 0 until if (ambient < 1f) rows else 1) {
             var j = 0
             for (i in 0 until n) if (row < litRows[i]) j = segment(row.toFloat(), i, across, j)
-            segments(canvas, row, rows, tall, j)
+            segments(canvas, row, rows, flat, j)
         }
         var j = 0
         for (i in 0 until n) if (litRows[i] > 0) j = segment(caps[i], i, across * ambient, j)
-        peakCaps(canvas, tall * DOT_SHARE, j)
+        peakCaps(canvas, flat * DOT_SHARE, j)
     }
 
     /** The analyser across the width: columns of pill segments standing on one floor, a peak cap over each, the bass by the centre. */
@@ -328,7 +343,7 @@ internal class VisualizerPainter(context: Context) {
         val extent = disc * lerp(1f, AOD_REACH, ambient) + reach * ROW_SPECTRUM_REACH
         val step = extent / rows
         val floor = cy + extent / 2
-        val n = ((span - start) / (want + SPACING_DP[spacing] * density)).toInt().coerceIn(MIN_SIDE_BARS, MAX_COLUMNS / 2)
+        val n = ((span - ownStart()) / (want + SPACING_DP[spacing] * density)).toInt().coerceIn(MIN_SIDE_BARS, MAX_COLUMNS / 2)
         val pitch = (span - start) / n
         val wide = min(want, pitch - density)
         for (k in 0 until n) column(k, k.toFloat() / (n - 1), rows)
@@ -383,11 +398,14 @@ internal class VisualizerPainter(context: Context) {
 
     /** Where a horizontal row begins, out from the centre. */
     private fun rowStart() = inner + ROW_GAP_DP * density
+    private fun ownStart() = ownInner + ROW_GAP_DP * density
 
     /** Pill bars either side of the sensor, up and down from its middle, the bass nearest it. */
     private fun rowBars(canvas: Canvas, span: Float) {
         val start = rowStart()
-        val n = ((span - start) / pitch).toInt().coerceIn(MIN_SIDE_BARS, MAX_BARS / 2)
+        val n = ((span - ownStart()) / pitch).toInt().coerceIn(MIN_SIDE_BARS, MAX_BARS / 2)
+        // As many bars closer together where the row starts further out.
+        val pitch = pitch * (span - start) / (span - ownStart())
         val tall = reach * lerp(ROW_REACH, AOD_ROW_REACH, ambient)
         val shortest = stroke / 2
         var j = 0
@@ -441,7 +459,7 @@ internal class VisualizerPainter(context: Context) {
      */
     private fun rowBloom(canvas: Canvas, span: Float) {
         // Behind the icon's circle, or just clear of the glyph; clear of the whole icon on the always-on display.
-        val tip = lerp(disc * ROW_TIP + thrown, inner, ambient)
+        val tip = lerp(disc * ROW_TIP + thrown, inner, max(ambient, room))
         val length = span - tip
         val tall = (disc * HILL_ROOM + reach) * lerp(1f, AOD_HILL, ambient)
         val steps = (length / (HILL_STEP_DP * density)).toInt().coerceAtLeast(2)

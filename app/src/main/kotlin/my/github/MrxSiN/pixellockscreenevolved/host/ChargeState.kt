@@ -25,11 +25,18 @@ internal enum class ChargeSource {
 
     /** A computer's USB port, or any other host the phone is connected to as it charges. */
     USB,
-    WIRELESS;
+    WIRELESS,
+
+    /** A charger's cable with Pixel's Extreme charging turned on ([ExtremeCharging]). */
+    EXTREME;
 
     companion object {
-        /** From the battery broadcast's `plugged` and whether a USB host has [connected] to the phone: a computer's fast port counts as a charger there. */
-        fun of(plugged: Int, connected: Boolean): ChargeSource = when {
+        /**
+         * From the battery broadcast's `plugged`, whether a USB host has [connected] to the phone (a computer's fast port
+         * counts as a charger there), and whether Extreme charging is on, which says more than what it runs through.
+         */
+        fun of(plugged: Int, connected: Boolean, extreme: Boolean = false): ChargeSource = when {
+            extreme -> EXTREME
             plugged and PLUGGED_WIRELESS != 0 -> WIRELESS
             plugged and PLUGGED_USB != 0 || connected -> USB
             else -> CABLE
@@ -44,7 +51,8 @@ internal enum class ChargeSource {
 /**
  * How Pixel's battery protection shapes this charge, as SystemUI reads it: Settings' **Charging optimization** set
  * to **Limit to 80%** (secure `charge_optimization_mode` 1), and the battery broadcast's `android.os.extra.CHARGING_STATUS`,
- * the health HAL's charging state (4 long life: held at the limit, or Battery Defender after days on the charger;
+ * the health HAL's charging state (4 long life: held at the limit, or Battery Defender after days on the charger, and
+ * with the limit on also all the way there, MEASURED on a Pixel 11 Pro charging at 48%;
  * 5 adaptive: Adaptive Charging holding until it is time to finish by the alarm).
  */
 internal enum class ChargePolicy {
@@ -54,7 +62,7 @@ internal enum class ChargePolicy {
     /** Charging, and will stop at the limit. */
     LIMITED,
 
-    /** Held at the limit to protect the battery. */
+    /** Held at the limit to protect the battery, or on the way to it. */
     HELD,
 
     /** Held by Adaptive Charging, which finishes later, in time for the alarm. */
@@ -112,10 +120,10 @@ internal data class ChargeState(
     val over: Float get() = if (cap < 1f) ((level - cap) / (1f - cap)).coerceIn(0f, 1f) else 0f
 
     /** Charging past the limit, which Pixel lets a limited battery do now and then to keep its reading of the capacity right. */
-    val recalibrating: Boolean get() = policy == ChargePolicy.LIMITED && charging && level > cap + LEVEL_STEP / 2
+    val recalibrating: Boolean get() = (policy == ChargePolicy.LIMITED || policy == ChargePolicy.HELD) && charging && level > cap + LEVEL_STEP / 2
 
     /** Whether the charge has got where it is going, for now. */
-    val done: Boolean get() = full || policy.holds && (!charging || level >= cap)
+    val done: Boolean get() = full || policy.holds && !recalibrating && (!charging || level >= cap)
 
     /** Whether power is flowing into the battery and nothing is wrong. */
     val flowing: Boolean get() = plugged && charging && !done && warning?.severe != true
@@ -134,7 +142,7 @@ internal data class ChargeState(
             plugged: Int, level: Int, scale: Int, status: Int, health: Int, voltageMv: Int,
             maxCurrentUa: Int, maxVoltageUv: Int, currentUa: Int, portWarning: ChargeWarning?,
             temperatureTenths: Int = UNKNOWN, chargingState: Int = UNKNOWN, limitOn: Boolean = false,
-            usbConnected: Boolean = false,
+            usbConnected: Boolean = false, extreme: Boolean = false,
         ): ChargeState {
             if (plugged == 0) return UNPLUGGED
             val fraction = if (scale > 0) (level.toFloat() / scale).coerceIn(0f, 1f) else 0f
@@ -163,7 +171,7 @@ internal data class ChargeState(
                 policy = policy,
                 // Only with a voltage of its own: the assumed 5 V is good enough for a wave, not for a figure.
                 chargerWatts = if (maxVoltageUv > 0) tenths(rated) else 0f,
-                source = ChargeSource.of(plugged, usbConnected),
+                source = ChargeSource.of(plugged, usbConnected, extreme),
             )
         }
 

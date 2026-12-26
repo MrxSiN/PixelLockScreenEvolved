@@ -29,7 +29,7 @@ internal class ChargeStage(root: ViewGroup, private val onStage: (Canvas) -> Uni
         root.addView(this, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
     }
 
-    /** Fades in as the always-on display settles, and out, quicker, as the screen wakes; [atOnce] as an event is playing already. */
+    /** Fades in as the always-on display settles, and out, quicker, as the screen wakes; [atOnce] as an event is on screen, which the lock icon takes over from here or hands to here. */
     fun show(on: Boolean, atOnce: Boolean) {
         if (on == shown) return
         shown = on
@@ -37,6 +37,10 @@ internal class ChargeStage(root: ViewGroup, private val onStage: (Canvas) -> Uni
             visibility = VISIBLE
             if (atOnce) alpha = 1f
             animate().alpha(1f).setStartDelay(SETTLE_MS).setDuration(IN_MS).withEndAction(null)
+        } else if (atOnce) {
+            animate().cancel()
+            alpha = 0f
+            visibility = GONE
         } else {
             animate().alpha(0f).setStartDelay(0).setDuration(OUT_MS).withEndAction { visibility = GONE }
         }

@@ -8,6 +8,8 @@ import android.animation.TimeInterpolator
 import android.content.Context
 import android.content.res.ColorStateList
 import android.graphics.Color
+import android.text.Editable
+import android.text.TextWatcher
 import android.util.AttributeSet
 import android.util.TypedValue
 import android.view.View
@@ -79,6 +81,16 @@ internal class IndicationLine(private val api: Api, private val anchor: View) {
      */
     private val gap = View.OnLayoutChangeListener { area, _, _, _, _, _, _, _, _ -> runCatching { closeGap(area as ViewGroup) } }
 
+    /** SystemUI's text may wrap or unwrap inside its two lines' height, which lays nothing out ("Extreme charging" does on a Pixel 11 Pro). */
+    private val rewrapped = object : TextWatcher {
+        override fun beforeTextChanged(text: CharSequence?, start: Int, count: Int, after: Int) = Unit
+        override fun onTextChanged(text: CharSequence?, start: Int, before: Int, count: Int) {
+            runCatching { (line?.parent as? ViewGroup)?.let(::closeGap) }
+        }
+        override fun afterTextChanged(text: Editable?) = Unit
+    }
+    private var followed = emptyList<TextView>()
+
     private fun closeGap(area: ViewGroup) {
         val view = line ?: return
         val below = (0 until area.childCount).map(area::getChildAt)
@@ -86,9 +98,16 @@ internal class IndicationLine(private val api: Api, private val anchor: View) {
         // A TextView's total top padding includes how far its gravity moves the text down.
         val shift = below?.let { it.totalPaddingTop - it.paddingTop } ?: 0
         val params = view.layoutParams as? LinearLayout.LayoutParams ?: return
-        if (params.bottomMargin != -shift) {
-            params.bottomMargin = -shift
-            view.layoutParams = params
+        val moved = -shift - params.bottomMargin
+        if (moved == 0) return
+        params.bottomMargin = -shift
+        view.layoutParams = params
+        // Glides to its new place, unless its own text is on the move already.
+        val glide = api.emphasized ?: return
+        if (shown == null || switching?.isRunning == true) return
+        switching = ObjectAnimator.ofFloat(view, View.TRANSLATION_Y, moved.toFloat(), 0f).setDuration(MOVE_MS).apply {
+            interpolator = glide
+            start()
         }
     }
 
@@ -162,6 +181,7 @@ internal class IndicationLine(private val api: Api, private val anchor: View) {
             (it.parent as? View)?.removeOnLayoutChangeListener(gap)
             (it.parent as? ViewGroup)?.removeView(it)
         }
+        follow(emptyList())
         switching?.cancel()
         switching = null
         line = null
@@ -171,7 +191,8 @@ internal class IndicationLine(private val api: Api, private val anchor: View) {
     private fun attach(): TextView? {
         val area = find(anchor.rootView) ?: return null
         (0 until area.childCount).map(area::getChildAt).filter { it.tag == TAG }.forEach(area::removeView)
-        val stock = (0 until area.childCount).map(area::getChildAt).firstOrNull { api.make.declaringClass.isInstance(it) } as? TextView
+        val lines = (0 until area.childCount).map(area::getChildAt).filter { api.make.declaringClass.isInstance(it) }.filterIsInstance<TextView>()
+        val stock = lines.firstOrNull()
         val view = api.make.newInstance(area.context, null) as TextView
         view.tag = TAG
         view.gravity = android.view.Gravity.CENTER
@@ -181,9 +202,16 @@ internal class IndicationLine(private val api: Api, private val anchor: View) {
         area.addView(view, 0, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         view.addOnAttachStateChangeListener(moved)
         area.addOnLayoutChangeListener(gap)
+        follow(lines)
         line = view
         shown = null
         return view
+    }
+
+    private fun follow(lines: List<TextView>) {
+        followed.forEach { it.removeTextChangedListener(rewrapped) }
+        followed = lines
+        lines.forEach { it.addTextChangedListener(rewrapped) }
     }
 
     /**

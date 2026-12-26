@@ -16,12 +16,12 @@ class ChargeShowTest {
             for (t in listOf(-1f, act.ms.toFloat())) {
                 ChargeShow.pose(act, t, still = false, pose)
                 assertEquals("$act", 0f, pose.core, 0f)
-                assertEquals("$act", pose.head, pose.tail, 0f)
+                assertTrue("$act", !pose.energyShows)
             }
             if (act == ChargeAct.NONE) continue
             // The last frame has all but gone, so its end is no cut.
             ChargeShow.pose(act, act.ms - 8f, still = false, pose)
-            assertTrue("$act", pose.core in 0f..0.01f && pose.head - pose.tail < 0.01f)
+            assertTrue("$act", pose.core in 0f..0.01f && (!pose.energyShows || pose.head < 0.01f))
         }
     }
 
@@ -38,6 +38,44 @@ class ChargeShowTest {
                 fill = pose.fill
             }
         }
+    }
+
+    @Test
+    fun theEnergyAndTheShapeAreNeverOutTogether() {
+        for (act in ChargeAct.entries) for (already in listOf(false, true)) for (t in 0 until act.ms.toInt()) {
+            ChargeShow.pose(act, t.toFloat(), still = false, pose, already)
+            assertTrue("$act at $t", !pose.energyShows || pose.core < 0.01f)
+        }
+    }
+
+    @Test
+    fun aShapeThatIsOutGoesOnFromThere() {
+        for (act in ChargeAct.entries - ChargeAct.NONE) {
+            ChargeShow.pose(act, 0f, still = false, pose, already = true)
+            assertEquals("$act", 1f, pose.core, 0.001f)
+            assertEquals("$act", 1f, pose.morph, 0.001f)
+            assertEquals("$act", 1f, pose.fill, 0.001f)
+        }
+    }
+
+    @Test
+    fun onTheAlwaysOnDisplayTheShapeSettlesWhereItStands() {
+        for (act in ChargeAct.entries - ChargeAct.NONE - ChargeAct.DISCONNECT) {
+            ChargeShow.pose(act, act.ms - 1f, still = false, pose, rests = true)
+            assertEquals("$act", 1f, pose.core, 0.02f)
+            assertEquals("$act", 1f, pose.settled, 0.001f)
+            assertEquals("$act", 0f, pose.spin, 0.001f)
+        }
+    }
+
+    @Test
+    fun easingStartsWhereTheOtherStood() {
+        val from = ChargePose().apply { core = 0.4f; fill = 0.7f; spin = 1f }
+        ChargeShow.pose(ChargeAct.DONE, 500f, still = false, pose, already = true)
+        pose.easeFrom(from, 0f)
+        assertEquals(0.4f, pose.core, 0f)
+        assertEquals(0.7f, pose.fill, 0f)
+        assertEquals(1f, pose.spin, 0f)
     }
 
     @Test
