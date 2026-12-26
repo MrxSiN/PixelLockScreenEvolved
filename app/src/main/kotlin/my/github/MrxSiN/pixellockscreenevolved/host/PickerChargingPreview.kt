@@ -52,6 +52,7 @@ internal class PickerChargingPreview(context: Context) : View(context) {
     private val state = ChargeState(
         plugged = true, level = batteryLevel(context), charging = true, full = false, watts = SAMPLE_WATTS,
         warning = null, amps = SAMPLE_AMPS, celsius = SAMPLE_CELSIUS,
+        peakWatts = SAMPLE_PEAK_WATTS, chargerWatts = SAMPLE_CHARGER_WATTS,
     )
     /** A sample USB link, so the USB detail shows as it would. */
     private val usb = UsbLink("File transfer", SAMPLE_MBPS, false)
@@ -154,6 +155,8 @@ internal class PickerChargingPreview(context: Context) : View(context) {
         const val TEXT_BOTTOM_DP = 20f
         const val CYCLE_MS = 6000L
         const val SAMPLE_WATTS = 18f
+        const val SAMPLE_PEAK_WATTS = 22f
+        const val SAMPLE_CHARGER_WATTS = 30f
         const val SAMPLE_AMPS = 2.1f
         const val SAMPLE_CELSIUS = 31
         const val SAMPLE_MBPS = 5000

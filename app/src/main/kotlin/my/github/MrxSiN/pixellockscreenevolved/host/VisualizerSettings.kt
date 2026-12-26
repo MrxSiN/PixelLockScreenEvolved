@@ -117,15 +117,17 @@ internal object ChargingEffectsSetting : SecureSwitch("pixel_lock_screen_evolved
 /** Whether a line over the charging ring tells the watts and the USB link, which SystemUI's own charging line does not. */
 internal object ChargingDetailsSetting : SecureSwitch("pixel_lock_screen_evolved_charging_details", onByDefault = true)
 
-/** Each figure the charging line can tell ([ChargeText.line]), each on until turned off. */
-internal enum class ChargeDetail(key: String, val title: String, val example: String) {
-    POWER("power", "Power", "18 W"),
+/** Each figure the charging line can tell ([ChargeText.line]), on until turned off unless [onByDefault] is false. */
+internal enum class ChargeDetail(key: String, val title: String, val example: String, onByDefault: Boolean = true) {
+    POWER("power", "Power now", "18 W into the battery"),
+    PEAK("peak", "Peak power", "The most since plugged in: 22 W peak", onByDefault = false),
+    CHARGER("charger", "Charger's limit", "The most it can supply, not what flows: 30 W charger", onByDefault = false),
     CURRENT("current", "Current", "2.1 A"),
     TEMPERATURE("temperature", "Battery temperature", "31 °C"),
     USB("usb", "USB connection", "File transfer · 5 Gbps"),
     ;
 
-    val setting = SecureSwitch("pixel_lock_screen_evolved_charging_detail_$key", onByDefault = true)
+    val setting = SecureSwitch("pixel_lock_screen_evolved_charging_detail_$key", onByDefault)
 
     companion object {
         /** The figures the line tells now: none while it is off ([ChargingDetailsSetting]). */

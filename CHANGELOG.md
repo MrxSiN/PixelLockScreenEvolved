@@ -4,6 +4,11 @@
 
 ### Added
 
+- Charging effects: two more details, both off by default. **Peak power** is the
+  most that flowed into the battery since plugging in, and **Charger's limit**
+  the most the charger can supply, which is not what flows. With **Power now**
+  (was Power) the line reads "18 W now · 22 W peak · 30 W charger". The peak
+  leaves out the first 20 seconds after plugging in.
 - Depth effect: **Move on home screen too** (Motion page, off by default) moves
   the wallpaper's layers with the tilt on the home screen as well. A home
   screen with a photo of its own gets that photo's layers, found the same

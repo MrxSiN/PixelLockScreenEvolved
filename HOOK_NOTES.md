@@ -429,6 +429,12 @@ clipboard (the system's clipboard preview showed it).
   detected), and `UsbManager.getUsbBandwidthMbps()` the negotiated speed; all
   read by reflection, all optional. Nothing is ever set. Tested on device with
   `dumpsys battery unplug`, `set ac 1`, `set wireless 1` and `reset`.
+- Charging power, three numbers (2026-12-23): MEASURED on a Pixel 8 Pro on USB
+  at 62 %, the two `max_charging_*` extras give 5.0 V at 3.0 A, 15.0 W, and
+  never moved; `CURRENT_AVERAGE` times `EXTRA_VOLTAGE` gives about 8.6 W, what
+  the battery gets. So the first is shown only as the charger's limit, by name,
+  and the peak is kept from the second (`ChargePeak`), leaving out the first
+  20 s after a plug-in, when the average still holds the discharge.
 - Charge line (`IndicationLine`, `CP4A.261205.008.B2`): the bottom area is
   `keyguard.ui.view.KeyguardIndicationArea`, a vertical `LinearLayout` built in
   code (`<init>(Context)`) with two `statusbar.phone.KeyguardIndicationTextView`

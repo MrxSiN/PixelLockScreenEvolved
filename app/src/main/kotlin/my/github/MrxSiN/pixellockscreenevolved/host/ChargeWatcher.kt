@@ -7,6 +7,7 @@ import android.content.IntentFilter
 import android.os.BatteryManager
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 
 import java.lang.reflect.Method
 
@@ -34,6 +35,7 @@ internal class ChargeWatcher(private val context: Context, private val onChange:
     private var published = false
     private var portApi: PortApi? = null
     private var limitOn = false
+    private val peak = ChargePeak(SETTLE_MS)
 
     var state = ChargeState.UNPLUGGED
         private set
@@ -96,12 +98,13 @@ internal class ChargeWatcher(private val context: Context, private val onChange:
         runCatching { context.unregisterReceiver(receiver) }
         state = ChargeState.UNPLUGGED
         usb = UsbLink.NONE
+        peak.clear()
     }
 
     private fun publish() {
         val intent = lastBattery ?: return
         val plugged = intent.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0)
-        val next = ChargeState.of(
+        val reading = ChargeState.of(
             plugged = plugged,
             level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, 0),
             scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, 100),
@@ -116,6 +119,7 @@ internal class ChargeWatcher(private val context: Context, private val onChange:
             chargingState = intent.getIntExtra(EXTRA_CHARGING_STATUS, ChargeState.UNKNOWN),
             limitOn = limitOn,
         )
+        val next = peak.of(reading, SystemClock.elapsedRealtime())
         val link = UsbLink(UsbLink.mode(usbConnected, usbFunctions), port.mbps, port.powerOut)
         // The first reading after start always goes out: it is how things stand.
         if (published && next == state && link == usb) return
@@ -215,5 +219,8 @@ internal class ChargeWatcher(private val context: Context, private val onChange:
         const val INPUT_POWER_LIMITED = 5
 
         const val POLL_MS = 1000L
+
+        /** How long after plugging in the average current is left out of the peak. */
+        const val SETTLE_MS = 20_000L
     }
 }
