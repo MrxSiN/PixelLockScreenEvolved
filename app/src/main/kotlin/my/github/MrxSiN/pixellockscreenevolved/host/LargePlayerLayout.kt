@@ -43,6 +43,55 @@ internal object LargePlayerLayout {
     fun largeFits(was: Boolean, room: Float): Boolean = room.isNaN() || room >= if (was) LEAST_ROOM else LEAST_ROOM + HYSTERESIS
 
     /**
+     * Whether a card dragged [moved] dp down, or up where negative, and let go at [speed] dp a second, ends up small: a
+     * flick says so by its way, a slow drag by how far it came from where it was, small or not.
+     */
+    fun endsSmall(was: Boolean, moved: Float, speed: Float): Boolean = when {
+        abs(speed) > FLICK -> speed < 0
+        was -> moved < FAR
+        else -> moved < -FAR
+    }
+
+    private const val FLICK = 200f
+    private const val FAR = 40f
+
+    /** How long after one carousel changed the card another's change is an echo of it, in ms: longer than a wipe takes. */
+    const val ECHO_MS = 1200L
+
+    /** Whether a carousel's change of the card, [since] ms after the last, only echoes that: [another] one made it. */
+    fun isEcho(another: Boolean, since: Long): Boolean = another && since < ECHO_MS
+
+    /** How far a card showing [share] of its width has let go of its edges, 0 to 1: both cards of a pair say the same. */
+    fun apart(share: Float): Float = (minOf(share, 1f - share) / LET_GO).coerceIn(0f, 1f)
+
+    /** How opaque what is on a card is, [away] pages from the middle: gone while it is still narrow, so two never mix. */
+    fun contentAlpha(away: Float): Float = (1f - abs(away) / FADED).coerceIn(0f, 1f)
+
+    /**
+     * How opaque one presentation's controls are [age] seconds after the card changed to it, or from it where not
+     * [incoming]: the old are gone before the new are half there. NaN is a card that is not changing.
+     */
+    fun handover(incoming: Boolean, age: Float): Float = when {
+        age.isNaN() -> 1f
+        incoming -> ((age - 0.08f) / 0.17f).coerceIn(0f, 1f)
+        else -> (1f - age / 0.1f).coerceIn(0f, 1f)
+    }
+
+    /** How much of the next player's sliver beside the card there is, [age] seconds after it changed to or from [large]. */
+    fun sliver(large: Boolean, age: Float): Float {
+        val way = if (age.isNaN()) 1f else (age / 0.25f).coerceIn(0f, 1f)
+        val eased = way * way * (3 - 2 * way)
+        return if (large) 1f - eased else eased
+    }
+
+    /** How long a change of presentation is followed, in seconds: past the end of SystemUI's own transition. */
+    const val HANDOVER = 1f
+
+    /** The share of the way over which cards let go, and by which what is on one has faded. */
+    private const val LET_GO = 0.12f
+    private const val FADED = 0.55f
+
+    /**
      * The room believed, of the measurements read one after another: the first at once, then only one read twice
      * running, so a card caught while a wake or doze animation moves it changes nothing.
      */

@@ -61,9 +61,12 @@ internal class ComposeHost(classLoader: ClassLoader) {
         updateRememberedValue.invoke(composer, value)
     }
 
-    private companion object {
+    companion object {
         /** `mutableStateOf`'s mask for leaving its mutation policy at structural equality. */
-        const val DEFAULT_POLICY = 2
+        private const val DEFAULT_POLICY = 2
+
+        /** A mask for Compose's `changed` argument that leaves parameter [at] to be compared, not taken as unchanged. */
+        fun unmarked(at: Int): Int = (0b111 shl (3 * at + 1)).inv()
     }
 }
 
@@ -88,9 +91,9 @@ internal class LargePlayerControls(
     private val settings: () -> Any,
     private val composingLockScreen: () -> Boolean?,
 ) {
-    private val media = classLoader.hostClass("$REMEDIA.compose.MediaKt")
-    private val scopeType = classLoader.hostClass("com.android.compose.animation.scene.ContentScope")
-    private val viewModelType = classLoader.hostClass("$VIEW_MODEL.MediaViewModel")
+    val media = classLoader.hostClass("$REMEDIA.compose.MediaKt")
+    val scopeType = classLoader.hostClass("com.android.compose.animation.scene.ContentScope")
+    val viewModelType = classLoader.hostClass("$VIEW_MODEL.MediaViewModel")
     private val navigationType = classLoader.hostClass("$VIEW_MODEL.MediaNavigationViewModel")
     private val playPauseType = classLoader.hostClass("$VIEW_MODEL.MediaPlayPauseActionViewModel")
     private val secondaryType = classLoader.hostClass("$VIEW_MODEL.MediaSecondaryActionViewModel")
@@ -102,8 +105,8 @@ internal class LargePlayerControls(
     private val secondary = composable("SecondaryAction", scopeType, secondaryType)
 
     private val withPlayPause = classLoader.hostClass("$REMEDIA_MODEL.MediaCardActionButtonLayout\$WithPlayPause")
-    private val modifierCompanion = classLoader.hostClass("androidx.compose.ui.Modifier\$Companion").getField("\$\$INSTANCE").get(null)
-    private val size = classLoader.hostClass("androidx.compose.foundation.layout.SizeKt")
+    val modifierCompanion = classLoader.hostClass("androidx.compose.ui.Modifier\$Companion").getField("\$\$INSTANCE").get(null)
+    val size = classLoader.hostClass("androidx.compose.foundation.layout.SizeKt")
         .declaredMethods.single { it.name == "size-VpY3zN4" }
 
     private val contentViewModelAt = content.parameterTypes.indexOf(viewModelType)
@@ -160,7 +163,7 @@ internal class LargePlayerControls(
 
     private val consume = compose.composerType.getMethod("consume", classLoader.hostClass("androidx.compose.runtime.CompositionLocal"))
     private val localContext = classLoader.hostClass("androidx.compose.ui.platform.AndroidCompositionLocals_androidKt").getField("LocalContext")
-    private val clockView = classLoader.hostClass("com.android.systemui.customization.clocks.view.DefaultClockFaceLayout\$Companion")
+    val clockView = classLoader.hostClass("com.android.systemui.customization.clocks.view.DefaultClockFaceLayout\$Companion")
         .getMethod("clockView", View::class.java, navigation.parameterTypes[navigationModifierAt], compose.composerType)
 
     /** The colours are only nice to have: without them the play button is white. */
@@ -168,7 +171,7 @@ internal class LargePlayerControls(
         .onFailure { logger.warn("The large controls cannot read the card's colours", it) }
         .getOrNull()
 
-    private class Card(val viewModel: Any, val index: Int, val colours: Any?)
+    class Card(val viewModel: Any, val index: Int, val colours: Any?)
 
     private class CardMembers(
         val type: Class<*>,
@@ -181,7 +184,8 @@ internal class LargePlayerControls(
 
     /** By the card scene's `ContentScope`. Main thread, as composition is. */
     private val cards = WeakHashMap<Any, Card>()
-    private val lockViewModels = WeakHashMap<Any, Boolean>()
+    /** The view models of the lock screen's players. */
+    val lockViewModels = WeakHashMap<Any, Boolean>()
 
     /** By scope too, so the title row and the row under it share one; held by what each composition remembers. */
     private val views = WeakHashMap<Any, WeakReference<LargePlayerControlsView>>()
@@ -249,11 +253,19 @@ internal class LargePlayerControls(
         }
     }
 
-    /** Whether the rework is on; reading [settings] has the composition run again as they change. */
-    private fun active(): Boolean {
+    /** Whether the large player is on; reading [settings] has the composition run again as they change. */
+    fun on(): Boolean {
         compose.read(settings())
-        return !broken && NowPlayingBackdrop.largeControls
+        return NowPlayingBackdrop.largePlayer
     }
+
+    /** Whether the large controls are on. */
+    private fun active(): Boolean = on() && !broken && NowPlayingBackdrop.largeControls
+
+    /** The lock screen's large card composing in [scope], or null for any other. */
+    fun card(scope: Any): Card? = cards[scope]
+
+    fun context(composer: Any): Context = consume.invoke(composer, localContext.get(null)) as Context
 
     private fun compose(card: Card, args: List<Any?>, proceed: (List<Any?>) -> Any?) {
         val composer = args[navigation.parameterTypes.indexOf(compose.composerType)]!!
@@ -290,7 +302,7 @@ internal class LargePlayerControls(
 
     /** Runs [body] in a group of its own with the card's view, made where there is none yet and remembered here. */
     private fun place(composer: Any, scope: Any, group: Int, body: (LargePlayerControlsView) -> Unit) {
-        val context = consume.invoke(composer, localContext.get(null)) as Context
+        val context = context(composer)
         compose.replaceable(composer, group) {
             // Remembered where it is composed, as `remember` would.
             val remembered = compose.remembered(composer)
@@ -303,7 +315,13 @@ internal class LargePlayerControls(
         }
     }
 
-    private fun session(card: Card): Any? = (getCards.invoke(card.viewModel) as List<*>).getOrNull(card.index)
+    /** Every player [viewModel] has, in the carousel's order. */
+    fun sessions(viewModel: Any): List<*> = getCards.invoke(viewModel) as List<*>
+
+    private fun session(card: Card): Any? = sessions(card.viewModel).getOrNull(card.index)
+
+    /** Whether [card]'s long-press menu is over it. */
+    fun blocked(card: Card): Boolean = session(card)?.let { blocked(membersOf(it.javaClass), it) } == true
 
     private fun extras(members: CardMembers, session: Any) = (members.additional.invoke(session) as List<*>).mapNotNull(::action)
 
@@ -365,7 +383,7 @@ internal class LargePlayerControls(
         onClick = click?.let { { press(it) } },
     )
 
-    private fun drawable(icon: Any, context: Context): Drawable? = when {
+    fun drawable(icon: Any, context: Context): Drawable? = when {
         loadedType.isInstance(icon) -> loadedDrawable.get(icon) as Drawable
         resourceType.isInstance(icon) -> context.getDrawable(resourceId.getInt(icon))
         else -> null
@@ -403,13 +421,18 @@ internal class LargePlayerControls(
         if (broken) return
         broken = true
         logger.warn("The large controls failed; the player keeps SystemUI's layout", error)
+        composeAgain()
+    }
+
+    /** Has all that read [settings] composed again, once what composes now is done. */
+    fun composeAgain() {
         Handler(Looper.getMainLooper()).post {
             runCatching { settings().let { compose.write(it, (compose.read(it) as Int) + 1) } }
         }
     }
 
     /** The only declared composable of MediaKt [name]d, past any mangling suffix, that starts with [first]. */
-    private fun composable(name: String, vararg first: Class<*>): Method = media.declaredMethods.filter { method ->
+    fun composable(name: String, vararg first: Class<*>): Method = media.declaredMethods.filter { method ->
         method.name.substringBefore('-') == name && method.parameterTypes.take(first.size) == first.toList()
     }.let { found -> checkNotNull(found.singleOrNull()) { "${found.size} composables are $name" } }
 

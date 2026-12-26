@@ -2351,3 +2351,60 @@ All on a Pixel 8 Pro, release builds v324 to v330.
   at the same `scaling_max_freq`.
 - EXECUTED: the visualizer off the always-on display, three quick sleeps and wakes, both while playing. NOT RUN: Bars,
   Bloom and Spectrum through a wake on the phone, the glide seen in a recording.
+
+### Several players with the large player, pulse only on the lock screen (v348, v349, `CP4A.261205.008.B2`, 2026-12-26)
+
+- **Cause of the tiny second player.** `MediaKt`'s `PagerContent` lays the cards out in Material's
+  `CarouselKt.HorizontalCenteredHeroCarousel` with an 8 dp gap and small items of up to 48 dp, and `Card` draws every
+  card but the current one as `MediaPresentationStyle.Thumbnail`, a disc. Beside a tall card that is a stray bubble.
+- **`LargePlayerDeck`.** While the lock screen's `Large` `PagerContent` composes, the carousel's gap and both small
+  sizes are 0, so a card is as wide as the lock screen allows. `Card`'s two presentations are
+  both `Large` there: left alone, a card on its way in or out shrank in height too and the notifications under it jumped
+  (seen in v348). The other players are records composed after `MediaKt.AppIcon`, in the same header box; a tap calls
+  `MediaViewModel.onCardSelected`, whose `currentIndex` the carousel's own effect scrolls to. At most three are shown.
+- EXECUTED (v349, Spotify and YouTube Music, screen recording): a tap on the record, a swipe back, both at a constant
+  height; Large controls off; Full screen style and the shade keep SystemUI's carousel. MEASURED once each over 4 s:
+  SystemUI's process used 399 ticks with the playing card in front and 452 with it behind the paused one. NOT RUN: three
+  or more players, right-to-left languages, TalkBack, a long output device name beside three records.
+- **`LargePlayerSwap`: how one card gives way to the next (v357 to v363).** With no gap and no small size, Material's
+  carousel is a straight curtain. Its item mask (`CarouselItemDrawInfoImpl.getMaskRect`, which both the item's layer and
+  its clip draw by) is drawn in on every side by up to 7 dp while a card shows less than all of its width; what is on
+  the card fades and shrinks through a layer on `CardForegroundContent`'s modifier (`CardForeground` has one too, but it
+  is handed null and never used). Only the lock screen's carousel has a smallest size of 0, which tells its items apart.
+  The inset and scale follow a `SpringFollower` on the expressive fast spatial spring, so a card lands with a bounce;
+  the carousel's scroll and fling take the default spatial spring. `PagerState.scroll` only hands on to
+  `scroll$suspendImpl`, and a hook on it never ran for a tap (v361, inferred: built into its caller); the hook is on the latter.
+- EXECUTED (v362 and v363, screen recording, frame by frame): record tap both ways, slow swipe, fling, and a drag let go early,
+  which springs back; the shade keeps its small preview card. The tap's movement took about 0.14 s before the spring
+  and 0.24 s with it. NOT RUN: as above, and reduced motion.
+- **Cards wiping back and forth.** Seen once (v350, first wake after a module reload that followed the camera over the
+  lock screen): the card changed about every 0.8 s, from before any touch. NOT REPRODUCED in some 15 scripted runs since.
+  From the bytecode: `MediaRepositoryImpl.currentCarouselIndex` is shared by every `MediaViewModel`, each carousel
+  scrolls to it and writes it as it passes a card, so two alive at once and moving opposite ways overrule each other.
+  `LargePlayerDeck.chosen` lets no carousel change the card within 1.2 s of another's change. That this was the cause is
+  inferred, not observed.
+- **Pulse.** `EdgePulse.onLockScreen`: the keyguard is locked, the shade's window is visible (it is not while an app
+  occludes the lock screen) and the display is lit or dozing. A partial wake lock is held for a pulse on the always-on
+  display. EXECUTED (v349, test notifications): lights on the always-on display and the lock screen; not on the home
+  screen, in Settings, or over the camera opened from the lock screen (two posts). NOT RUN: an unlock in the middle of a
+  pulse, a phone with no screen lock.
+- XAX, BBC and XAX-MCP: not used by this module, so there are no pins to check.
+
+### The large player: over the lock icon, and swiped small (v365 to v371, `CP4A.261205.008.B2`, 2026-12-26)
+
+- **Cause of the overlap.** A smartspace line appearing pushes the card down at once, while a new height waited for the
+  250 ms settle, two equal readings and a 300 ms glide. MEASURED (v365, line hidden and shown by a debug build): the
+  card's bottom went from 2002 px to 2134, 12 px from the lock icon, for about 0.52 s. `Fit.hold` now cuts the card to
+  the room it has as it is placed. MEASURED after (v366): one placement at 2134, 26 ms in the log and one frame in the
+  recording, then never past 2002. Growing still waits and glides.
+- **`LargePlayerSwipe`.** Touches are read at the window root's `dispatchTouchEvent`. That is
+  `SceneWindowRootView`; `NotificationShadeWindowView` exists too but never ran here (v366, v367). A
+  vertical swipe that starts on the card and goes the way it can is taken with a cancel to SystemUI; all else passes.
+  Behind the open shade the lock screen's card has no bounds (seen in v370). Behind the unlock screen, an overlay, it is
+  expected to keep them, so no touch is taken while the window's `SceneInteractor` lists any overlay.
+- **Handover.** SystemUI draws the scenes of `Large` and `Default` over each other while the card changes size (seen in
+  v368). `LargePlayerSwap.changed` fades the old one's controls out before the new one's come in.
+- EXECUTED (v368 to v371, screen recording): slow swipes and flicks both ways, a short drag springing back, small kept
+  through a sleep and wake, sideways swipes between players, a swipe down on the large card opening the shade. No swipe
+  unlocked the phone. NOT RUN: the unlock screen (the phone was kept unlocked by a trusted source), the seek bar, one player only, TalkBack, landscape, reduced
+  motion, Pixel 11 Pro. The small size is not kept over a SystemUI restart.

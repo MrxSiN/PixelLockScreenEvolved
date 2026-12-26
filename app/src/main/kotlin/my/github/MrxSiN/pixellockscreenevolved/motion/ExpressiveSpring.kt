@@ -4,6 +4,7 @@ import android.animation.Animator
 import android.animation.AnimatorListenerAdapter
 import android.animation.ValueAnimator
 
+import kotlin.math.abs
 import kotlin.math.atan
 import kotlin.math.cos
 import kotlin.math.exp
@@ -16,7 +17,7 @@ import kotlin.math.sqrt
  * by a damping ratio and a stiffness rather than a duration and an easing curve.
  * Its values are worked out without Android, so they can be unit tested.
  */
-class ExpressiveSpring(private val dampingRatio: Float, stiffness: Float) {
+class ExpressiveSpring(val dampingRatio: Float, val stiffness: Float) {
 
     private val naturalFrequency = sqrt(stiffness.toDouble())
 
@@ -94,5 +95,41 @@ class ExpressiveSpring(private val dampingRatio: Float, stiffness: Float) {
 
         /** `MotionScheme.expressive().defaultEffectsSpec()`: opacity and colour over a larger area, without bounce. */
         val DEFAULT_EFFECTS = ExpressiveSpring(dampingRatio = 1f, stiffness = 1600f)
+    }
+}
+
+/** A value on a [spring] after a [target] that may move at any time, keeping its speed as it does. */
+class SpringFollower(private val spring: ExpressiveSpring) {
+
+    var target = 0f
+    var value = 0f
+        private set
+    private var speed = 0f
+
+    val resting: Boolean get() = value == target && speed == 0f
+
+    fun snap() {
+        value = target
+        speed = 0f
+    }
+
+    /** Moves on by [seconds]; a pause longer than a few frames counts as one, so it never jumps. */
+    fun advance(seconds: Float) {
+        var left = seconds.coerceIn(0f, LONGEST)
+        val damping = 2 * spring.dampingRatio * sqrt(spring.stiffness)
+        while (left > 0f) {
+            val dt = minOf(left, STEP)
+            speed += (spring.stiffness * (target - value) - damping * speed) * dt
+            value += speed * dt
+            left -= dt
+        }
+        if (abs(target - value) < REST && abs(speed) < REST_SPEED) snap()
+    }
+
+    private companion object {
+        const val LONGEST = 0.05f
+        const val STEP = 0.002f
+        const val REST = 0.001f
+        const val REST_SPEED = 0.01f
     }
 }
