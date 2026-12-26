@@ -39,6 +39,17 @@
 
 ### Changed
 
+- Charging effects: **redesigned, with no ring standing there all the time.**
+  As you plug in, energy flows in round the lock icon, a Material shape blooms out
+  from behind it and fills like a liquid, then it goes out of sight, coming back
+  for a small sip now and then and as the screen wakes. A **charger's cable**
+  (wavy lines, a burst), **USB** (blocks, a rounded square) and **wireless**
+  (closing arcs, a flower) each have their own look. It all stays clear of text,
+  chips and notifications.
+- Charging effects: with **Limit to 80%**, 80% is full. When Pixel charges past it
+  to recalibrate, the full shape fills once more, and the details line says so.
+- Charging effects: the details line puts the USB speed first: "480 Mbps · File
+  transfer".
 - Music visualizer: Bloom takes the place of **Halo**. The colour that was called
   Spectrum is now **Multicolor**.
 - Notification pulse: it plays **only on the lock screen and the always-on
@@ -46,6 +57,15 @@
 
 ### Fixed
 
+- Charging effects: battery warnings (too warm, too cold, charger voltage, battery
+  fault) and paused charging are now **written out**; Android's line does not tell them.
+- Charging effects: **nothing showed on the always-on display** where SystemUI
+  hides the lock icon there. The charge now shows there regardless, and plugging
+  in, filling up and unplugging play there too.
+- Large clock: **it no longer snaps into place when waking from the always-on
+  display.** After a while asleep, a tall clock sank a little and then jumped up;
+  it now glides straight to its place. It also no longer changes height just after
+  a wake that follows a clock setting change.
 - Album art: **the large player could still reach the fingerprint sensor.** It now
   follows the room above the lock icon as that changes.
 - Album art: **a second player squeezed the large one** and showed as a tiny

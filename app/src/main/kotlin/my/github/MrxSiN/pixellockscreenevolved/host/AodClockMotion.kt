@@ -35,9 +35,11 @@ internal object AodClockMotion {
     /** How far placement belongs to SystemUI, from 0 at the awake pin to 1 at its always-on position. */
     fun towardAodPosition(doze: Float): Float = smoothstep((doze - PLACED_BY) / (1f - PLACED_BY))
 
-    /** Inner-view correction left after SystemUI takes ownership of always-on placement. */
-    fun placementCorrection(awakeCorrection: Float, doze: Float): Float =
-        awakeCorrection * (1f - towardAodPosition(doze))
+    /** Where the clock stands between its [awake] place and its [aod] one, both already on screen. */
+    fun placement(awake: Float, aod: Float, doze: Float): Float = awake + (aod - awake) * towardAodPosition(doze)
+
+    /** The top nearest [top] that keeps a clock [height] tall above [floor], and under [highest] whatever its height. */
+    fun heldBetween(top: Float, height: Float, highest: Float, floor: Float): Float = maxOf(minOf(top, floor - height), highest)
 
     private fun smoothstep(t: Float): Float = t.coerceIn(0f, 1f).let { it * it * (3f - 2f * it) }
 }

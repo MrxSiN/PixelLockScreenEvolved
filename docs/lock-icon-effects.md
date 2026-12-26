@@ -11,7 +11,7 @@ and framework signatures.
 <tr>
 <td align="center" valign="top" width="25%"><img src="screenshots/lock-visualizer-bars.jpg" width="180" alt="Bars round the sensor"><br><sub>Bars</sub></td>
 <td align="center" valign="top" width="25%"><img src="screenshots/lock-visualizer-horizontal-wave.jpg" width="180" alt="Horizontal wave"><br><sub>Horizontal wave</sub></td>
-<td align="center" valign="top" width="25%"><img src="screenshots/lock-charging.jpg" width="180" alt="Charging ring"><br><sub>Charging</sub></td>
+<td align="center" valign="top" width="25%"><img src="screenshots/lock-charging.jpg" width="180" alt="Charging"><br><sub>Charging</sub></td>
 <td align="center" valign="top" width="25%"><img src="screenshots/aod-visualizer.jpg" width="180" alt="Visualizer on the always-on display"><br><sub>Always-on display</sub></td>
 </tr>
 </table>
@@ -33,7 +33,11 @@ The child hosts two things:
 | | Class | Draws with |
 |---|---|---|
 | Music | `VisualizerRing` (capture, levels) | `VisualizerPainter` |
-| Charge | `ChargeEffects` (state, animations), `ChargeWatcher` (data) | `ChargePainter` |
+| Charge | `ChargeEffects` (state, events), `ChargeShow` (timing, shapes), `ChargeWatcher` (data) | `ChargePainter` |
+
+On the always-on display SystemUI may hide the icon, and its child with it, so
+the charge is drawn there by `ChargeStage`, a view over the lock screen's window
+that is gone whenever the phone is awake.
 
 Both painters speak one Material 3 Expressive language: flat tonal colour,
 pill bars and the wavy line of Material's progress indicators (`wavyArc`,
@@ -66,13 +70,11 @@ shown: Android has no source for it.
 ## Not repeating SystemUI
 
 SystemUI's own charging line, on the lock screen and the always-on display,
-already says the percentage, how fast and the time to full, and the battery's
-own warnings. One more line, just above it, says only what it does not: the
+already says the percentage, how fast and the time to full. One more line, just above it, says only what it does not: the
 power flowing in now, and where turned on its peak since plugging in and the
-charger's limit (labelled "charger", as it is not what it delivers), the current, the battery's temperature, the USB mode and negotiated speed, and the
-port's own warnings (liquid or debris, an unreliable cable, a charger limiting
-power). Battery warnings
-only tint the ring.
+charger's limit (labelled "charger", as it is not what it delivers), the current, the battery's temperature, the USB link's negotiated speed and mode, and
+warnings: the battery's (too warm, too cold, charger voltage, a fault, paused) and
+the port's (liquid or debris, an unreliable cable, a charger limiting power).
 
 That line is SystemUI's own kind of view: a third `KeyguardIndicationTextView`
 made as `KeyguardIndicationArea` makes its two (centred, live region,
@@ -87,18 +89,17 @@ over 1000 ms, the new one comes down from that far above over 1000 ms
 calls `switchIndication`, which rises. It moves with the area for burn-in,
 doze and unlock.
 
-## Battery protection on the ring
+## Battery protection
 
 Pixel's Charging optimization is read as SystemUI reads it: secure
 `charge_optimization_mode` 1 is Limit to 80%, and the battery broadcast's
 `android.os.extra.CHARGING_STATUS` is the health HAL's charging state (4 long
 life: held at the limit or by Battery Defender; 5 adaptive: Adaptive Charging
-waiting for the alarm). With a cap, the track ends at 80% in a stop dot and the
-rest of the ring is a reserve of small dots (`ChargeArcs`, desk-tested). Held,
-the wave lies flat, the arc dims and brightens over 4 s and a halo breathes at
-the stop; adaptive adds a light running along the reserve every 3.2 s. On the
-always-on display all of it is still. Reaching the hold sends the one ripple a
-full battery gets, and a hold is never shown as "Charging paused".
+waiting for the alarm). With a cap, the level is shown against the cap
+(`ChargeState.fill`, desk-tested): at 80% the shape is full, and reaching the hold
+plays the finish a full battery gets. A limited battery still charging above 80%
+is recalibrating (`ChargeState.recalibrating`): the full shape turns a tone darker
+and fills once more, from 80% to 100%. A hold is never shown as "Charging paused".
 The current is read each second; the line shows the power's and the current's average since it last
 changed and moves at most every 15 seconds (`ChargeLinePacer`), so SystemUI's
 1.2-second switch animation is not always running. On the lock screen SystemUI
@@ -115,7 +116,9 @@ close as on the always-on display, where SystemUI uses its first line.
   without a draw. On sleep and wake the ring eases between the live spectrum
   and the still outline. Capture stops at sleep. After the transition the
   outline redraws for state changes and the minute burn-in shifts.
-- The charging ring animates only while plugged in, on an awake screen.
+- Charging runs frames only while an event plays (1.4 to 4.4 s). Between sips one
+  delayed message waits, 7 to 14 s; on the always-on display the outline is drawn
+  once a minute. A partial wake lock is held only for an event played there.
 - Frames are drawn without allocation; gradients are made again only when the
   geometry they span moves by whole pixels.
 

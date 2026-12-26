@@ -286,25 +286,27 @@ Wallpaper & style → Lock screen → **Visualizer** → **Charging effects**.
 
 <table>
 <tr>
-<td align="center" valign="top" width="33%"><img src="screenshots/lock-charging.jpg" width="180" alt="The charging ring"><br><sub>Charging</sub></td>
+<td align="center" valign="top" width="33%"><img src="screenshots/lock-charging.jpg" width="180" alt="Plugged in to a charger"><br><sub>Charging</sub></td>
 <td align="center" valign="top" width="33%"><img src="screenshots/aod-charging.jpg" width="180" alt="On the always-on display"><br><sub>Always-on display</sub></td>
 <td align="center" valign="top" width="33%"><img src="screenshots/page-charging-effects.png" width="180" alt="The page"><br><sub>The page</sub></td>
 </tr>
 </table>
 
-The lock icon shows the charge as Material's circular wavy progress indicator,
-in the music visualizer's colour. SystemUI's own charging line, with the
+The charge plays as events round the lock icon rather than a ring that always
+stands there: energy flows in round it as you plug in, a shape blooms out from behind the
+icon and fills like a liquid, then it goes back behind the icon. SystemUI's own charging line, with the
 percentage, how fast and the time to full, stays as it is and is not repeated.
 
 | | |
 |---|---|
-| **Charging** | A low wave round the sensor filled from the top to the battery's level, a small gap, then the flat track the rest of the way. The wave runs faster the more power flows in, and lies flat once full or paused. |
-| **Battery protection** | Follows Pixel's **Charging optimization**. With **Limit to 80%**, the track ends at 80% in Material's stop indicator, a dot, and the last fifth stays in reserve as a row of small dots. Held there (or by Battery Defender), the wave lies flat, one ripple says it got there, and the stop breathes in a soft halo; no "paused" warning. While **Adaptive Charging** holds the charge until it is time to finish by your alarm, a light also runs along the reserve, the charge still to come. |
-| **Plugging in and out** | The ring fills from nothing to the level with one ripple; unplugging drains it. One ripple when the battery is full. The same for USB-C and wireless. |
-| **One line above SystemUI's** | Only what SystemUI's line does not say: the power and current flowing in, if chosen the peak since plugging in and the charger's limit (named as such, as it is not what flows), the battery's temperature, and the USB mode and negotiated speed, or that the phone is powering an accessory. It sits just above SystemUI's own charging line at the bottom, as close as on the always-on display, in its colour, type and shadow, changes with SystemUI's fade and timing turned over (the old text drops away, the new comes down from above), and goes with it onto the always-on display. The figures are the average since they last changed and move at most every 15 seconds; anything else it says changes at once. **Show charging details** off hides it; under it, **Power now**, **Peak power**, **Charger's limit**, **Current**, **Battery temperature** and **USB connection** each choose whether the line tells that figure (all on by default but the peak and the limit). |
-| **Warnings** | The ring turns the error colour for heat, cold, charger voltage or a battery fault (SystemUI says which). Liquid or debris in the port, an unreliable cable or a charger limiting power, which SystemUI does not say, are written in that line. |
-| **Always-on display** | A thin, dimmed arc at the level, moved each minute for burn-in like the visualizer. **On always-on display** turns it off. |
-| **With music** | The music has the ring while it plays; the charge comes back when it stops. |
+| **Cable, USB, wireless** | Each has its own arrival, shape and colour, all Material 3 Expressive. A **charger's cable**: two wavy lines run up round the icon from the port's side, then a soft burst, in the primary colour. **USB** (a computer): blocks light up one by one round the icon, then a rounded square, in the secondary colour. **Wireless**: arcs close in, then a flower, in the tertiary colour. Everything stays in the free room round the icon, so it never crosses text, chips or notifications. |
+| **While charging** | Nothing stays on screen. A small sip of the same comes by every 7 to 14 seconds, sooner the more power flows in, and the charge shows once each time the screen wakes. |
+| **Battery protection** | Follows Pixel's **Charging optimization**. With **Limit to 80%** (or while **Adaptive Charging** waits), 80% is the goal, so at 80% the shape is full, and reaching it plays the same finish as 100%. Once Adaptive Charging goes on, 100% is the goal again. When Pixel charges past the limit to recalibrate, the full shape turns a tone darker and fills once more, from 80% to 100%, and the details line says "Past 80% to recalibrate". A hold is never shown as "paused". |
+| **Full and unplugging** | Reaching the goal, a bright edge closes round the shape, which springs to a circle and back. Unplugging drains the shape, and the lines, blocks or arcs leave the way they came. |
+| **One line above SystemUI's** | Only what SystemUI's line does not say: the power and current flowing in, if chosen the peak since plugging in and the charger's limit (named as such, as it is not what flows), the battery's temperature, and the USB link's negotiated speed and mode, or that the phone is powering an accessory. It sits just above SystemUI's own charging line at the bottom, as close as on the always-on display, in its colour, type and shadow, changes with SystemUI's fade and timing turned over (the old text drops away, the new comes down from above), and goes with it onto the always-on display. The figures are the average since they last changed and move at most every 15 seconds; anything else it says changes at once. **Show charging details** off hides it; under it, **Power now**, **Peak power**, **Charger's limit**, **Current**, **Battery temperature** and **USB connection** each choose whether the line tells that figure (all on by default but the peak and the limit). |
+| **Warnings** | The shape shakes in the error colour for heat, cold, charger voltage, a battery fault or liquid or debris in the port, and the line above SystemUI's says which, as SystemUI does not. An unreliable cable, a charger limiting power or paused charging are written in that line too. |
+| **Always-on display** | A dim outline of the source's shape filled to the level, moved each minute for burn-in like the visualizer. Plugging in, filling up and unplugging play there too, dimmed. It shows even where SystemUI hides the lock icon. **On always-on display** turns it off. |
+| **With music** | The music has the icon while it plays; the charge comes back when it stops. |
 
 Live USB transfer speed is not shown: Android has no source for it.
 

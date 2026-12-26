@@ -492,7 +492,7 @@ internal class VisualizerPainter(context: Context) {
 
     /**
      * The unlock steps' shapes alone ([unlockSteps]) round a ring at [ring] about ([centreX], [centreY]), an icon
-     * [radius] across: for the charging ring, which bursts the same way ([burstThrow], [burstLeft]).
+     * [radius] across: for the charge, which bursts the same way ([burstThrow], [burstLeft]).
      */
     fun drawSteps(canvas: Canvas, centreX: Float, centreY: Float, radius: Float, ring: Float) {
         cx = centreX
@@ -792,7 +792,7 @@ internal class VisualizerPainter(context: Context) {
  * Writes into this path Material's wavy line bent round a circle: [radius] from ([cx], [cy]), [waves] crests to a
  * full turn, starting [from] radians clockwise from the top and running [sweep] radians, each point standing
  * [amplitude] (of the radians run so far) out and in from the circle as the wave passes, the wave moved on by [phase].
- * Shared by the music's wavy ring and the charging ring.
+ * Shared by the music's wavy ring and the charge's wavy lines.
  */
 internal inline fun Path.wavyArc(
     cx: Float, cy: Float, radius: Float, waves: Int, phase: Float, from: Float, sweep: Float,

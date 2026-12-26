@@ -114,7 +114,7 @@ internal class VisualizerStep(key: String, val title: String, val labels: List<S
 /** Whether the lock icon shows the charge: connecting, charging, full and disconnecting ([ChargePainter]); off until turned on. */
 internal object ChargingEffectsSetting : SecureSwitch("pixel_lock_screen_evolved_charging_effects")
 
-/** Whether a line over the charging ring tells the watts and the USB link, which SystemUI's own charging line does not. */
+/** Whether a line above SystemUI's own charging line tells the watts and the USB link, which SystemUI's own charging line does not. */
 internal object ChargingDetailsSetting : SecureSwitch("pixel_lock_screen_evolved_charging_details", onByDefault = true)
 
 /** Each figure the charging line can tell ([ChargeText.line]), on until turned off unless [onByDefault] is false. */
@@ -124,7 +124,7 @@ internal enum class ChargeDetail(key: String, val title: String, val example: St
     CHARGER("charger", "Charger's limit", "The most it can supply, not what flows: 30 W charger", onByDefault = false),
     CURRENT("current", "Current", "2.1 A"),
     TEMPERATURE("temperature", "Battery temperature", "31 °C"),
-    USB("usb", "USB connection", "File transfer · 5 Gbps"),
+    USB("usb", "USB connection", "5 Gbps · File transfer"),
     ;
 
     val setting = SecureSwitch("pixel_lock_screen_evolved_charging_detail_$key", onByDefault)
@@ -136,5 +136,5 @@ internal enum class ChargeDetail(key: String, val title: String, val example: St
     }
 }
 
-/** Whether the always-on display shows the charge too: a thin, still arc at the level, without words. */
+/** Whether the always-on display shows the charge too: events dimmed, and between them a still outline filled to the level ([ChargeStage]). */
 internal object ChargingAodSetting : SecureSwitch("pixel_lock_screen_evolved_charging_aod", onByDefault = true)
