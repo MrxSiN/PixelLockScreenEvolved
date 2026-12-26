@@ -47,21 +47,21 @@ class ChargeStateTest {
     @Test
     fun theLineSaysOnlyWhatSystemUiDoesNot() {
         val usb = UsbLink("File transfer", 5000, false)
-        // Percentage, speed and time to full are SystemUI's own line; the battery's warnings too.
+        // Percentage, speed and time to full are SystemUI's own line.
         assertNull(ChargeText.line(state(), usb, emptySet()))
-        assertEquals("18 W · 4.5 A · File transfer · 5 Gbps", ChargeText.line(state(), usb, ALL))
+        assertEquals("18 W · 4.5 A · 5 Gbps · File transfer", ChargeText.line(state(), usb, ALL))
         assertEquals("18 W · 4.5 A", ChargeText.line(state(), UsbLink(UsbLink.CHARGING_ONLY, 480, false), ALL))
         // No current reading: no watts either, as they would be the charger's rating, not what flows.
         assertEquals("31 °C", ChargeText.line(state(currentUa = 0, temperature = 312), UsbLink.NONE, ALL))
         // Full: only the temperature is left to say.
         assertEquals("30 °C", ChargeText.line(state(status = 5, level = 100, temperature = 304), UsbLink.NONE, ALL))
         assertNull(ChargeText.line(state(status = 5, level = 100), UsbLink.NONE, ALL))
-        assertNull(ChargeText.line(state(health = 3), UsbLink.NONE, ALL))
-        // The port's own warnings SystemUI does not tell, so they always show.
+        // Warnings SystemUI does not tell, so they show whatever is chosen.
+        assertEquals("Battery too warm", ChargeText.line(state(health = 3), UsbLink.NONE, emptySet()))
         assertEquals(ChargeWarning.PORT_WET.text, ChargeText.line(state(port = ChargeWarning.PORT_WET), UsbLink.NONE, emptySet()))
         assertEquals("Powering accessory", ChargeText.line(state(status = 3, currentUa = 0), UsbLink(null, null, true), ALL))
         // Only the details chosen.
-        assertEquals("4.5 A · File transfer · 5 Gbps", ChargeText.line(state(), UsbLink("File transfer", 5000, false), setOf(ChargeDetail.CURRENT, ChargeDetail.USB)))
+        assertEquals("4.5 A · 5 Gbps · File transfer", ChargeText.line(state(), UsbLink("File transfer", 5000, false), setOf(ChargeDetail.CURRENT, ChargeDetail.USB)))
         assertEquals("18 W", ChargeText.line(state(), UsbLink("File transfer", 5000, false), setOf(ChargeDetail.POWER)))
     }
 
@@ -104,23 +104,44 @@ class ChargeStateTest {
     }
 
     @Test
-    fun theRingEndsAtTheCapAndKeepsTheRestInReserve() {
-        val turn = Moments.TURN
-        val gap = 0.1f
-        val open = ChargeArcs.of(0.5f, 1f, gap)
-        assertNull(open.stop)
-        assertEquals(turn / 2 - 2 * gap, open.trackSweep, 1e-5f)
-        assertEquals(0f, open.reserveSweep, 0f)
+    fun theLimitIsTheGoalAndPastItIsRecalibrating() {
+        assertEquals(0.5f, state(level = 40, limitOn = true).fill, 1e-6f)
+        val atLimit = state(level = 80, limitOn = true)
+        assertEquals(1f, atLimit.fill, 1e-6f)
+        assertTrue(!atLimit.recalibrating)
 
-        val capped = ChargeArcs.of(0.5f, 0.8f, gap)
-        assertEquals(turn * 0.8f, capped.stop!!, 1e-5f)
-        assertEquals(turn * 0.3f - 2 * gap, capped.trackSweep, 1e-5f)
-        assertEquals(turn * 0.2f - 2 * gap, capped.reserveSweep, 1e-5f)
-        assertTrue(!capped.reached)
+        val past = state(level = 90, limitOn = true)
+        assertTrue(past.recalibrating && past.flowing)
+        assertEquals(1f, past.fill, 0f)
+        assertEquals(0.5f, past.over, 1e-5f)
+        assertTrue(ChargeText.line(past, UsbLink.NONE, ALL)!!.startsWith("Past 80% to recalibrate"))
+        assertNull(ChargeText.line(past, UsbLink.NONE, emptySet()))
+        // Let go down from past the limit: held, not recalibrating.
+        assertTrue(!state(level = 90, status = 4, chargingState = ChargePolicy.STATE_LONG_LIFE, limitOn = true).recalibrating)
+        assertEquals(0f, state(level = 90).over, 0f)
+    }
 
-        // At the cap the wave ends on the stop; past it (the limit turned on above 80%) the reserve starts after the wave.
-        assertTrue(ChargeArcs.of(0.8f, 0.8f, gap).reached)
-        assertEquals(turn * 0.1f - 2 * gap, ChargeArcs.of(0.9f, 0.8f, gap).reserveSweep, 1e-5f)
+    @Test
+    fun adaptiveChargingWaitsAtTheLimitThenGoesOnToFull() {
+        fun adaptive(level: Int, status: Int) = state(level = level, status = status, chargingState = ChargePolicy.STATE_ADAPTIVE)
+        // On the way to the wait: not there yet.
+        assertTrue(!adaptive(40, 2).done && adaptive(40, 2).flowing)
+        assertTrue(adaptive(80, 4).done)
+        assertEquals(1f, adaptive(80, 4).fill, 1e-6f)
+        // The wait is over: full is the goal again, and not reached.
+        assertTrue(!adaptive(90, 2).done && adaptive(90, 2).flowing && !adaptive(90, 2).recalibrating)
+        assertEquals(0.9f, adaptive(90, 2).fill, 1e-6f)
+        assertTrue(adaptive(100, 5).done)
+    }
+
+    @Test
+    fun eachSourceIsToldApart() {
+        assertEquals(ChargeSource.CABLE, ChargeSource.of(1, connected = false))
+        assertEquals(ChargeSource.CABLE, ChargeSource.of(8, connected = false))
+        assertEquals(ChargeSource.USB, ChargeSource.of(2, connected = false))
+        // A computer's fast port counts as a charger, but is a USB host.
+        assertEquals(ChargeSource.USB, ChargeSource.of(1, connected = true))
+        assertEquals(ChargeSource.WIRELESS, ChargeSource.of(4, connected = true))
     }
 
     @Test

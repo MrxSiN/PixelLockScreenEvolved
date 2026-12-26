@@ -49,8 +49,8 @@ import my.github.MrxSiN.pixellockscreenevolved.host.VisualizerPainter.Companion.
  * on the always-on display where chosen ([VisualizerAodSetting]). The settled outline stays still between the
  * minute shifts for burn-in ([AodBurnIn]), on top of SystemUI's own moves of the icon.
  *
- * The same view shows the charge ([ChargeEffects]) where chosen: the connection flowing in, the charging ring,
- * completion and disconnection, and a line of what SystemUI's own charging line leaves out, above it ([IndicationLine]). The music has the ring while it plays; the charge takes it back after.
+ * The same view shows the charge ([ChargeEffects]) where chosen: energy flowing in, completion and disconnection
+ * (on the always-on display through [ChargeStage], as the icon may be hidden there), and a line of what SystemUI's own charging line leaves out, above it ([IndicationLine]). The music has the icon while it plays; the charge takes it back after.
  *
  * Anything this view throws is handed to [onFault] and the view takes itself off, putting the icon back as it was.
  */
@@ -79,7 +79,19 @@ internal class VisualizerRing(
     private val steps = UnlockSteps()
     private val shrink = Matrix()
     private val indication = indicationApi?.let { IndicationLine(it, this) }
-    private val charge = ChargeEffects(context, ::invalidate) { text -> guarded { indication?.show(text) } }
+    private val charge = ChargeEffects(
+        context,
+        invalidate = { invalidate(); showStage() },
+        words = { text -> guarded { indication?.show(text) } },
+        guard = { body -> guarded(body) },
+    )
+
+    private var stage: ChargeStage? = null
+    private var stageFrame = 0L
+    private val at = IntArray(2)
+
+    /** Whether the always-on display is up or coming up. */
+    private var asleep = false
 
     private var enabled = false
     private var minimalIcon = false
@@ -134,7 +146,10 @@ internal class VisualizerRing(
     }
 
     /** Redraws on the always-on display at the turn of each minute, for burn-in ([AodBurnIn]). */
-    private val minuteMove = Runnable { invalidate() }
+    private val minuteMove = Runnable {
+        invalidate()
+        stage?.invalidate()
+    }
 
     private val follow = View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> guarded { fit() } }
 
@@ -149,7 +164,7 @@ internal class VisualizerRing(
     /** Hears one step of fingerprint or face unlock; ahead of the music, as it plays. */
     fun onUnlockStep(step: UnlockStep) = guarded {
         steps.hear(step, SystemClock.uptimeMillis())
-        if (presence > 0f || charge.ringShown) invalidate()
+        if (presence > 0f || charge.hasIcon) invalidate()
     }
 
     override fun onAttachedToWindow() {
@@ -162,6 +177,8 @@ internal class VisualizerRing(
             closers += AutoCloseable {
                 listen(false)
                 charge.detach()
+                stage?.dispose()
+                stage = null
                 indication?.remove()
                 removeCallbacks(minuteMove)
                 icon.removeOnLayoutChangeListener(follow)
@@ -220,8 +237,46 @@ internal class VisualizerRing(
         updateAmbient(if (goingToSleep) 1f else 0f)
         if (!wanted() || dozing || goingToSleep) stopCapture()
         if (!dozing) removeCallbacks(minuteMove)
-        charge.screen(dozing)
+        // By wakefulness: the display stays fully on for seconds after the always-on display is up (MEASURED: 4 s).
+        asleep = dozing || goingToSleep
+        charge.screen(asleep, music = wanted() && (!asleep || onAod))
         invalidate()
+        showStage()
+    }
+
+    /** Shows the charge on the always-on display, or takes it off; the view for it is made the first time it is needed. */
+    private fun showStage() {
+        if (BeforeEachDraw.retired) {
+            // Replaced by a hot reload, and hidden, so no draw has told it: the stage is the new code's.
+            main.post { dispose() }
+            return
+        }
+        // Off altogether rather than dozing: nothing is seen, so nothing is drawn.
+        val on = asleep && charge.onAodNow && display?.state != Display.STATE_OFF
+        if (on && stage == null) stage = (rootView as? ViewGroup)?.let { root -> ChargeStage(root) { guarded { stageFrame(it) } } }
+        stage?.show(on, atOnce = charge.playing)
+        if (on) stage?.invalidate()
+    }
+
+    /** One frame of the charge on the always-on display, in the window's own coordinates, round where the icon stands. */
+    private fun stageFrame(canvas: Canvas) {
+        val view = stage ?: return
+        if (BeforeEachDraw.retired) {
+            view.post { view.dispose() }
+            return
+        }
+        val now = SystemClock.uptimeMillis()
+        val dt = VisualizerLevels.frameStep(now, stageFrame)
+        stageFrame = now
+        icon.getLocationInWindow(at)
+        val cx = at[0] + icon.width / 2f
+        val cy = at[1] + icon.height / 2f
+        val radius = min(icon.width, icon.height) / 2f
+        if (radius <= 0f) return
+        burnInShift(canvas, cx, cy, radius, 1f)
+        val moving = charge.drawAod(canvas, cx, cy, radius, now, dt)
+        canvas.restore()
+        if (moving) view.postInvalidateOnAnimation()
     }
 
     /** Wakefulness changes can announce the transition before the display switches to or from doze. */
@@ -274,6 +329,8 @@ internal class VisualizerRing(
         }
         unclipped.clear()
         indication?.remove()
+        stage?.dispose()
+        stage = null
         (parent as? ViewGroup)?.removeView(this)
     }
 
@@ -284,6 +341,8 @@ internal class VisualizerRing(
         if (open.failed) {
             stopCapture()
             captureFailed = true
+            // The charge may have the icon after all.
+            main.post(recheck)
         } else {
             open.gain = VisualizerLevels.GAINS[sensitivity]
             open.read(levels.targets)
@@ -344,19 +403,19 @@ internal class VisualizerRing(
         if (awake && badgeRadius != null && badgeRadius > 0f) awakeRadius = badgeRadius
         val radius = badgeRadius ?: aodRadius
         val musicOwnsIcon = target > 0f || presence > 0f
-        val burnIn = if (musicOwnsIcon) ambient else if (dozing && charge.onAodNow) 1f else 0f
+        val burnIn = if (musicOwnsIcon) ambient else 0f
         if (burnIn > 0f) burnInShift(canvas, cx, cy, radius, burnIn)
         if (presence > 0f) {
             val fromRadius = if (ambient > 0f && awakeRadius > 0f) awakeRadius else radius
             steps.apply(painter, now)
             painter.draw(canvas, cx, cy, lerp(fromRadius, aodRadius, ambient), cx, levels, presence, minimal, ambient, heard)
         }
-        // The charging ring has the icon: the unlock steps play round it as they do round the music.
-        val stepsOnCharge = awake && !musicOwnsIcon && charge.ringShown
+        // The charge has the icon: the unlock steps play round it as they do round the music.
+        val stepsOnCharge = awake && !musicOwnsIcon && charge.hasIcon
         if (stepsOnCharge) steps.apply(painter, now)
         val burst = if (stepsOnCharge) VisualizerPainter.burstSeconds(painter.ripple) else -1f
         val charging = charge.draw(canvas, cx, cy, radius, now, dt, music = musicOwnsIcon, burst = burst)
-        if (stepsOnCharge) painter.drawSteps(canvas, cx, cy, radius, charge.ringRadius(radius))
+        if (stepsOnCharge) painter.drawSteps(canvas, cx, cy, radius, charge.coreRadius(radius))
         if (burnIn > 0f) canvas.restore()
         val settled = presence == target && minimal == wantMinimal && capture == null && !waiting && !moving && !steps.active(now) && !charging
         if (!dozing && !settled) postInvalidateOnAnimation()

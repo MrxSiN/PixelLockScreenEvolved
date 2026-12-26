@@ -15,11 +15,13 @@ import android.util.TypedValue
 import android.view.View
 import android.view.ViewOutlineProvider
 
+import my.github.MrxSiN.pixellockscreenevolved.motion.SystemMotion
+
 /**
- * The Charging effects page's live preview: the lock icon with the charge ring round it, drawn by the lock screen's
- * own [ChargePainter], at the phone's own battery level, plugged in over and over so the ring's fill and ripple can
- * be seen; with the detailed line under it where that is on ([ChargingDetailsSetting]), and as the always-on display
- * draws it, a thin still arc, where [dozing]. A tap plays the unlock's success round the ring, a long press its
+ * The Charging effects page's live preview: the lock icon drawn by the lock screen's own [ChargePainter], at the
+ * phone's own battery level, plugged in over and over, to each [ChargeSource] in turn; with the detailed line under it
+ * where that is on ([ChargingDetailsSetting]), and as the always-on display draws it, a dim still outline, where
+ * [dozing]. A tap plays the unlock's success round the icon, a long press its
  * failure, drawn by the music visualizer's own [VisualizerPainter] as on the lock screen. The power and readings in the line are made up: Wallpaper & style is not
  * charging the phone. It runs only while shown.
  */
@@ -33,7 +35,7 @@ internal class PickerChargingPreview(context: Context) : View(context) {
     private val density = resources.displayMetrics.density
     private val started = SystemClock.uptimeMillis()
     private var lastFrame = 0L
-    private var phase = 0f
+    private val pose = ChargePose()
     private var line: String? = null
     private var aodOn = false
 
@@ -54,6 +56,8 @@ internal class PickerChargingPreview(context: Context) : View(context) {
         warning = null, amps = SAMPLE_AMPS, celsius = SAMPLE_CELSIUS,
         peakWatts = SAMPLE_PEAK_WATTS, chargerWatts = SAMPLE_CHARGER_WATTS,
     )
+    private val states = ChargeSource.entries.map { state.copy(source = it) }
+
     /** A sample USB link, so the USB detail shows as it would. */
     private val usb = UsbLink("File transfer", SAMPLE_MBPS, false)
     private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -123,28 +127,28 @@ internal class PickerChargingPreview(context: Context) : View(context) {
         val cy = height * ICON_HEIGHT_SHARE
         val radius = PreviewLockIcon.RADIUS_DP * density
         icon.draw(canvas, cx, cy, radius, withCircle = false)
-        if (aodOn) painter.ring(canvas, cx, cy, painter.ringRadius(radius), state, 1f, 1f, 0f, 0f, aod = true)
+        if (aodOn) painter.rest(canvas, cx, cy, radius, sourceNow(SystemClock.uptimeMillis()), 1f)
     }
 
     private fun drawAwake(canvas: Canvas, now: Long, dt: Float) {
         val cx = width / 2f
         val cy = height * ICON_HEIGHT_SHARE
         val radius = PreviewLockIcon.RADIUS_DP * density
-        val ring = painter.ringRadius(radius)
-        val connecting = ((now - started) % CYCLE_MS).toFloat() / ChargePainter.CONNECT_MS
-        phase = (phase + dt / 1000f * (ChargePainter.WAVE_REST + ChargePainter.WAVE_POWER * SAMPLE_WATTS / ChargePainter.FULL_POWER_W)) % Moments.TURN
-        val fill = if (connecting < 1f) 1f - (1f - connecting).let { it * it * it } else 1f
+        val t = ((now - started) % CYCLE_MS).toFloat()
+        ChargeShow.pose(ChargeAct.CONNECT, t, SystemMotion.isReduced, pose)
         steps.apply(stepsPainter, now)
         val burst = VisualizerPainter.burstSeconds(stepsPainter.ripple)
-        icon.draw(canvas, cx, cy, radius)
-        painter.ring(
-            canvas, cx, cy, ring + radius * VisualizerPainter.burstThrow(burst), state, VisualizerPainter.burstLeft(burst),
-            fill, phase, (now - started) / 1000f, aod = false,
+        painter.draw(
+            canvas, cx, cy, radius, sourceNow(now), pose, t, dt,
+            VisualizerPainter.burstLeft(burst), radius * VisualizerPainter.burstThrow(burst), hollow = false,
         )
-        painter.ripple(canvas, cx, cy, ring, connecting)
-        stepsPainter.drawSteps(canvas, cx, cy, radius, ring)
+        icon.draw(canvas, cx, cy, radius)
+        stepsPainter.drawSteps(canvas, cx, cy, radius, painter.coreRadius(radius))
         line?.let { canvas.drawText(it, cx, height - TEXT_BOTTOM_DP * density, text) }
     }
+
+    /** Each source in turn, a cycle each. */
+    private fun sourceNow(now: Long) = states[((now - started) / CYCLE_MS % states.size).toInt()]
 
     private companion object {
         const val SWITCH_MS = 200f
@@ -153,7 +157,7 @@ internal class PickerChargingPreview(context: Context) : View(context) {
         const val ICON_HEIGHT_SHARE = 0.45f
         const val TEXT_SP = 13f
         const val TEXT_BOTTOM_DP = 20f
-        const val CYCLE_MS = 6000L
+        const val CYCLE_MS = 5000L
         const val SAMPLE_WATTS = 18f
         const val SAMPLE_PEAK_WATTS = 22f
         const val SAMPLE_CHARGER_WATTS = 30f

@@ -471,8 +471,7 @@ clipboard (the system's clipboard preview showed it).
   5 adaptive) beside "Charging policy" (2 long life with the limit on). Adaptive
   Charging's own stage comes from the vendor `IGoogleBattery` HAL, which the
   module does not touch. `dumpsys battery set` cannot fake the charging state,
-  so the held and adaptive looks are desk-tested only (`ChargeArcs`,
-  `ChargeStateTest`); the 80% limit look was checked on device. Temperature from the battery broadcast's
+  but root can send SystemUI alone a battery broadcast that does (below). Temperature from the battery broadcast's
   `temperature` (tenths of a degree). Verified on device with `dumpsys battery set usb 1`, `set status 2`
   and `reset`: line above "70% • Charging", white with shadow, on AOD too,
   gone when unplugged.
@@ -1905,7 +1904,7 @@ SystemUI. Only clocks whose style says `choosesAodPlace` (the iOS clock) read
 them. Every other clock still hands its place to SystemUI as it dozes.
 
 - **Top:** `ClockFacePlacement.pinComposedTop` keeps the awake pin through the
-  doze, where before `AodClockMotion.placementCorrection` released it. It adds
+  doze, where otherwise `AodClockMotion.placement` hands it over. It adds
   a burn-in walk of `AodBurnIn.slide` + `MAX_SLIDE_DP` dp (0 to 6 dp down),
   scaled by the doze. The floor and status-bar clamps still apply.
 - **Middle, card at the top:** `ComposedSmartspacePlacement.moveUnder` blends
@@ -2414,3 +2413,45 @@ All on a Pixel 8 Pro, release builds v324 to v330.
   through a sleep and wake, sideways swipes between players, a swipe down on the large card opening the shade. No swipe
   unlocked the phone. NOT RUN: the unlock screen (the phone was kept unlocked by a trusted source), the seek bar, one player only, TalkBack, landscape, reduced
   motion, Pixel 11 Pro. The small size is not kept over a SystemUI restart.
+
+### The large clock snapping as the display wakes (v372 to v375, `CP4A.261205.008.B2`, 2026-12-26)
+
+- **Cause.** SystemUI's always-on place, moved and scaled for burn-in (scale 0.942 asleep, 0.9 awake here), puts a tall
+  clock past the floor above the sensor, so `ClockFacePlacement` lifts it. The lift was applied to the glide's current
+  position rather than to its end, so the clock stuck to the floor, sank as the burn-in scale eased out, and left it at
+  full speed. MEASURED (v372, Hyper clock, Pixel 8 Pro, recording at half size): top 94 to 106.6, then to 92.6 px within
+  4 frames. The always-on place is now held on screen first (`heldOnScreen`) and the clock glides to and from that.
+  MEASURED after (v374): 108.9 to 91.5, never down, at most about 1.3 px a frame.
+- **Resize after a wake.** SystemUI draws the clock faces into the picker's previews too (here at scale 1.0), and those
+  overwrote `restedScales` and the room, so a face built while the display dozed was 1756 px tall and grew to 2002 once
+  awake. Only the lock screen's window writes them now, and `restedRoom` is given to a new face with the scale.
+  EXECUTED (v375): width setting changed and put back while dozing, then woken; the clock kept its size.
+- The first wake after SystemUI restarts still learns both, as before.
+- **Every clock.** All large faces share this placement. MEASURED (v376, a debug build logging it each frame; one wake
+  and one sleep each): all eight styles at their default, at the largest size, and at the largest size in the lowest
+  position, iOS also with its always-on place at the top. None moved backwards, stepped while the doze held still, or
+  went past the floor. Each clock handed to SystemUI's place stayed within 1.6 px of `AodClockMotion`'s curve. Widths,
+  adaptive size, rotation and imported fonts: NOT RUN, nor was a Pixel 11 Pro.
+
+### Charging effects redrawn as events (v378 to v385, `CP4A.261205.008.B2`, 2026-12-26)
+
+- **Always-on display.** SystemUI does not draw `DeviceEntryIconView` there while the phone is kept unlocked, so its
+  child, the ring, never showed. `ChargeStage` is a view at the front of the shade's window root, over the reveal scrim,
+  visible only while not interactive. MEASURED: `Display.getState` stays `ON` about 4 s after going to sleep, so it goes
+  by `PowerManager.isInteractive`; by the display's state the outline came 4 s late.
+- **USB or a charger.** A computer's fast port reads as `plugged` 1 at first, so a connected `USB_STATE` makes it USB.
+- **Room.** A first look sent energy up from the port through the bottom text and past Now Playing's chip. The chip's top
+  is 96 px (32 dp) below the icon's circle (MEASURED, Pixel 8 Pro), so all is now held to 20 dp (`REACH_DP`).
+- **Frames.** MEASURED (v385, no recording, 3 runs of 4 s each, wireless plug-in on the awake lock screen): 13, 0 and 1
+  janky of 687, 590 and 585; 95th percentile 15 to 18 ms. SystemUI main thread 217 to 285 ms/s, against 125 to 185 with
+  the effects off.
+- **Warnings.** SystemUI's line tells no battery health warning: at most the level ("60%") on the always-on display,
+  nothing awake (seen in v386 for health 3, 4, 5 and 7), so the module's line now writes each out.
+- **Faking any state.** `am broadcast -p com.android.systemui -a android.intent.action.BATTERY_CHANGED --ei plugged 1
+  --ei level 80 --ei status 4 --ei android.os.extra.CHARGING_STATUS 4 ...` as root reaches SystemUI alone, charging state
+  included; `USB_STATE --ez connected false` likewise. `dumpsys battery reset -f` brings the real one back.
+- EXECUTED on a Pixel 8 Pro with such broadcasts (screen recordings): plug-in by cable, USB and wireless; 80% reached and
+  held; 90% with the limit on; Adaptive Charging waiting at 80%, going on at 90% and full (v387);
+  too warm, too cold, over voltage and battery fault, awake and too warm and too cold on the always-on display (v386, v387); unplugging by USB; a sip while charging; sleep and wake; wireless plug-in on the always-on
+  display; the picker's preview, both looks. NOT RUN: a real charger, a real wireless pad or a real recalibration, a real
+  warning or Adaptive Charging night, animations off, music starting over an event, a locked (untrusted) phone, Pixel 11 Pro.

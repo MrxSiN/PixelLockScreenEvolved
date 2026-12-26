@@ -5,7 +5,7 @@ import android.content.ContentResolver
 /**
  * The Charging effects page, opened from the Visualizer page ([PickerLockIconPage]), under a pinned live preview ([PickerChargingPreview]) of the lock screen
  * or, as chosen beside it, the always-on display: the switch ([ChargingEffectsSetting]), then, while it is on, whether
- * the always-on display shows the ring too ([ChargingAodSetting]) and whether a line above SystemUI's charging line
+ * the always-on display shows the charge too ([ChargingAodSetting]) and whether a line above SystemUI's charging line
  * tells details ([ChargingDetailsSetting]), and which ([ChargeDetail]): power now, its peak, the charger's limit, current, battery temperature and the
  * USB connection, each its own switch, greyed while the line is off. Kept to these on purpose: the look follows the
  * music visualizer's colour.
@@ -73,7 +73,7 @@ internal class PickerChargingPage(private val rows: PickerRows) {
 
     companion object {
         const val TITLE = "Charging effects"
-        const val DESCRIPTION = "A wavy ring round the fingerprint sensor, filled to the battery's level and to the 80% limit or Adaptive Charging where on"
+        const val DESCRIPTION = "Energy flows into the lock icon as you plug in, with its own look for a charger, USB and wireless. At an 80% limit, 80% is full"
         private const val SWITCH_TITLE = "Show charging on the lock icon"
         private const val SHOW_TITLE = "Display"
         private const val LOCK = "Lock screen"
@@ -83,13 +83,13 @@ internal class PickerChargingPage(private val rows: PickerRows) {
         private const val DETAILS_TITLE = "Show charging details"
         private const val DETAILS_DESCRIPTION = "A line above the charging line with the details chosen below. Your lock screen already shows the percentage and time to full"
         private const val AOD_TITLE = "On always-on display"
-        private const val AOD_DESCRIPTION = "A thin, still arc at the battery's level"
+        private const val AOD_DESCRIPTION = "A dim outline filled to the battery's level"
 
         /** What the Lock screen list says of the effects. */
         fun summary(resolver: ContentResolver): String = when {
             !ChargingEffectsSetting.isOn(resolver) -> "Off"
             ChargeDetail.shown(resolver).isNotEmpty() -> "Detailed"
-            else -> "Ring only"
+            else -> "On"
         }
     }
 }

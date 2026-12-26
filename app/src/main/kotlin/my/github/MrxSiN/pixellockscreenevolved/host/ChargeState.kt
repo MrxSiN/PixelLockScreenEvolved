@@ -4,19 +4,41 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /**
- * Something about the charge worth a warning, [severe] where it needs attention rather than just a note. Those
- * [fromPort] are the ones SystemUI's own charging line does not tell; the others it does, so only the ring's colour
- * shows them here.
+ * Something about the charge worth a warning, [severe] where it needs attention rather than just a note. SystemUI's own
+ * charging line tells none of them (MEASURED, CP4A.261205.008.B2: at most the level), so each is written out.
  */
-internal enum class ChargeWarning(val text: String, val severe: Boolean, val fromPort: Boolean = false) {
-    TOO_WARM("Charging paused, phone too warm", true),
-    TOO_COLD("Charging paused, phone too cold", true),
+internal enum class ChargeWarning(val text: String, val severe: Boolean) {
+    TOO_WARM("Battery too warm", true),
+    TOO_COLD("Battery too cold", true),
     OVER_VOLTAGE("Charger voltage too high", true),
     BATTERY_FAULT("Battery needs attention", true),
-    PORT_WET("Liquid or debris in the USB port", true, fromPort = true),
-    UNRELIABLE("Cable or charger may be unreliable", false, fromPort = true),
-    POWER_LIMITED("Charger is limiting power", false, fromPort = true),
+    PORT_WET("Liquid or debris in the USB port", true),
+    UNRELIABLE("Cable or charger may be unreliable", false),
+    POWER_LIMITED("Charger is limiting power", false),
     PAUSED("Charging paused", false),
+}
+
+/** What the phone is charged from, as each has a look of its own ([ChargePainter]). */
+internal enum class ChargeSource {
+    /** A charger's cable, or a dock's contacts. */
+    CABLE,
+
+    /** A computer's USB port, or any other host the phone is connected to as it charges. */
+    USB,
+    WIRELESS;
+
+    companion object {
+        /** From the battery broadcast's `plugged` and whether a USB host has [connected] to the phone: a computer's fast port counts as a charger there. */
+        fun of(plugged: Int, connected: Boolean): ChargeSource = when {
+            plugged and PLUGGED_WIRELESS != 0 -> WIRELESS
+            plugged and PLUGGED_USB != 0 || connected -> USB
+            else -> CABLE
+        }
+
+        /** `BatteryManager.BATTERY_PLUGGED_USB` and `_WIRELESS`. */
+        private const val PLUGGED_USB = 2
+        private const val PLUGGED_WIRELESS = 4
+    }
 }
 
 /**
@@ -74,8 +96,29 @@ internal data class ChargeState(
     val policy: ChargePolicy = ChargePolicy.NONE,
     val peakWatts: Float = 0f,
     val chargerWatts: Float = 0f,
+    val source: ChargeSource = ChargeSource.CABLE,
 ) {
-    val cap: Float get() = if (policy == ChargePolicy.NONE) 1f else LIMIT
+    val cap: Float get() = when {
+        policy == ChargePolicy.NONE -> 1f
+        // Its wait is over: on to full, in time for the alarm.
+        policy == ChargePolicy.ADAPTIVE && charging && level > LIMIT -> 1f
+        else -> LIMIT
+    }
+
+    /** How near the charge is to its goal, 0 to 1: the limit is the goal where there is one, so a phone kept at 80% is full there. */
+    val fill: Float get() = (level / cap).coerceAtMost(1f)
+
+    /** How far past the limit it has gone, 0 at the limit to 1 at 100%. */
+    val over: Float get() = if (cap < 1f) ((level - cap) / (1f - cap)).coerceIn(0f, 1f) else 0f
+
+    /** Charging past the limit, which Pixel lets a limited battery do now and then to keep its reading of the capacity right. */
+    val recalibrating: Boolean get() = policy == ChargePolicy.LIMITED && charging && level > cap + LEVEL_STEP / 2
+
+    /** Whether the charge has got where it is going, for now. */
+    val done: Boolean get() = full || policy.holds && (!charging || level >= cap)
+
+    /** Whether power is flowing into the battery and nothing is wrong. */
+    val flowing: Boolean get() = plugged && charging && !done && warning?.severe != true
 
     companion object {
         val UNPLUGGED = ChargeState(false, 0f, false, false, 0f, null)
@@ -91,6 +134,7 @@ internal data class ChargeState(
             plugged: Int, level: Int, scale: Int, status: Int, health: Int, voltageMv: Int,
             maxCurrentUa: Int, maxVoltageUv: Int, currentUa: Int, portWarning: ChargeWarning?,
             temperatureTenths: Int = UNKNOWN, chargingState: Int = UNKNOWN, limitOn: Boolean = false,
+            usbConnected: Boolean = false,
         ): ChargeState {
             if (plugged == 0) return UNPLUGGED
             val fraction = if (scale > 0) (level.toFloat() / scale).coerceIn(0f, 1f) else 0f
@@ -119,6 +163,7 @@ internal data class ChargeState(
                 policy = policy,
                 // Only with a voltage of its own: the assumed 5 V is good enough for a wave, not for a figure.
                 chargerWatts = if (maxVoltageUv > 0) tenths(rated) else 0f,
+                source = ChargeSource.of(plugged, usbConnected),
             )
         }
 
@@ -132,6 +177,9 @@ internal data class ChargeState(
          * wait. SystemUI compares the level with this same 80 (`BatteryControllerImplGoogle.isBatteryDefenderMode`).
          */
         const val LIMIT = 0.8f
+
+        /** The battery's level moves in whole percents. */
+        private const val LEVEL_STEP = 0.01f
 
         private const val STATUS_CHARGING = 2
         private const val STATUS_NOT_CHARGING = 4
@@ -200,25 +248,25 @@ internal data class UsbLink(val mode: String?, val mbps: Int?, val powerOut: Boo
 
 /**
  * The line shown above SystemUI's own charging line ([IndicationLine]): only what that line, on the lock screen and
- * the always-on display, does not already say. It tells the percentage, how fast and the time to full, and the
- * battery's own warnings, so none of those are repeated here.
+ * the always-on display, does not already say. It tells the percentage, how fast and the time to full, so none of
+ * those are repeated here.
  */
 internal object ChargeText {
 
     /**
-     * A warning from the USB port, always; nothing beside the battery's own warnings; otherwise those of the power
+     * A warning, always, and alone; otherwise those of the power
      * and current flowing in, the battery's temperature and what the USB link carries that are among [details];
      * null where there is nothing SystemUI does not say. The power that flows now stands alone, or says "now" beside
      * its peak or the charger's rating; the rating says whose it is, as it is a limit and not what flows.
      */
     fun line(state: ChargeState, usb: UsbLink, details: Set<ChargeDetail>): String? {
         if (!state.plugged) return null
-        // SystemUI tells the battery's own warnings; the port's it does not.
-        state.warning?.let { return if (it.fromPort) it.text else null }
+        state.warning?.let { return it.text }
         val usbShown = ChargeDetail.USB in details
         val peak = watts(state.peakWatts)?.takeIf { ChargeDetail.PEAK in details && state.charging }?.let { "$it peak" }
         val charger = watts(state.chargerWatts)?.takeIf { ChargeDetail.CHARGER in details && state.charging }?.let { "$it charger" }
         return listOfNotNull(
+            RECALIBRATING.takeIf { state.recalibrating && details.isNotEmpty() },
             // Measured power only: with no current reading, [ChargeState.watts] is the charger's rating.
             watts(state.watts).takeIf { ChargeDetail.POWER in details && state.charging && state.amps > 0f }
                 ?.let { if (peak != null || charger != null) "$it now" else it },
@@ -226,8 +274,8 @@ internal object ChargeText {
             charger,
             amps(state.amps).takeIf { ChargeDetail.CURRENT in details && state.charging },
             state.celsius?.takeIf { ChargeDetail.TEMPERATURE in details }?.let { "$it °C" },
-            usb.mode?.takeIf { usbShown && usb.carriesData },
             usb.mbps?.takeIf { usbShown && usb.carriesData }?.let(::speed),
+            usb.mode?.takeIf { usbShown && usb.carriesData },
             "Powering accessory".takeIf { usbShown && usb.powerOut },
         ).joinToString(SEPARATOR).ifEmpty { null }
     }
@@ -236,6 +284,9 @@ internal object ChargeText {
     fun wrappable(line: String): String = line.split(SEPARATOR).joinToString(SEPARATOR) { it.replace(' ', NO_BREAK) }
 
     private const val SEPARATOR = " · "
+
+    /** Why a battery limited to 80% goes on past it. */
+    private const val RECALIBRATING = "Past 80% to recalibrate"
     private const val NO_BREAK = '\u00A0'
 
     /** "18 W", "7.5 W"; nothing below half a watt, where the battery reports no useful figure. */

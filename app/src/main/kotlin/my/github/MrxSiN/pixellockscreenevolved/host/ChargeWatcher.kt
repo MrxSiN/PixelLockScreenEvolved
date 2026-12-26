@@ -118,6 +118,7 @@ internal class ChargeWatcher(private val context: Context, private val onChange:
             temperatureTenths = intent.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, ChargeState.UNKNOWN),
             chargingState = intent.getIntExtra(EXTRA_CHARGING_STATUS, ChargeState.UNKNOWN),
             limitOn = limitOn,
+            usbConnected = usbConnected,
         )
         val next = peak.of(reading, SystemClock.elapsedRealtime())
         val link = UsbLink(UsbLink.mode(usbConnected, usbFunctions), port.mbps, port.powerOut)

@@ -2,220 +2,330 @@ package my.github.MrxSiN.pixellockscreenevolved.host
 
 import android.content.Context
 import android.graphics.Canvas
-import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
 
 import kotlin.math.PI
 import kotlin.math.cos
-import kotlin.math.exp
 import kotlin.math.max
-import kotlin.math.pow
+import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
+import my.github.MrxSiN.pixellockscreenevolved.host.VisualizerPainter.Companion.lerp
+
 /**
- * Draws the charge round the lock icon as Material 3 Expressive's circular wavy progress indicator ([wavyArc]), in
- * the music visualizer's flat tonal colour ([VisualizerPainter]): a low steady wave filled from the top to the
- * battery's level, and after a gap, the flat track the rest of the way round. The wave runs faster the more power
- * flows in; it lies flat once full or paused.
+ * Draws the charge round the lock icon where [ChargeShow] says everything stands, in Material 3 Expressive's terms:
+ * flat tonal colour, wavy strokes, and a shape from Material's set that springs out from behind the icon, morphs out
+ * of a circle and fills as a liquid up to the charge's goal ([ChargeState.fill]). Each source has its own arrival,
+ * shape and colour role:
  *
- * Plugging in, the ring fills from nothing to the level and one ripple goes out; unplugging, it drains and fades;
- * full, one ripple. A warning tints it: the error colour where something needs attention, the third accent where it
- * is only a note.
+ * - a charger's cable: two wavy lines run up round the icon from the port's side, then a soft burst, primary;
+ * - USB: blocks light up one by one round the icon, then a rounded square, secondary;
+ * - wireless: arcs close in from all round, then a flower, tertiary.
  *
- * On the always-on display it is a thin still arc, drawn once.
+ * A warning takes the error colour. Charging past the limit ([ChargeState.recalibrating]) the full shape turns a
+ * tone darker and fills once more, as far as the charge has gone past.
+ *
+ * Everything stays within [REACH_DP] of the icon's circle, the room SystemUI leaves free round it: text, chips and
+ * cards stand just outside, and nothing here may cross them or go under them.
+ *
+ * On the always-on display between events it is a dim outline and a fainter fill, drawn once ([rest]).
+ *
+ * Nothing is allocated while drawing.
  */
 internal class ChargePainter(context: Context) {
 
+    /** One colour role's tones: the empty part, the wave behind, the charge, and the edge. */
+    private class Look(val container: Int, val behind: Int, val fill: Int, val edge: Int)
+
     private val density = context.resources.displayMetrics.density
-    private val accent = context.getColor(android.R.color.system_accent1_200)
-    private val note = context.getColor(android.R.color.system_accent3_200)
-    private val error = context.getColor(android.R.color.system_error_200)
+    private val looks = with(context) {
+        listOf(
+            Look(
+                getColor(android.R.color.system_accent1_800), getColor(android.R.color.system_accent1_400),
+                getColor(android.R.color.system_accent1_200), getColor(android.R.color.system_accent1_50),
+            ),
+            Look(
+                getColor(android.R.color.system_accent2_800), getColor(android.R.color.system_accent2_400),
+                getColor(android.R.color.system_accent2_200), getColor(android.R.color.system_accent2_50),
+            ),
+            Look(
+                getColor(android.R.color.system_accent3_800), getColor(android.R.color.system_accent3_400),
+                getColor(android.R.color.system_accent3_200), getColor(android.R.color.system_accent3_50),
+            ),
+        )
+    }
+    private val error = with(context) {
+        Look(
+            getColor(android.R.color.system_error_800), getColor(android.R.color.system_error_400),
+            getColor(android.R.color.system_error_200), getColor(android.R.color.system_error_50),
+        )
+    }
+
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
         strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
     }
     private val path = Path()
+    private val hole = Path()
 
-    /** The radius the ring stands at round an icon whose visible circle ends at [inner]. */
-    fun ringRadius(inner: Float): Float = inner + RING_GAP_DP * density
+    /** Each source's shape, and the one shown, which eases over as the source changes: a computer is told only once it has connected. */
+    private val shapes = ChargeSource.entries.map { source -> FloatArray(POINTS) { ChargeShow.radius(source, it * STEP) } }
+    private val shape = FloatArray(POINTS)
+    private var shaped: ChargeSource? = null
+
+    /** How far the shape has morphed out of a circle, for the outline being drawn. */
+    private var morphed = 1f
+
+    /** The radius the shape stands at round an icon whose visible circle ends at [inner]. */
+    fun coreRadius(inner: Float): Float = inner + CORE_DP * density
 
     /**
-     * The ring for [state] round ([cx], [cy]) at [radius]: [shown] of it (fading in and out), its wave filled to
-     * [fillShare] of the level (rising as it connects, draining as it disconnects), [phase] how far the wave has run,
-     * [clock] seconds of the ring's own time (still on the always-on display and with reduced motion).
-     *
-     * Where Pixel's battery protection caps the charge ([ChargeState.cap]), the track ends at the cap in Material's
-     * stop indicator, a dot, and the rest of the way round stays in reserve as a row of small dots: the share the
-     * battery is kept from on purpose. Held at the cap ([ChargePolicy.HELD]), the wave lies flat and the stop breathes
-     * in a soft halo. Held by Adaptive Charging ([ChargePolicy.ADAPTIVE]), a light also runs along the reserve, the
-     * charge still to come, in time for the alarm.
+     * Everything [pose] shows of [state], round an icon at ([cx], [cy]) whose visible circle ends at [inner]; [t] the
+     * act's own time in ms, [dt] since the last frame, [strength] how brightly, 0 to 1, [grown] how much larger an
+     * unlock has thrown the shape. [hollow] keeps clear of the icon, where it has no circle to hide what is behind it.
      */
-    fun ring(
-        canvas: Canvas, cx: Float, cy: Float, radius: Float, state: ChargeState, shown: Float, fillShare: Float,
-        phase: Float, clock: Float, aod: Boolean,
+    fun draw(
+        canvas: Canvas, cx: Float, cy: Float, inner: Float, state: ChargeState, pose: ChargePose, t: Float, dt: Float,
+        strength: Float, grown: Float, hollow: Boolean,
     ) {
-        if (shown <= 0f) return
-        val stroke = (if (aod) AOD_STROKE_DP else RING_DP) * density
-        // A gap between the parts, round caps included.
-        val arcs = ChargeArcs.of(state.level * fillShare, state.cap, (GAP_DP * density + stroke) / radius)
-        val colour = if (aod) Color.WHITE else colourOf(state)
-        val trackAlpha = (if (aod) AOD_TRACK_ALPHA else TRACK_ALPHA) * shown
-        paint.color = colour
-        paint.style = Paint.Style.STROKE
-        paint.strokeWidth = stroke
+        if (strength <= 0f) return
+        settle(state.source, dt)
+        val look = lookOf(state)
+        if (pose.head > pose.tail) arrival(canvas, cx, cy, inner, state.source, look, pose.head, pose.tail, t, strength)
+        if (pose.core <= 0f) return
 
-        if (arcs.trackSweep > 0f) {
-            paint.alpha = trackAlpha.toInt()
-            path.wavyArc(cx, cy, radius, 1, 0f, arcs.trackFrom, arcs.trackSweep) { 0f }
-            canvas.drawPath(path, paint)
+        // Sits behind the icon at 0, so it comes out from it rather than fading in; its spring never takes it past the free room.
+        val size = min(lerp(inner * HIDDEN, coreRadius(inner), pose.core), inner + REACH_DP * density) + grown
+        val x = cx + pose.shake * SHAKE_DP * density
+        val left = strength * min(1f, pose.core * CORE_FADE)
+        morphed = pose.morph
+        outline(x, cy, size, pose.spin)
+        canvas.save()
+        canvas.clipPath(path)
+        if (hollow) cutHole(canvas, cx, cy, inner)
+        val past = state.recalibrating
+        canvas.drawColor(withAlpha(if (past) look.behind else look.container, 255 * left))
+        liquid(canvas, x, cy, size, look, (if (past) max(state.over, LEAST_OVER) else state.fill) * pose.fill, pose.slosh, t, left)
+        canvas.restore()
+
+        outline(x, cy, size, pose.spin)
+        stroke(canvas, look.fill, OUTLINE_DP, 255 * left)
+        if (pose.seal > 0f) {
+            // Closes from the bottom, up both sides, to meet at the top.
+            rim(x, cy, size, pose.spin, PI.toFloat() * (0.5f - pose.seal), Moments.TURN * pose.seal)
+            stroke(canvas, look.edge, RIM_DP, 255 * left)
         }
-        reserve(canvas, cx, cy, radius, arcs, stroke, trackAlpha * DOT_ALPHA, 255 * shown, if (aod || state.policy != ChargePolicy.ADAPTIVE) null else clock)
+    }
 
-        // Held on purpose: breathing, slowly, unless still.
-        val breath = if (aod || !state.policy.holds) 0f else 0.5f - 0.5f * cos(2 * PI.toFloat() * clock / BREATH_S)
-        if (arcs.wave > 0f) {
-            val calm = aod || state.full || state.warning != null || !state.charging || state.policy.holds
-            val amplitude = if (calm) 0f else AMPLITUDE_DP * density
-            val waves = max(MIN_WAVES, (Moments.TURN * radius / (WAVELENGTH_DP * density)).roundToInt())
-            val pinch = PINCH_DP * density / radius
-            val sweep = arcs.wave
-            path.wavyArc(cx, cy, radius, waves, phase, 0f, sweep) { run ->
-                // Pinned to the circle at both ends, so the caps sit where the track would.
-                amplitude * (run / pinch).coerceAtMost(1f) * ((sweep - run) / pinch).coerceAtMost(1f)
+    /** The charge at rest on the always-on display, [strength] of it: a dim outline and a fainter fill, still, clear of the icon. */
+    fun rest(canvas: Canvas, cx: Float, cy: Float, inner: Float, state: ChargeState, strength: Float) {
+        if (strength <= 0f) return
+        settle(state.source, Float.MAX_VALUE)
+        morphed = 1f
+        val look = lookOf(state)
+        val size = coreRadius(inner)
+        outline(cx, cy, size, 0f)
+        canvas.save()
+        canvas.clipPath(path)
+        cutHole(canvas, cx, cy, inner)
+        paint.style = Paint.Style.FILL
+        paint.color = withAlpha(look.fill, REST_FILL_ALPHA * strength)
+        canvas.drawRect(cx - size, cy + size - 2f * size * state.fill, cx + size, cy + size, paint)
+        // Past the limit, a second fill over the first.
+        if (state.recalibrating) canvas.drawRect(cx - size, cy + size - 2f * size * max(state.over, LEAST_OVER), cx + size, cy + size, paint)
+        canvas.restore()
+        outline(cx, cy, size, 0f)
+        stroke(canvas, look.fill, REST_DP, REST_ALPHA * strength)
+    }
+
+    private fun lookOf(state: ChargeState): Look = if (state.warning?.severe == true) error else looks[state.source.ordinal]
+
+    private fun settle(source: ChargeSource, dt: Float) {
+        val target = shapes[source.ordinal]
+        val share = if (shaped == null) 1f else min(1f, dt / SHAPE_MS)
+        shaped = source
+        for (i in shape.indices) shape[i] += (target[i] - shape[i]) * share
+    }
+
+    /** The shape at [size] round ([cx], [cy]) into [path], turned by [spin] radians. */
+    private fun outline(cx: Float, cy: Float, size: Float, spin: Float) {
+        path.rewind()
+        for (i in 0 until POINTS) point(cx, cy, size, i, spin, first = i == 0)
+        path.close()
+    }
+
+    /** The part of the shape's outline at [size] from the screen angle [from] on for [sweep] radians, clockwise, into [path]. */
+    private fun rim(cx: Float, cy: Float, size: Float, spin: Float, from: Float, sweep: Float) {
+        path.rewind()
+        val start = ((from - spin) / STEP).roundToInt()
+        val count = (sweep / STEP).roundToInt().coerceIn(1, POINTS)
+        for (i in 0..count) point(cx, cy, size, (start + i).mod(POINTS), spin, first = i == 0)
+    }
+
+    private fun point(cx: Float, cy: Float, size: Float, index: Int, spin: Float, first: Boolean) {
+        val angle = index * STEP + spin
+        val r = size * min(1f, lerp(ROUND, shape[index], morphed))
+        if (first) path.moveTo(cx + r * cos(angle), cy + r * sin(angle)) else path.lineTo(cx + r * cos(angle), cy + r * sin(angle))
+    }
+
+    private fun stroke(canvas: Canvas, colour: Int, widthDp: Float, alpha: Float) {
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = widthDp * density
+        paint.color = withAlpha(colour, alpha)
+        canvas.drawPath(path, paint)
+    }
+
+    private fun cutHole(canvas: Canvas, cx: Float, cy: Float, radius: Float) {
+        hole.rewind()
+        hole.addCircle(cx, cy, radius, Path.Direction.CW)
+        canvas.clipOutPath(hole)
+    }
+
+    /** The charge as a liquid up to [level] of the shape's height, two flat waves one behind the other. */
+    private fun liquid(canvas: Canvas, cx: Float, cy: Float, size: Float, look: Look, level: Float, slosh: Float, t: Float, left: Float) {
+        if (level <= 0f) return
+        // Full stands clear over the top, waves and all.
+        val height = WAVE_DP * density * slosh
+        val top = cy + size - level * (2f * size + 2f * height)
+        surface(canvas, cx, cy, size, top - height, height, BACK_WAVE_SPEED * t + 1.7f, look.behind, left)
+        surface(canvas, cx, cy, size, top, height, WAVE_SPEED * t, look.fill, left)
+    }
+
+    private fun surface(canvas: Canvas, cx: Float, cy: Float, size: Float, top: Float, height: Float, phase: Float, colour: Int, left: Float) {
+        path.rewind()
+        path.moveTo(cx - size, cy + size)
+        for (i in 0..WAVE_STEPS) {
+            val along = i / WAVE_STEPS.toFloat()
+            path.lineTo(cx - size + 2f * size * along, top + height * sin(along * WAVES * Moments.TURN + phase))
+        }
+        path.lineTo(cx + size, cy + size)
+        path.close()
+        paint.style = Paint.Style.FILL
+        paint.color = withAlpha(colour, 255 * left)
+        canvas.drawPath(path, paint)
+    }
+
+    /** The energy between its [tail] and its [head] as it comes to the icon from [source]; run backwards, as it leaves. */
+    private fun arrival(
+        canvas: Canvas, cx: Float, cy: Float, inner: Float, source: ChargeSource, look: Look, head: Float, tail: Float, t: Float, strength: Float,
+    ) {
+        val radius = inner + LANE_DP * density
+        when (source) {
+            ChargeSource.CABLE -> lines(canvas, cx, cy, radius, look, head, tail, t, strength)
+            ChargeSource.USB -> blocks(canvas, cx, cy, radius, look, head, tail, strength)
+            ChargeSource.WIRELESS -> field(canvas, cx, cy, inner, look, (head + tail) / 2f, t, strength)
+        }
+    }
+
+    /** Material's wavy line twice, from the bottom, where the port is, up both sides to meet at the top. */
+    private fun lines(canvas: Canvas, cx: Float, cy: Float, radius: Float, look: Look, head: Float, tail: Float, t: Float, strength: Float) {
+        val half = Moments.TURN / 2f
+        val sweep = half * (head - tail)
+        val pinch = PINCH_DP * density / radius
+        for (side in 0..1) {
+            val from = if (side == 0) half * (1f - head) else half * (1f + tail)
+            // Both waves run up, away from the port.
+            val phase = LINE_SPEED * t * (if (side == 0) -1f else 1f)
+            path.wavyArc(cx, cy, radius, LINE_WAVES, phase, from, sweep) { run ->
+                LINE_WAVE_DP * density * min(1f, run / pinch) * min(1f, (sweep - run) / pinch)
             }
-            paint.color = colour
-            paint.style = Paint.Style.STROKE
-            paint.strokeWidth = stroke
-            paint.alpha = ((if (aod) AOD_ALPHA else 255) * shown * (1f - HELD_DIM * breath)).toInt()
-            canvas.drawPath(path, paint)
+            stroke(canvas, look.fill, LINE_DP, 255 * strength)
         }
+    }
 
-        val stop = arcs.stop ?: return
-        val sx = cx + radius * sin(stop)
-        val sy = cy - radius * cos(stop)
+    /** Blocks round the icon, clockwise from the bottom, each springing up as the head reaches it and gone as the tail does. */
+    private fun blocks(canvas: Canvas, cx: Float, cy: Float, radius: Float, look: Look, head: Float, tail: Float, strength: Float) {
         paint.style = Paint.Style.FILL
-        paint.color = colour
-        if (state.policy.holds && !aod) {
-            // A halo round the stop the wave has reached, swelling out and fading as it breathes.
-            paint.alpha = (HALO_ALPHA * shown * (1f - breath)).toInt()
-            canvas.drawCircle(sx, sy, stroke * (HALO_FROM + HALO_REACH * breath), paint)
+        for (i in 0 until BLOCKS) {
+            val at = i / BLOCKS.toFloat()
+            // The last one is up as the head arrives.
+            val up = min((head * (1f + 1f / BLOCK_POP) - at) * BLOCK_POP, (at - tail) * BLOCK_POP + 1f).coerceIn(0f, 1f)
+            if (up <= 0f || tail >= 1f) continue
+            val half = BLOCK_DP * density * up / 2f
+            paint.color = withAlpha(if (i % 2 == 0) look.fill else look.behind, 255 * strength)
+            canvas.save()
+            canvas.rotate(at * 360f, cx, cy)
+            canvas.drawRoundRect(cx - half, cy + radius - half, cx + half, cy + radius + half, half * BLOCK_CORNER, half * BLOCK_CORNER, paint)
+            canvas.restore()
         }
-        if (!arcs.reached) {
-            paint.alpha = ((if (aod) AOD_ALPHA else 255) * shown).toInt()
-            canvas.drawCircle(sx, sy, STOP_DP * density / 2, paint)
-        }
+    }
+
+    /** Broken rings closing in on the icon one after another, each turning against the last; [u] how far it has all come. */
+    private fun field(canvas: Canvas, cx: Float, cy: Float, inner: Float, look: Look, u: Float, t: Float, strength: Float) {
         paint.style = Paint.Style.STROKE
-    }
-
-    /**
-     * The reserve past the cap as dots at [alpha], one every [DOT_SPACING_DP]; [clock] runs a light along them from the
-     * cap onwards, raising each it passes towards [peak]; where null they lie still.
-     */
-    private fun reserve(
-        canvas: Canvas, cx: Float, cy: Float, radius: Float, arcs: ChargeArcs, stroke: Float, alpha: Float, peak: Float, clock: Float?,
-    ) {
-        if (arcs.reserveSweep <= 0f) return
-        val count = max(2, (arcs.reserveSweep * radius / (DOT_SPACING_DP * density)).toInt() + 1)
-        val head = clock?.let { (it % COMET_S) / COMET_S * (1f + 2 * COMET_WIDTH) - COMET_WIDTH }
-        paint.style = Paint.Style.FILL
-        for (i in 0 until count) {
-            val along = i / (count - 1f)
-            val angle = arcs.reserveFrom + arcs.reserveSweep * along
-            // How near the running light is, 0 to 1, a soft bell round it.
-            val lit = head?.let { exp(-((along - it) / COMET_WIDTH).let { d -> d * d }) } ?: 0f
-            paint.alpha = (alpha + (peak - alpha) * lit).toInt().coerceIn(0, 255)
-            canvas.drawCircle(cx + radius * sin(angle), cy - radius * cos(angle), stroke * (DOT_SHARE + DOT_GROW * lit) / 2, paint)
+        paint.strokeWidth = FIELD_DP * density
+        for (ring in 0 until FIELD_RINGS) {
+            val p = (u - ring * FIELD_LAG) / (1f - (FIELD_RINGS - 1) * FIELD_LAG)
+            if (p <= 0f || p >= 1f) continue
+            val radius = inner + lerp(REACH_DP - FIELD_DP / 2f, 0f, p) * density
+            val turn = t * FIELD_SPEED * (if (ring % 2 == 0) 1f else -1f) + ring * 40f
+            paint.color = withAlpha(if (ring % 2 == 0) look.fill else look.behind, 255 * sin(PI.toFloat() * p) * strength)
+            for (arc in 0 until FIELD_ARCS) {
+                canvas.drawArc(cx - radius, cy - radius, cx + radius, cy + radius, turn + arc * 360f / FIELD_ARCS, FIELD_ARC_DEG, false, paint)
+            }
         }
-        paint.style = Paint.Style.STROKE
     }
 
-    /** One ripple out of the ring at [radius], [t] from 0 to 1: as power arrives, and as the battery fills. */
-    fun ripple(canvas: Canvas, cx: Float, cy: Float, radius: Float, t: Float) {
-        if (t !in 0f..1f) return
-        val eased = 1f - (1f - t).pow(3)
-        paint.color = accent
-        paint.alpha = (RIPPLE_ALPHA * (1f - t)).toInt()
-        paint.strokeWidth = RING_DP * density * (1f - t) + density / 2
-        canvas.drawCircle(cx, cy, radius + radius * RIPPLE_REACH * eased, paint)
-    }
+    private fun withAlpha(colour: Int, alpha: Float): Int = VisualizerPainter.withAlpha(colour, alpha / 255f)
 
-    private fun colourOf(state: ChargeState): Int = when {
-        state.warning?.severe == true -> error
-        state.warning != null -> note
-        else -> accent
-    }
+    private companion object {
+        /** Points round a shape: enough that a burst's rays read as curves at the size of the icon. */
+        const val POINTS = 180
+        val STEP = Moments.TURN / POINTS
 
-    companion object {
-        /** How long each animation runs, in ms. */
-        const val CONNECT_MS = 1100L
-        const val DISCONNECT_MS = 700L
-        const val DONE_MS = 900L
+        /**
+         * How far past the icon's circle anything reaches, strokes aside, and where the shape rests. MEASURED on a
+         * Pixel 8 Pro: Now Playing's chip stands 32 dp below the circle, the nearest anything comes.
+         */
+        const val REACH_DP = 20f
+        const val CORE_DP = 17f
 
-        /** How fast the wave runs at rest and at full power, in radians a second. */
-        const val WAVE_REST = 1.5f
-        const val WAVE_POWER = 6f
+        /** The size of the shape hidden behind the icon, against the icon's circle. */
+        const val HIDDEN = 0.9f
+        const val CORE_FADE = 4f
+        const val SHAPE_MS = 120f
+        const val SHAKE_DP = 3f
 
-        /** How long one breath of a held charge takes, and one run of Adaptive Charging's light, in seconds. */
-        const val BREATH_S = 4f
-        const val COMET_S = 3.2f
+        /** A circle's radius, against the shapes', that a shape morphs out of. */
+        const val ROUND = 0.9f
 
-        /** Power at which the wave runs its fastest, in watts. */
-        const val FULL_POWER_W = 45f
+        const val OUTLINE_DP = 2f
+        const val RIM_DP = 3.5f
 
-        private const val RING_GAP_DP = 7f
-        private const val RING_DP = 4f
-        private const val GAP_DP = 4f
-        private const val TRACK_ALPHA = 70
-        private const val AMPLITUDE_DP = 1.6f
-        private const val WAVELENGTH_DP = 18f
-        private const val PINCH_DP = 8f
-        private const val MIN_WAVES = 10
-        private const val RIPPLE_ALPHA = 200
-        private const val RIPPLE_REACH = 0.7f
+        /** Enough to show above the bottom edge just past the limit. */
+        const val LEAST_OVER = 0.12f
 
-        private const val STOP_DP = 4f
-        private const val DOT_SPACING_DP = 7f
-        private const val DOT_SHARE = 0.55f
-        private const val DOT_GROW = 0.45f
-        private const val DOT_ALPHA = 1.6f
-        private const val COMET_WIDTH = 0.18f
-        private const val HELD_DIM = 0.25f
-        private const val HALO_ALPHA = 90
-        private const val HALO_FROM = 0.9f
-        private const val HALO_REACH = 1.3f
+        const val WAVE_DP = 6f
+        const val WAVES = 1.4f
+        const val WAVE_STEPS = 32
+        const val WAVE_SPEED = 0.0042f
+        const val BACK_WAVE_SPEED = -0.0031f
 
-        private const val AOD_ALPHA = 120
-        private const val AOD_TRACK_ALPHA = 35
-        private const val AOD_STROKE_DP = 2f
-    }
-}
+        /** Where the lines and blocks run, past the icon's circle. */
+        const val LANE_DP = 10f
 
-/**
- * Where each part of the charge ring lies, in radians clockwise from the top: the [wave] from the top to the level,
- * the flat track after it up to the cap, the [stop] at the cap where the battery's protection caps the charge (null
- * where it does not), and the reserve past it. Parts stand [gap] apart.
- */
-internal data class ChargeArcs(
-    val wave: Float,
-    val trackFrom: Float,
-    val trackSweep: Float,
-    val stop: Float?,
-    val reserveFrom: Float,
-    val reserveSweep: Float,
-) {
-    /** Whether the wave has reached the stop, which it then ends on. */
-    val reached: Boolean get() = stop != null && trackSweep <= 0f
+        const val LINE_DP = 4f
+        const val LINE_WAVE_DP = 2.5f
+        const val LINE_WAVES = 14
+        const val LINE_SPEED = 0.012f
+        const val PINCH_DP = 10f
 
-    companion object {
-        fun of(level: Float, cap: Float, gap: Float): ChargeArcs {
-            val full = Moments.TURN
-            val wave = full * level.coerceIn(0f, 1f)
-            if (cap >= 1f) return ChargeArcs(wave, wave + gap, full - wave - 2 * gap, null, 0f, 0f)
-            val stop = full * cap
-            val reserveFrom = max(stop, wave) + gap
-            return ChargeArcs(wave, wave + gap, stop - gap - (wave + gap), stop, reserveFrom, full - gap - reserveFrom)
-        }
+        const val BLOCKS = 20
+        const val BLOCK_DP = 9f
+        const val BLOCK_CORNER = 0.55f
+        const val BLOCK_POP = 5f
+
+        const val FIELD_RINGS = 3
+        const val FIELD_LAG = 0.2f
+        const val FIELD_SPEED = 0.09f
+        const val FIELD_ARCS = 3
+        const val FIELD_ARC_DEG = 78f
+        const val FIELD_DP = 3f
+
+        const val REST_DP = 1.5f
+        const val REST_ALPHA = 130
+        const val REST_FILL_ALPHA = 60
     }
 }
