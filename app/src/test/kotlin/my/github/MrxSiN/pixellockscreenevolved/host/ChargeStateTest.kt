@@ -135,6 +135,17 @@ class ChargeStateTest {
     }
 
     @Test
+    fun longLifeWhileStillChargingIsNotHeldYet() {
+        // As a Pixel 11 Pro tells it with the limit on: long life all the way.
+        fun longLife(level: Int, status: Int) = state(level = level, status = status, chargingState = ChargePolicy.STATE_LONG_LIFE, limitOn = true)
+        assertTrue(longLife(48, 2).flowing && !longLife(48, 2).done)
+        assertEquals(0.6f, longLife(48, 2).fill, 1e-6f)
+        assertTrue(longLife(80, 2).done && longLife(80, 4).done)
+        assertTrue(longLife(90, 2).recalibrating && longLife(90, 2).flowing && !longLife(90, 2).done)
+        assertTrue(longLife(90, 4).done && !longLife(90, 4).recalibrating)
+    }
+
+    @Test
     fun eachSourceIsToldApart() {
         assertEquals(ChargeSource.CABLE, ChargeSource.of(1, connected = false))
         assertEquals(ChargeSource.CABLE, ChargeSource.of(8, connected = false))
@@ -142,6 +153,7 @@ class ChargeStateTest {
         // A computer's fast port counts as a charger, but is a USB host.
         assertEquals(ChargeSource.USB, ChargeSource.of(1, connected = true))
         assertEquals(ChargeSource.WIRELESS, ChargeSource.of(4, connected = true))
+        assertEquals(ChargeSource.EXTREME, ChargeSource.of(1, connected = false, extreme = true))
     }
 
     @Test

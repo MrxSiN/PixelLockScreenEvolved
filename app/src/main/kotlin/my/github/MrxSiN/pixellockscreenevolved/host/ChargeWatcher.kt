@@ -35,6 +35,8 @@ internal class ChargeWatcher(private val context: Context, private val onChange:
     private var published = false
     private var portApi: PortApi? = null
     private var limitOn = false
+    private var extreme = false
+    private var extremeWatch: AutoCloseable? = null
     private val peak = ChargePeak(SETTLE_MS)
 
     var state = ChargeState.UNPLUGGED
@@ -86,6 +88,11 @@ internal class ChargeWatcher(private val context: Context, private val onChange:
             addAction(ACTION_USB_PORT_CHANGED)
         }
         limitOn = readLimit()
+        // Turned on and off by itself while plugged in, with no battery broadcast to follow.
+        extremeWatch = ExtremeCharging.observe(context.contentResolver) {
+            extreme = ExtremeCharging.isOn(context.contentResolver)
+            publish()
+        }
         context.registerReceiver(receiver, filter, null, main, Context.RECEIVER_NOT_EXPORTED)
         publish()
     }
@@ -96,6 +103,8 @@ internal class ChargeWatcher(private val context: Context, private val onChange:
         published = false
         live = false
         runCatching { context.unregisterReceiver(receiver) }
+        extremeWatch?.close()
+        extremeWatch = null
         state = ChargeState.UNPLUGGED
         usb = UsbLink.NONE
         peak.clear()
@@ -119,6 +128,7 @@ internal class ChargeWatcher(private val context: Context, private val onChange:
             chargingState = intent.getIntExtra(EXTRA_CHARGING_STATUS, ChargeState.UNKNOWN),
             limitOn = limitOn,
             usbConnected = usbConnected,
+            extreme = extreme,
         )
         val next = peak.of(reading, SystemClock.elapsedRealtime())
         val link = UsbLink(UsbLink.mode(usbConnected, usbFunctions), port.mbps, port.powerOut)

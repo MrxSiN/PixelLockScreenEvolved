@@ -4,6 +4,8 @@
 
 ### Added
 
+- Charging effects: **Extreme charging** (Pixel 11 Pro) has a look of its own. Jagged
+  bolts race round the lock icon, then a sharp star fills in two colours.
 - Charging effects: two more details, both off by default. **Peak power** is the
   most that flowed into the battery since plugging in, and **Charger's limit**
   the most the charger can supply, which is not what flows. With **Power now**
@@ -57,6 +59,20 @@
 
 ### Fixed
 
+- **Music visualizer and Charging effects show together.** The music used to hide the
+  charge. Now it opens up round the charge's shape, in every style and layout, and closes
+  in again after, on the always-on display too.
+- Music visualizer: on a phone that is unlocked, where Android hides the lock icon as the
+  screen goes off, **nothing showed on the always-on display**, and the charge blinked out
+  for a moment on the way there and back. Both now go over smoothly.
+- Charging effects: **nothing overlaps or jumps any more.** The energy sinks in behind the
+  lock icon before the shape comes out, and leaves only once the shape has gone. Falling
+  asleep, waking, a warning or unplugging go on from the shape as it stands, and on the
+  always-on display it settles into the resting outline.
+- Charging effects: the details line **no longer runs into Android's charging line** where
+  that takes two lines, as "Extreme charging" does.
+- Charging effects: with the 80% limit on, a phone that says "long life" all the way up
+  (Pixel 11 Pro) **no longer counts as finished** below 80%, nor while it recalibrates past it.
 - Charging effects: battery warnings (too warm, too cold, charger voltage, battery
   fault) and paused charging are now **written out**; Android's line does not tell them.
 - Charging effects: **nothing showed on the always-on display** where SystemUI

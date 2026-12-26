@@ -37,7 +37,35 @@ The child hosts two things:
 
 On the always-on display SystemUI may hide the icon, and its child with it, so
 the charge is drawn there by `ChargeStage`, a view over the lock screen's window
-that is gone whenever the phone is awake.
+that is gone whenever the phone is awake. Where the icon is hidden, as on a phone
+that is unlocked, the music is drawn there too. SystemUI hides the icon about a
+tenth of a second before the screen-off broadcast, so the child looks before each
+draw of the window whether it is hidden; as the screen wakes the stage fades out
+while the icon fades in.
+
+### Both at once
+
+The charge stands nearest the icon and the music round it:
+
+- `ChargeEffects.part` opens the music's room over 260 ms as an event is about to
+  begin (the event waits for it), holds it while the event plays or the always-on
+  outline stands, and closes it after.
+- `VisualizerPainter.room` and `taken` move the music's inner edge out to where the
+  charge ends. Round the icon it gets shorter by as much, down to the smallest Size,
+  so the two together take little more room than the music alone. Bars, waves and
+  columns are counted from where the music stands on its own, so none pops in or out.
+- `ChargePainter.snug` draws the charge, and the depth of its shapes, in to 65% as the
+  music arrives, and out again as it leaves, also in the middle of an event.
+- With the minimal icon the charge keeps clear of the icon, as on the always-on display.
+- An unlock throws both out together.
+
+### Events
+
+Energy comes round the icon and sinks in behind it before the shape comes out, and in
+reverse on unplugging, so the two are never out together (`ChargeShowTest`). An event
+that finds the shape out goes on from where it stands. Going to and from the always-on
+display, strength, burn-in shift and radius ease over 300 ms, and an event that ends
+there settles into the resting outline.
 
 Both painters speak one Material 3 Expressive language: flat tonal colour,
 pill bars and the wavy line of Material's progress indicators (`wavyArc`,
@@ -53,6 +81,7 @@ lock screen will.
 | Whether media plays | `AudioPlaybackCallback`, then `isMusicActive` (asked again 800 ms later) | Only while the visualizer is on |
 | Unlock steps | The framework's `FingerprintServiceReceiver` and `FaceServiceReceiver` (acquired, succeeded, failed, lockout) | Always; they only time an animation |
 | Charge | The sticky battery broadcast; live current once a second | Current only while an awake lock screen shows a charge |
+| Extreme charging | SystemUI's own global setting `bodega_enabled` (`ExtremeCharging`), read only | As it changes |
 | USB link | The sticky `USB_STATE` broadcast; `UsbManager` port status (SystemUI holds `MANAGE_USB`) | On USB state and port changes |
 
 The microphone is not involved: the capture works with **Microphone access**
@@ -168,6 +197,14 @@ visualizer adds about 40 ms/s to the main thread after (47 before); the steady
 state differences are within one standard deviation, so the optimizations'
 measurable gain is in attaching, not in the frame loop, which allocated
 nothing before either.
+
+### Music and charge together (MEASURED, 26 December 2026, v395 and v397)
+
+| | Janky frames |
+|---|---|
+| Pixel 11 Pro, plugging in while music plays, 2 runs | 22 of 3,661 |
+| Same, charging effects off | 16 of 3,550 |
+| Always-on display with both, frames drawn in 10 s, Pixel 8 Pro and 11 Pro | 0 |
 
 ### Not measured
 

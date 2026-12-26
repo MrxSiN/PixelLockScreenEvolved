@@ -19,7 +19,7 @@ import my.github.MrxSiN.pixellockscreenevolved.motion.SystemMotion
 
 /**
  * The Charging effects page's live preview: the lock icon drawn by the lock screen's own [ChargePainter], at the
- * phone's own battery level, plugged in over and over, to each [ChargeSource] in turn; with the detailed line under it
+ * phone's own battery level, plugged in over and over, to each [ChargeSource] this phone has in turn; with the detailed line under it
  * where that is on ([ChargingDetailsSetting]), and as the always-on display draws it, a dim still outline, where
  * [dozing]. A tap plays the unlock's success round the icon, a long press its
  * failure, drawn by the music visualizer's own [VisualizerPainter] as on the lock screen. The power and readings in the line are made up: Wallpaper & style is not
@@ -56,7 +56,9 @@ internal class PickerChargingPreview(context: Context) : View(context) {
         warning = null, amps = SAMPLE_AMPS, celsius = SAMPLE_CELSIUS,
         peakWatts = SAMPLE_PEAK_WATTS, chargerWatts = SAMPLE_CHARGER_WATTS,
     )
-    private val states = ChargeSource.entries.map { state.copy(source = it) }
+    private val states = ChargeSource.entries
+        .filter { it != ChargeSource.EXTREME || ExtremeCharging.exists(context.contentResolver) }
+        .map { state.copy(source = it) }
 
     /** A sample USB link, so the USB detail shows as it would. */
     private val usb = UsbLink("File transfer", SAMPLE_MBPS, false)
