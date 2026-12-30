@@ -11,7 +11,7 @@ and framework signatures.
 <tr>
 <td align="center" valign="top" width="25%"><img src="screenshots/lock-visualizer-bars.jpg" width="180" alt="Bars round the sensor"><br><sub>Bars</sub></td>
 <td align="center" valign="top" width="25%"><img src="screenshots/lock-visualizer-horizontal-wave.jpg" width="180" alt="Horizontal wave"><br><sub>Horizontal wave</sub></td>
-<td align="center" valign="top" width="25%"><img src="screenshots/lock-charging.jpg" width="180" alt="Charging"><br><sub>Charging</sub></td>
+<td align="center" valign="top" width="25%"><img src="screenshots/lock-visualizer-charging.jpg" width="180" alt="Music and charge together"><br><sub>Music and charge</sub></td>
 <td align="center" valign="top" width="25%"><img src="screenshots/aod-visualizer.jpg" width="180" alt="Visualizer on the always-on display"><br><sub>Always-on display</sub></td>
 </tr>
 </table>
@@ -205,6 +205,19 @@ nothing before either.
 | Pixel 11 Pro, plugging in while music plays, 2 runs | 22 of 3,661 |
 | Same, charging effects off | 16 of 3,550 |
 | Always-on display with both, frames drawn in 10 s, Pixel 8 Pro and 11 Pro | 0 |
+
+### Drawing on the GPU (MEASURED, 30 December 2026, v403 and v407)
+
+The visualizer and the large player's seek bar wave are now drawn wholly on the GPU.
+Pixel 8 Pro, music playing with the wave style, means of four 5 s runs each:
+
+| | Before | After |
+|---|---|---|
+| CPU cycles, SystemUI | 6.18 G | 5.08 G (-18%) |
+| CPU time, SystemUI | 5,039 ms | 4,166 ms (-17%) |
+| Frames, median | 11-12 ms | 10-11 ms |
+
+The method and what was left alone are in `HOOK_NOTES.md`.
 
 ### Not measured
 

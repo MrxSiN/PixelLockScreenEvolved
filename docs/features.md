@@ -244,9 +244,9 @@ costs and how it was measured: [lock icon effects](lock-icon-effects.md).
 <table>
 <tr>
 <td align="center" valign="top" width="25%"><img src="screenshots/lock-visualizer-bars.jpg" width="180" alt="Bars"><br><sub>Bars</sub></td>
-<td align="center" valign="top" width="25%"><img src="screenshots/lock-visualizer-horizontal-wave.jpg" width="180" alt="Horizontal wave"><br><sub>Horizontal wave</sub></td>
+<td align="center" valign="top" width="25%"><img src="screenshots/lock-visualizer-bloom.jpg" width="180" alt="Bloom"><br><sub>Bloom</sub></td>
+<td align="center" valign="top" width="25%"><img src="screenshots/lock-visualizer-spectrum.jpg" width="180" alt="Spectrum"><br><sub>Spectrum</sub></td>
 <td align="center" valign="top" width="25%"><img src="screenshots/page-music-visualizer.png" width="180" alt="The page, with its live preview"><br><sub>The page and its preview</sub></td>
-<td align="center" valign="top" width="25%"><img src="screenshots/aod-visualizer.jpg" width="180" alt="On the always-on display"><br><sub>Always-on display</sub></td>
 </tr>
 </table>
 
@@ -279,6 +279,53 @@ needs, the stock icon stays.
 </details>
 
 <details open>
+<summary><b>💿 Album art</b></summary>
+<br>
+
+Wallpaper & style → Lock screen → **Visualizer** → **Album art**.
+
+<table>
+<tr>
+<td align="center" valign="top" width="25%"><img src="screenshots/lock-large-player.jpg" width="180" alt="Large player: with large controls"><br><sub>Large player</sub></td>
+<td align="center" valign="top" width="25%"><img src="screenshots/lock-large-player-several.jpg" width="180" alt="Several players: the others as small records"><br><sub>Several players</sub></td>
+<td align="center" valign="top" width="25%"><img src="screenshots/lock-small-player.jpg" width="180" alt="Swiped up: Android's small player"><br><sub>Swiped up</sub></td>
+<td align="center" valign="top" width="25%"><img src="screenshots/page-album-art-2.png" width="180" alt="The page: styles and player options"><br><sub>The page</sub></td>
+</tr>
+</table>
+
+While music plays, its album art takes over the lock screen. The page previews
+each choice.
+
+| | |
+|---|---|
+| **Style** | **Large player**: the lock screen's own media player grows into a large card filled with the art. **Full screen**: the art as a dimmed wallpaper behind everything. **Both**: the large player over the art. |
+| **Large controls** | A full-width seek bar and large, springy buttons set well apart. Play is a scalloped shape that turns while music plays and becomes a wide pill when paused; like, shuffle and the rest stand beside the title. On by default; off, the large card has Android's own layout. |
+| **Several players** | Each takes the whole width. The others stand beside the app icon as small records of their art: tap one to put it on, or swipe between them. |
+| **Swipe up or down** | Up makes it Android's small player, with room under it to read notifications; down makes it large again. The card follows your finger and carries on at its speed. It stays small until you swipe it back. |
+| **Tap notification icons to shrink the player** | A tap on the notification icons under the large player makes it small. Off by default; then, or with the player already small, the tap opens the notification shade as Android has it. |
+| **Room** | The large player always ends above the fingerprint sensor. |
+| **Sleep and wake** | The art waits for the lock screen as the screen wakes, and leaves the moment it starts to sleep. |
+| **Animations off** | With animations removed in Accessibility, the player changes size at once. |
+
+</details>
+
+<details open>
+<summary><b>🔔 Notification pulse</b></summary>
+<br>
+
+Wallpaper & style → Lock screen → **Notification pulse**.
+
+<img src="screenshots/page-notification-pulse.png" width="180" alt="The page, its preview's edge glowing">
+
+When a notification that would alert arrives on the lock screen or the always-on
+display, the screen's edge glows in your wallpaper's Material colours, rising
+from the bottom up both sides, then fades. It never plays over apps or the home
+screen, nor for ongoing or silent notifications or those Do Not Disturb holds.
+Tap the preview to play it again.
+
+</details>
+
+<details open>
 <summary><b>🔌 Charging effects</b></summary>
 <br>
 
@@ -286,9 +333,15 @@ Wallpaper & style → Lock screen → **Visualizer** → **Charging effects**.
 
 <table>
 <tr>
-<td align="center" valign="top" width="33%"><img src="screenshots/lock-charging.jpg" width="180" alt="Plugged in to a charger"><br><sub>Charging</sub></td>
-<td align="center" valign="top" width="33%"><img src="screenshots/aod-charging.jpg" width="180" alt="On the always-on display"><br><sub>Always-on display</sub></td>
-<td align="center" valign="top" width="33%"><img src="screenshots/page-charging-effects.png" width="180" alt="The page"><br><sub>The page</sub></td>
+<td align="center" valign="top" width="25%"><img src="screenshots/lock-charging.jpg" width="180" alt="Charger"><br><sub>Charger</sub></td>
+<td align="center" valign="top" width="25%"><img src="screenshots/lock-charging-usb.jpg" width="180" alt="USB"><br><sub>USB</sub></td>
+<td align="center" valign="top" width="25%"><img src="screenshots/lock-charging-wireless.jpg" width="180" alt="Wireless"><br><sub>Wireless</sub></td>
+<td align="center" valign="top" width="25%"><img src="screenshots/lock-charging-extreme.jpg" width="180" alt="Extreme charging (Pixel 11 Pro)"><br><sub>Extreme charging (Pixel 11 Pro)</sub></td>
+</tr>
+<tr>
+<td align="center" valign="top" width="25%"><img src="screenshots/lock-visualizer-charging.jpg" width="180" alt="With music"><br><sub>With music</sub></td>
+<td align="center" valign="top" width="25%"><img src="screenshots/aod-charging.jpg" width="180" alt="Always-on display"><br><sub>Always-on display</sub></td>
+<td align="center" valign="top" width="25%"><img src="screenshots/page-charging-effects.png" width="180" alt="The page"><br><sub>The page</sub></td>
 </tr>
 </table>
 
@@ -331,6 +384,8 @@ card fades with the clock. Small clocks and Google's clocks keep the card.
 <br>
 
 Wallpaper & style → Lock screen → **Carrier name**.
+
+<img src="screenshots/page-carrier-name.png" width="180" alt="The Carrier name dialog">
 
 Type a name to show at the top left of the lock screen in place of the
 carrier's, including in place of "No SIM - Emergency calls only". **Use

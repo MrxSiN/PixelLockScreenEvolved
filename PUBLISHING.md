@@ -1,4 +1,4 @@
-# Publishing v0.0.8 on GitHub
+# Publishing a release on GitHub
 
 ## GitHub Actions behavior
 
@@ -12,7 +12,7 @@ The workflow in `.github/workflows/android.yml` performs the following:
 The expected APK name is:
 
 ```text
-PixelLockScreenEvolved-v0.0.8.apk
+PixelLockScreenEvolved-vX.Y.Z.apk
 ```
 
 ## Required repository secrets
@@ -62,7 +62,7 @@ Before creating the release tag, install the debug build on an Android 17 Pixel 
 Move any existing custom iOS clock font overrides aside before this check.
 Verify that both processes log
 `iOS clock set in bundled AXS66Clock.otf (HGHT axis: true)` when displaying the
-iOS clock. The [README](README.md#ios-clock-font) lists the override paths.
+iOS clock. [Features](docs/features.md#clock-font) lists the override paths.
 
 ## Local checks
 
@@ -80,21 +80,21 @@ ANDROID_KEYSTORE_PASSWORD
 ANDROID_KEY_PASSWORD
 ```
 
-## Publish v0.0.8
+## Publish
 
-Commit the v0.0.8 release files first:
+Commit the vX.Y.Z release files first:
 
 ```bash
 git add .
-git commit -m "Release Pixel Lock Screen Evolved v0.0.8"
+git commit -m "Release Pixel Lock Screen Evolved vX.Y.Z"
 git push origin HEAD
 ```
 
 After the branch workflow succeeds, create and push the release tag:
 
 ```bash
-git tag -a v0.0.8 -m "Pixel Lock Screen Evolved v0.0.8"
-git push origin v0.0.8
+git tag -a vX.Y.Z -m "Pixel Lock Screen Evolved vX.Y.Z"
+git push origin vX.Y.Z
 ```
 
-The tag run will attach `PixelLockScreenEvolved-v0.0.8.apk` to the GitHub Release using the built-in `GITHUB_TOKEN`.
+The tag run will attach `PixelLockScreenEvolved-vX.Y.Z.apk` to the GitHub Release using the built-in `GITHUB_TOKEN`.
