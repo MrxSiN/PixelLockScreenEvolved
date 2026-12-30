@@ -30,6 +30,7 @@ enum class Feature(val title: String, val host: Host, val hostManagedWhenAbsent:
     NOW_PLAYING_ART("Album art on the lock screen", Host.SYSTEMUI),
     LARGE_MEDIA_PLAYER("Large media player on the lock screen", Host.SYSTEMUI),
     EDGE_PULSE("Notification pulse on the screen's edge", Host.SYSTEMUI),
+    CARRIER_NAME("Carrier name on the lock screen", Host.SYSTEMUI),
     PICKER_CLOCKS("Clock styles in Wallpaper & style", Host.PICKER),
     PICKER_CLOCK_SIZE("Clock size slider", Host.PICKER),
     PICKER_CLOCK_POSITION("Clock position controls", Host.PICKER),

@@ -32,8 +32,13 @@
 - Album art: **swipe the large player up** to make it Android's small one, so the
   notifications under it can be read on the lock screen, and **down** to make it
   large again. It follows your finger, and stays small until you swipe it back.
-- Fixed the large player covering the fingerprint area for half a second when the
-  weather line appeared above it.
+- Album art: **Tap notification icons to shrink the player** (Album art page, off by
+  default). A tap on the notification icons under the large player makes it small,
+  so the notifications can be read there. With it off, or with the player already
+  small, the tap opens the notification shade as before.
+- **Carrier name** (Lock screen list): show a name of your own at the top left of
+  the lock screen in place of the carrier's, "No SIM" text included. The shade and
+  Quick Settings keep the carrier's. Changes apply at once.
 - Waking from the always-on display with the large player and the visualizer is
   calmer: the player opens at its right height, later changes of height glide,
   and the visualizer flows from its still outline into the music instead of going
@@ -56,9 +61,19 @@
   Spectrum is now **Multicolor**.
 - Notification pulse: it plays **only on the lock screen and the always-on
   display**, no longer over apps or the home screen.
+- Music on the lock screen takes about a sixth less processor time (Pixel 8 Pro, wave
+  style): the visualizer and the seek bar's wave are now drawn wholly on the GPU.
 
 ### Fixed
 
+- Large player: it stopped short for a moment on waking with notifications
+  under it. It now grows in one motion.
+- Large player: it jumped and went blank for a moment as it was swiped small or large.
+  Now it goes all the way to the small size under your finger and carries on at its speed.
+- Large player: it no longer covers the fingerprint area for half a second when the
+  weather line appeared above it.
+- Large player: with animations off, it no longer loses its title for a moment as it is
+  made small.
 - **Music visualizer and Charging effects show together.** The music used to hide the
   charge. Now it opens up round the charge's shape, in every style and layout, and closes
   in again after, on the always-on display too.

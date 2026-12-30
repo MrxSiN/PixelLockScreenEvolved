@@ -68,10 +68,12 @@ class XposedHooks(
 
     override fun replaceArguments(method: Method, transform: (thisObject: Any?, args: List<Any?>) -> List<Any?>) {
         hook(method).intercept { chain ->
-            val args = runCatching { transform(chain.thisObject, chain.args) }
+            val given = chain.args
+            val args = runCatching { transform(chain.thisObject, given) }
                 .onFailure { logger.warn("Hook body failed for ${method.declaringClass.simpleName}.${method.name}", it) }
-                .getOrDefault(chain.args)
-            chain.proceed(args.toTypedArray())
+                .getOrDefault(given)
+            // Most calls are let through as they came: nothing is copied for them.
+            if (args === given) chain.proceed() else chain.proceed(args.toTypedArray())
         }
         logger.info("Hooked ${method.declaringClass.simpleName}.${method.name}")
     }
@@ -100,11 +102,12 @@ class XposedHooks(
             var proceeded = false
             var result: Any? = null
             var thrownByHost: Throwable? = null
+            val given = chain.args
             try {
-                body(chain.args) { args ->
+                body(given) { args ->
                     proceeded = true
                     try {
-                        chain.proceed(args.toTypedArray()).also { result = it }
+                        (if (args === given) chain.proceed() else chain.proceed(args.toTypedArray())).also { result = it }
                     } catch (error: Throwable) {
                         thrownByHost = error
                         throw error

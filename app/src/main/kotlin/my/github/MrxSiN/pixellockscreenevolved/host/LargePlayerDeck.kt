@@ -173,7 +173,7 @@ internal class LargePlayerDeck(
                 view.show(others, controls.blocked(card))
                 val sized = controls.size.invoke(null, controls.modifierCompanion, LargePlayerLayout.titleWidth(others.size), LargePlayerRecords.SIZE)
                 val placed = padding.invoke(null, controls.modifierCompanion, START, TOP, 0f, 0f, END_AND_BOTTOM, null)
-                controls.clockView.invoke(null, view, then.invoke(placed, sized), composer)
+                controls.clockView.invoke(null, view, controls.faded(then.invoke(placed, sized)!!), composer)
             }.onFailure(::fail).getOrThrow()
         }
     }

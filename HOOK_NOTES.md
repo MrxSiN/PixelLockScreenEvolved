@@ -2485,3 +2485,84 @@ All on a Pixel 8 Pro, release builds v324 to v330.
   too warm, too cold, over voltage and battery fault, awake and too warm and too cold on the always-on display (v386, v387); unplugging by USB; a sip while charging; sleep and wake; wireless plug-in on the always-on
   display; the picker's preview, both looks. NOT RUN: a real plug-in, a real wireless pad or a real recalibration, a real
   warning or Adaptive Charging night, animations off, music starting over an event, a locked (untrusted) phone.
+
+## The large player's wake and swipe, the icons' tap, and the carrier name (v398 to v402, `CP4A.261205.008.B2`, 2026-12-30)
+
+- **Stopping short on a wake, cause.** `Fit.hold` cut the card to the room at the place a wake starts it from, and only
+  `measure` let it grow: 250 ms of settling, two equal readings, a 300 ms glide. MEASURED (v398, probes): the card's top
+  went from 948 to 643 px in about 0.4 s with the height held at 351 dp, and the glide to 453 dp began some 380 ms after
+  it had come to rest. A card once cut now takes the room it has at each placement (`LargePlayerLayout.held`).
+  EXECUTED (v399, v401, screen recordings): it grows as it slides up, with no stop.
+- **Swipe, causes.** The drag ended at 210 dp while SystemUI's small card is 176 dp (`Media.DEFAULT_HEIGHT`, now read), so
+  the rest was a jump; and the whole scene of the large card was faded, taking along the title, the app's icon and the
+  output chip, which SystemUI draws there for both. Only this module's own controls fade now, by the card's height too.
+  Let go, the card goes to either end on one spring at the finger's speed.
+- SystemUI's small presentation is taken on within 12 dp of the end. Taken on at the start of the way (v399) SystemUI
+  clipped the title's top; with the small card uncapped (v400) it jumped to the large one's height for some 0.1 s.
+- **The icons' tap.** SystemUI's click on the shelf calls
+  `LockscreenShadeTransitionController.goToLockedShade(null, true)`; a notification's own passes its row. With
+  `pixel_lock_screen_evolved_now_playing_art_shelf` on and the large card showing, the call makes the card small instead.
+- **Carrier name.** After `com.android.keyguard.CarrierTextController.onViewAttached`, the view in `ViewController.mView`
+  is taken where its id is `keyguard_carrier_text`. The name is a `TransformationMethod` over the view's own, so the text
+  stays SystemUI's and clearing the name brings it back. The setting is secure `pixel_lock_screen_evolved_carrier_name`,
+  checked on read and write: one line, no control characters, at most 50 UTF-16 units, blank for unset.
+- EXECUTED (v399 to v402, screen recordings and screenshots): wakes with notifications; slow swipes and flicks both ways;
+  the tap on the icons with the setting on, off, and with the card already small; small kept through a sleep and wake;
+  the name set, changed, cleared, and kept over a hot reload; both settings from Wallpaper & style.
+  MEASURED once (v402, three swipes): 824 frames, 5 janky, 18 ms median, 23 ms 99th percentile; not comparable with
+  the earlier figures, taken over single drags.
+- Known: flicked large, the title's top is clipped by SystemUI for about 0.15 s as it moves (seen in v402).
+- NOT RUN: TalkBack, reduced motion, landscape, several players, a phone with a SIM or in airplane mode, a PIN-locked
+  phone, Pixel 11 Pro.
+
+## Optimisation pass over everything since PR 14 (v403 to v407, `CP4A.261205.008.B2`, 2026-12-30)
+
+Pixel 8 Pro, Wave, horizontal, music playing, large player; SystemUI restarted before every set.
+
+- **Cause of most of the cost: paths too large for the GPU.** Skia's path atlas takes a path of at most 1024 px a side and
+  256 x 256 px in area. A larger one is drawn on the CPU (`SoftwarePathRenderer`, on `hwuiTask0/1`) and uploaded, every
+  frame. Over the limit were the row's wave (both sides in one path), the wave and Bloom rings, Bloom's hills, and the
+  seek bar's wave late in a track. Each is now drawn in pieces: a side, a quarter, or 900 px. A quarter of Bloom, being
+  translucent, is cut only between whole pixels; on the way to the always-on display it stays whole. `hwuiTask` took 12%
+  of SystemUI's cycles (v403) and none that showed in any style after (v406). No seams in screenshots at 1.7 to 3 times.
+- **Hooks.** A call let through as it came (`replaceArguments`, `around`) goes on without its arguments being copied.
+- **Allocations.** `until ... step` made two objects per pass of the FFT and per frame of the play glyph; the glyph's path
+  is kept while it does not change; the charge's outline is worked out once a frame, not twice; Bloom's hills and the row's wave
+  are worked out once for both sides.
+- MEASURED, v403 and v407 installed in turn, twice each, two 5 s runs per install, means of four:
+
+| | v403 | v407 |
+|---|---|---|
+| CPU cycles, SystemUI, 5 s | 6.18 G | 5.08 G (-18%) |
+| CPU time, SystemUI, 5 s | 5,039 ms | 4,166 ms (-17%) |
+| Frames, median / 90th / 99th percentile | 11-12 / 13-14 / 17-19 ms | 10-11 / 13 / 17-21 ms |
+
+- MEASURED once each: this module's sampled allocations with music, 909 KB to 520 KB in 6 s; charging with music, 11.16 G to
+  9.97 G cycles in 7 s (v406); three swipes, 16.5 G to 15.8 G (v406), within what one run can tell; always-on display, 20 frames and
+  2 KB in 7 s before, not touched. Patches installed in 39 ms before and 37 ms after, no real change. The APK is 848 bytes larger.
+- Left alone: the charge's own shape is still over the limit, for the seconds an event plays. A swipe composes the card
+  anew each frame as its height changes, 1.5 to 4% of the CPU time while a finger moves it; measuring only would need more of
+  Compose's internals.
+- The secure setting `..._clock_subject_edge` reads 0 or 264 from one SystemUI start to the next, on v403 too: which comes
+  first, the clock or the photo's subject. Only the picker's preview of an adaptive clock reads it. Not fixed here.
+- EXECUTED (v407 unless noted): wake; swipes slow and flicked, both ways; the tap on the icons; Full screen and Both; edge
+  pulse; plug-in by cable, USB and wireless (faked) with music; all styles in both layouts (lit v404 to v406, always-on in part, v404);
+  unlock; carrier name; picker preview of Wave and Bloom, its unlock burst included. Unit tests: 246, 0 failures.
+- EXECUTED afterwards (v407, screen recordings), on a Pixel 11 Pro and a Pixel 8 Pro unless one is named:
+  - Pixel 11 Pro: wake, sleep, always-on display, music with a real charger. MEASURED: 1 janky frame of 402 and 1 of 378,
+    5 s each, three players and music; 99th percentile 16 and 13 ms.
+  - Several players: three sessions of a throwaway app beside YouTube Music. The records, a tap on one, a swipe between cards
+    large and small, shrinking and growing; pause and next reached the player shown (Pixel 11 Pro).
+  - Extreme charging (Pixel 11 Pro): by writing `bodega_enabled`, with the phone really charging, and as a simulated plug-in:
+    bolts, star, unplugging, always-on display, all with music. The real mode, turned on by SystemUI's button: NOT RUN.
+  - A refused fingerprint (Pixel 11 Pro): a throwaway build called `onAuthenticationFailed` on a receiver made round SystemUI's own
+    callback. Red ring and dimming, circular Spectrum and horizontal Wave; nothing plays on the always-on display, as written.
+    A trusted (unlocked) phone listens for no finger, so the Pixel 8 Pro had none to refuse. A real wrong finger: NOT RUN.
+  - Tilt: a throwaway build added a made-up lean to the sensor's readings. The subject and the clock move over a still
+    background on both lock screens, and on the Pixel 8 Pro's home screen. Tilting by hand: NOT RUN.
+  - Animator duration scale 0: every state arrives at once and is right. FOUND in v407: shrinking the large player left the card
+    without its title for about 0.1 s. `LargePlayerSwap.changed` faded the small card in whatever the scale; now it does not
+    with animations off (v410). EXECUTED on both phones, animations off and on: the title is there in every frame.
+    Unit tests: 246, 0 failures.
+  - Landscape: SystemUI keeps the lock screen upright; locked from a landscape app it is right. Forced on its side
+    (`wm fixed-to-user-rotation enabled`, Pixel 11 Pro) the large player runs off the bottom, and all is right again after.

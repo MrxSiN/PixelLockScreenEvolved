@@ -22,6 +22,8 @@ import my.github.MrxSiN.pixellockscreenevolved.motion.SystemMotion
  *
  * It also hands over between the large card and SystemUI's small one ([changed]), whose scenes would otherwise be drawn
  * over each other while the card is resized: the old controls fade first, and the sliver of the next player eases in.
+ * The app's icon, the title and the output chip are on both, and SystemUI draws them on the large one all the way, so
+ * only what this module adds to the large card fades ([LargePlayerControls.fade]); faded whole, it took the title with it until the card had landed.
  *
  * All of it follows from how far the carousel has scrolled, so a finger can hold it anywhere. It is drawn, not laid
  * out: nothing composes again on the way, and the notifications below stay put. Anything thrown turns this alone off for
@@ -95,9 +97,9 @@ internal class LargePlayerSwap(
         controls.composeAgain()
     }
 
-    /** The lock screen carousels' pagers by view model, and each card's layer by its index in them. */
+    /** The lock screen carousels' pagers by view model, and each card's layer by its index in them, the small one's by that inverted. */
     private val pagers = WeakHashMap<Any, WeakReference<Any>>()
-    private val layers = WeakHashMap<Any, HashMap<Pair<Int, Boolean>, Any>>()
+    private val layers = WeakHashMap<Any, HashMap<Int, Any>>()
 
     /** How far the cards have let go of their edges: 0 at rest, 1 on the way, and a little under 0 as they land. */
     private val apart = SpringFollower(ExpressiveSpring.FAST_SPATIAL)
@@ -118,10 +120,10 @@ internal class LargePlayerSwap(
         if (pagers[viewModel]?.get() !== pager) pagers[viewModel] = WeakReference(pager)
     }
 
-    /** The lock screen carousel of [viewModel] is composing, [large] or not: where that is a change, hands over. */
+    /** The lock screen carousel of [viewModel] is composing, [large] or not: where that is a change, hands over, or is there at once with animations off. */
     fun changed(viewModel: Any, large: Boolean) {
         val was = wereLarge.put(viewModel, large)
-        if (was == null || was == large || broken) return
+        if (was == null || was == large || broken || SystemMotion.isReduced) return
         toLarge = large
         changedAt = System.nanoTime()
         compose.write(age.value, 0f)
@@ -135,6 +137,7 @@ internal class LargePlayerSwap(
     }
 
     fun install(hooks: Hooks, paging: () -> Boolean) {
+        controls.fade = layer { setAlpha.invoke(it, controls.heightAlpha() * if (on()) handover(large = true) else 1f) }
         hooks.replaceResult(maskRect) { item, _, rect -> if (on()) guarded(rect) { mask(item!!, rect!!) } else rect }
         hooks.replaceResult(flingBehavior) { _, _, fling ->
             if (paging() && flingSpring.declaringClass.isInstance(fling)) guarded(Unit) { flingSpring.set(fling, spatial) }
@@ -182,12 +185,17 @@ internal class LargePlayerSwap(
     }
 
     /** One modifier for a card's presentation for good, so it compares equal from one composition to the next. */
-    private fun layer(viewModel: Any, index: Int, large: Boolean): Any = layers.getOrPut(viewModel, ::HashMap).getOrPut(index to large) {
+    private fun layer(viewModel: Any, index: Int, large: Boolean): Any = layers.getOrPut(viewModel, ::HashMap).getOrPut(if (large) index else index.inv()) {
         val owner = WeakReference(viewModel)
+        layer { layer -> owner.get()?.let { draw(it, index, large, layer) } }
+    }
+
+    /** A modifier that has [draw] set up the layer it draws in, equal only to itself. */
+    private fun layer(draw: (Any) -> Unit): Any {
         val block = Proxy.newProxyInstance(function1.classLoader, arrayOf(function1)) { proxy, method, args ->
             when (method.name) {
                 "invoke" -> {
-                    guarded(Unit) { owner.get()?.let { draw(it, index, large, args[0]) } }
+                    guarded(Unit) { draw(args[0]) }
                     Unit
                 }
                 "equals" -> proxy === args?.firstOrNull()
@@ -195,19 +203,20 @@ internal class LargePlayerSwap(
                 else -> "LargePlayerSwap.layer"
             }
         }
-        graphicsLayer.invoke(null, controls.modifierCompanion, block)!!
+        return graphicsLayer.invoke(null, controls.modifierCompanion, block)!!
     }
+
+    private fun handover(large: Boolean) = LargePlayerLayout.handover(large == toLarge, compose.read(age.value) as Float)
 
     private fun draw(viewModel: Any, index: Int, large: Boolean, layer: Any) {
         if (!on()) return
-        val here = LargePlayerLayout.handover(large == toLarge, compose.read(age.value) as Float)
         if (!large) {
-            setAlpha.invoke(layer, here)
+            setAlpha.invoke(layer, handover(large = false))
             return
         }
         val pager = pagers[viewModel]?.get() ?: return
         val away = index - (page.invoke(pager) as Int) - (pageOffset.invoke(pager) as Float)
-        setAlpha.invoke(layer, here * LargePlayerLayout.contentAlpha(away))
+        setAlpha.invoke(layer, LargePlayerLayout.contentAlpha(away))
         val scale = 1f - SHRINK * (compose.read(shown.value) as Float)
         setScaleX.invoke(layer, scale)
         setScaleY.invoke(layer, scale)

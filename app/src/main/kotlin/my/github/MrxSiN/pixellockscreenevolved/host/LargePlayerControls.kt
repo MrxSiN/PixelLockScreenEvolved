@@ -90,8 +90,16 @@ internal class LargePlayerControls(
     private val compose: ComposeHost,
     private val settings: () -> Any,
     private val composingLockScreen: () -> Boolean?,
+    /** How opaque the large card's height lets the controls be. Read while drawing. */
+    val heightAlpha: () -> Float,
 ) {
+    /** What fades all this module adds to the large card as it gives way to the small one ([LargePlayerSwap]). */
+    var fade: Any? = null
+
     val media = classLoader.hostClass("$REMEDIA.compose.MediaKt")
+
+    /** Asked of the class once: every ask makes all of its methods anew, and this is as SystemUI starts. */
+    private val composables = media.declaredMethods
     val scopeType = classLoader.hostClass("com.android.compose.animation.scene.ContentScope")
     val viewModelType = classLoader.hostClass("$VIEW_MODEL.MediaViewModel")
     private val navigationType = classLoader.hostClass("$VIEW_MODEL.MediaNavigationViewModel")
@@ -112,6 +120,9 @@ internal class LargePlayerControls(
     private val contentViewModelAt = content.parameterTypes.indexOf(viewModelType)
     private val coloursAt = contentViewModelAt + 4
     private val navigationModifierAt = navigation.parameterTypes.indexOf(classLoader.hostClass("androidx.compose.ui.Modifier"))
+    private val navigationComposerAt = navigation.parameterTypes.indexOf(compose.composerType)
+    private val playPauseComposerAt = playPause.parameterTypes.indexOf(compose.composerType)
+    private val then = classLoader.hostClass("androidx.compose.ui.Modifier").let { it.getMethod("then", it) }
 
     init {
         // CardForegroundContent: ..., view model, index, large layout, pushed to the bottom, colours, ...
@@ -268,7 +279,7 @@ internal class LargePlayerControls(
     fun context(composer: Any): Context = consume.invoke(composer, localContext.get(null)) as Context
 
     private fun compose(card: Card, args: List<Any?>, proceed: (List<Any?>) -> Any?) {
-        val composer = args[navigation.parameterTypes.indexOf(compose.composerType)]!!
+        val composer = args[navigationComposerAt]!!
         val model = runCatching { model(card, args) }.getOrElse {
             fail(it)
             null
@@ -279,13 +290,13 @@ internal class LargePlayerControls(
         }
         place(composer, args[0]!!, GROUP) { view ->
             runCatching { view.show(model) }.onFailure(::fail)
-            runCatching { clockView.invoke(null, view, args[navigationModifierAt], composer) }.onFailure(::fail).getOrThrow()
+            runCatching { clockView.invoke(null, view, faded(args[navigationModifierAt]!!), composer) }.onFailure(::fail).getOrThrow()
         }
     }
 
     /** In the place of SystemUI's play button by the title: the additional actions, sized to as many as there are. */
     private fun composeTitle(card: Card, args: List<Any?>) {
-        val composer = args[playPause.parameterTypes.indexOf(compose.composerType)]!!
+        val composer = args[playPauseComposerAt]!!
         place(composer, args[0]!!, TITLE_GROUP) { view ->
             runCatching {
                 val session = session(card) ?: return@runCatching
@@ -295,10 +306,12 @@ internal class LargePlayerControls(
             val row = view.titleActions
             runCatching {
                 val modifier = size.invoke(null, modifierCompanion, row.widthDp, TITLE_HEIGHT)
-                clockView.invoke(null, row, modifier, composer)
+                clockView.invoke(null, row, faded(modifier!!), composer)
             }.onFailure(::fail).getOrThrow()
         }
     }
+
+    fun faded(modifier: Any): Any = fade?.let { then.invoke(modifier, it) } ?: modifier
 
     /** Runs [body] in a group of its own with the card's view, made where there is none yet and remembered here. */
     private fun place(composer: Any, scope: Any, group: Int, body: (LargePlayerControlsView) -> Unit) {
@@ -432,7 +445,7 @@ internal class LargePlayerControls(
     }
 
     /** The only declared composable of MediaKt [name]d, past any mangling suffix, that starts with [first]. */
-    fun composable(name: String, vararg first: Class<*>): Method = media.declaredMethods.filter { method ->
+    fun composable(name: String, vararg first: Class<*>): Method = composables.filter { method ->
         method.name.substringBefore('-') == name && method.parameterTypes.take(first.size) == first.toList()
     }.let { found -> checkNotNull(found.singleOrNull()) { "${found.size} composables are $name" } }
 

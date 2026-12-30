@@ -42,6 +42,43 @@ class LargePlayerLayoutTest {
     }
 
     @Test
+    fun aCutCardGrowsWithItsRoomUpToWhatItIsToHave() {
+        // Pushed down: cut at once. Left alone where it has more room than it takes.
+        assertEquals(300f, LargePlayerLayout.held(shown = 450f, room = 300f, most = 450f, growing = false))
+        assertEquals(400f, LargePlayerLayout.held(shown = 400f, room = 450f, most = 450f, growing = false))
+        // Sliding up again it takes all its room as it goes, and no more than it is to have once that is known.
+        assertEquals(320f, LargePlayerLayout.held(shown = 300f, room = 320f, most = 450f, growing = true))
+        assertEquals(450f, LargePlayerLayout.held(shown = 440f, room = 470f, most = 450f, growing = true))
+        assertEquals(470f, LargePlayerLayout.held(shown = 440f, room = 470f, most = Float.NaN, growing = true))
+        assertEquals(LargePlayerLayout.LEAST_ROOM, LargePlayerLayout.held(shown = 300f, room = 100f, most = 450f, growing = false))
+    }
+
+    @Test
+    fun aDraggedCardTurnsSmallOnlyAtTheSmallOnesHeight() {
+        assertFalse(LargePlayerLayout.draggedSmall(was = false, height = 177f, small = 176f))
+        assertTrue(LargePlayerLayout.draggedSmall(was = false, height = 176f, small = 176f))
+        assertTrue(LargePlayerLayout.draggedSmall(was = true, height = 178f, small = 176f))
+        assertFalse(LargePlayerLayout.draggedSmall(was = true, height = 181f, small = 176f))
+    }
+
+    @Test
+    fun theControlsAreGoneByTheSmallHeightAndWholeWithTheLeastRoom() {
+        assertEquals(0f, LargePlayerLayout.controlsAlpha(176f, 176f))
+        assertEquals(1f, LargePlayerLayout.controlsAlpha(LargePlayerLayout.LEAST_ROOM, 176f))
+        assertEquals(1f, LargePlayerLayout.controlsAlpha(Float.NaN, 176f))
+    }
+
+    @Test
+    fun theFirstRoomIsConfirmedOnlyOnceTheCardStandsStill() {
+        val room = LargePlayerLayout.Room()
+        room.read(350f)
+        room.read(440f)
+        assertFalse(room.confirmed)
+        room.read(440f)
+        assertTrue(room.confirmed)
+    }
+
+    @Test
     fun theControlsShrinkWithTheRoomAndNeverBelowTheSmallest() {
         val tiers = LargePlayerLayout.TIERS
 

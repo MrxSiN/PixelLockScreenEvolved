@@ -1,6 +1,7 @@
 package my.github.MrxSiN.pixellockscreenevolved.diagnostics
 
 import my.github.MrxSiN.pixellockscreenevolved.diagnostics.Feature.AOD_WALLPAPER
+import my.github.MrxSiN.pixellockscreenevolved.diagnostics.Feature.CARRIER_NAME
 import my.github.MrxSiN.pixellockscreenevolved.diagnostics.Feature.CLOCK_POSITION
 import my.github.MrxSiN.pixellockscreenevolved.diagnostics.Feature.CLOCK_SIZE_MOTION
 import my.github.MrxSiN.pixellockscreenevolved.diagnostics.Feature.CLOCK_STYLES
@@ -225,7 +226,10 @@ object HostContracts {
 
         // Music visualizer on the lock icon: found when SystemUI sets the icon's state, among the window's views.
         contract(ICON_VIEW, method("getIconState", "$ICON_VIEW\$IconType", BOOLEAN), LOCK_ICON_VISUALIZER),
-        contract("android.view.WindowManagerGlobal", method("getWindowViews"), LOCK_ICON_VISUALIZER, NOW_PLAYING_ART, EDGE_PULSE),
+        contract("android.view.WindowManagerGlobal", method("getWindowViews"), LOCK_ICON_VISUALIZER, NOW_PLAYING_ART, EDGE_PULSE, CARRIER_NAME),
+        // Carrier name: each lock screen carrier text view, as its controller takes it on.
+        contract("com.android.keyguard.CarrierTextController", method("onViewAttached"), CARRIER_NAME),
+        contract("com.android.systemui.util.ViewController", Member.Field("mView"), CARRIER_NAME),
         // The ring stands around the icon's circle where it can read it, around a share of the icon where not.
         optional(ICON_VIEW, Member.Field("bgView"), LOCK_ICON_VISUALIZER),
         // The album art ends above the lock icon; without it, at a share of the screen.
@@ -237,7 +241,10 @@ object HostContracts {
         optional("androidx.compose.ui.layout.OnGloballyPositionedModifierKt", Member.Method("onGloballyPositioned"), LARGE_MEDIA_PLAYER),
         optional("androidx.compose.ui.layout.LayoutCoordinatesKt", Member.Method("boundsInWindow"), LARGE_MEDIA_PLAYER),
         optional("androidx.compose.ui.geometry.Rect", Member.Field("top"), LARGE_MEDIA_PLAYER),
+        optional("$REMEDIA.Media", Member.Field("DEFAULT_HEIGHT"), LARGE_MEDIA_PLAYER),
         optional(ICON_VIEW, null, LARGE_MEDIA_PLAYER),
+        // The tap on the notification icons under the large player; without it that opens the shade as Android has it.
+        optional("com.android.systemui.statusbar.LockscreenShadeTransitionController", method("goToLockedShade", "android.view.View", BOOLEAN), LARGE_MEDIA_PLAYER),
         contract("com.android.systemui.statusbar.NotificationListener", Member.Method("onNotificationPosted"), EDGE_PULSE),
         // The glyph that shrinks while the icon is minimal; without it only the circle fades.
         optional(ICON_VIEW, Member.Field("iconView"), LOCK_ICON_VISUALIZER),
