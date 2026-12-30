@@ -1,9 +1,14 @@
 # Changelog
 
-## Unreleased
+## 0.1.1 — 2026-12-30
 
 ### Added
 
+- **Album art** (Visualizer page, off by default): while music plays, its art takes
+  over the lock screen, as a **Large player** grown out of Android's own, **Full
+  screen** as a dimmed wallpaper, or **Both**. The page previews each.
+- **Notification pulse** (Lock screen list, off by default): the screen's edge glows
+  in your wallpaper's colours as a notification that would alert arrives.
 - Charging effects: **Extreme charging** (Pixel 11 Pro) has a look of its own. Jagged
   bolts race round the lock icon, then a sharp star fills in two colours.
 - Charging effects: two more details, both off by default. **Peak power** is the
