@@ -90,10 +90,8 @@ internal class LargePlayerSwipe(classLoader: ClassLoader, private val fit: LockS
         touch = Touch.OURS
         wasSmall = fit.isSmall
         heldY = event.y
-        heldHeight = if (wasSmall) LargePlayerLayout.LEAST_ROOM else fit.height()
+        heldHeight = fit.grab()
         velocity = VelocityTracker.obtain()
-        fit.isSmall = false
-        fit.drag(heldHeight)
     }
 
     private fun follow(event: MotionEvent) {
@@ -104,18 +102,18 @@ internal class LargePlayerSwipe(classLoader: ClassLoader, private val fit: LockS
             MotionEvent.ACTION_UP -> {
                 velocity?.computeCurrentVelocity(1000)
                 val speed = (velocity?.yVelocity ?: 0f) / density
-                finish(LargePlayerLayout.endsSmall(wasSmall, moved, speed))
+                finish(LargePlayerLayout.endsSmall(wasSmall, moved, speed), speed)
             }
             MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_POINTER_DOWN -> finish(wasSmall)
         }
     }
 
-    private fun finish(small: Boolean) {
+    private fun finish(small: Boolean, speed: Float = 0f) {
         // What is left of it, as after a second finger, is no news to SystemUI, which was told it was cancelled.
         touch = Touch.OVER
         velocity?.recycle()
         velocity = null
-        fit.settle(small)
+        fit.settle(small, speed, felt = small != wasSmall)
     }
 
     private companion object {

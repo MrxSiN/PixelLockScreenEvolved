@@ -90,7 +90,12 @@ internal class LargePlayerControls(
     private val compose: ComposeHost,
     private val settings: () -> Any,
     private val composingLockScreen: () -> Boolean?,
+    /** How opaque the large card's height lets the controls be. Read while drawing. */
+    val heightAlpha: () -> Float,
 ) {
+    /** What fades all this module adds to the large card as it gives way to the small one ([LargePlayerSwap]). */
+    var fade: Any? = null
+
     val media = classLoader.hostClass("$REMEDIA.compose.MediaKt")
     val scopeType = classLoader.hostClass("com.android.compose.animation.scene.ContentScope")
     val viewModelType = classLoader.hostClass("$VIEW_MODEL.MediaViewModel")
@@ -112,6 +117,7 @@ internal class LargePlayerControls(
     private val contentViewModelAt = content.parameterTypes.indexOf(viewModelType)
     private val coloursAt = contentViewModelAt + 4
     private val navigationModifierAt = navigation.parameterTypes.indexOf(classLoader.hostClass("androidx.compose.ui.Modifier"))
+    private val then = classLoader.hostClass("androidx.compose.ui.Modifier").let { it.getMethod("then", it) }
 
     init {
         // CardForegroundContent: ..., view model, index, large layout, pushed to the bottom, colours, ...
@@ -279,7 +285,7 @@ internal class LargePlayerControls(
         }
         place(composer, args[0]!!, GROUP) { view ->
             runCatching { view.show(model) }.onFailure(::fail)
-            runCatching { clockView.invoke(null, view, args[navigationModifierAt], composer) }.onFailure(::fail).getOrThrow()
+            runCatching { clockView.invoke(null, view, faded(args[navigationModifierAt]!!), composer) }.onFailure(::fail).getOrThrow()
         }
     }
 
@@ -295,10 +301,12 @@ internal class LargePlayerControls(
             val row = view.titleActions
             runCatching {
                 val modifier = size.invoke(null, modifierCompanion, row.widthDp, TITLE_HEIGHT)
-                clockView.invoke(null, row, modifier, composer)
+                clockView.invoke(null, row, faded(modifier!!), composer)
             }.onFailure(::fail).getOrThrow()
         }
     }
+
+    fun faded(modifier: Any): Any = fade?.let { then.invoke(modifier, it) } ?: modifier
 
     /** Runs [body] in a group of its own with the card's view, made where there is none yet and remembered here. */
     private fun place(composer: Any, scope: Any, group: Int, body: (LargePlayerControlsView) -> Unit) {

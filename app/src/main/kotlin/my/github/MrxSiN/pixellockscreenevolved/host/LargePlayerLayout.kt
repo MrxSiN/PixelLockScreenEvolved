@@ -52,6 +52,28 @@ internal object LargePlayerLayout {
         else -> moved < -FAR
     }
 
+    /**
+     * Whether a card held at [height] dp is SystemUI's [small] one, having been it last where [was]: only right down at
+     * its height, so the two are the same size as one gives way to the other.
+     */
+    fun draggedSmall(was: Boolean, height: Float, small: Float): Boolean = height <= if (was) small + LEAVE else small
+
+    /** How opaque the large controls are on a card [height] dp tall: gone by the [small] one's height, where they no longer fit. */
+    fun controlsAlpha(height: Float, small: Float): Float =
+        if (height.isNaN()) 1f else ((height - small) / (LEAST_ROOM - small)).coerceIn(0f, 1f)
+
+    /**
+     * The height for a card [shown] dp tall that is placed where it has [room]: no more than that, and, where [growing],
+     * all of it up to the [most] it is to have (NaN where that is not known yet).
+     */
+    fun held(shown: Float, room: Float, most: Float, growing: Boolean): Float {
+        val fitting = (if (most.isNaN()) room else minOf(room, most)).coerceAtLeast(LEAST_ROOM)
+        return if (room <= shown - 1f || growing && fitting > shown) fitting else shown
+    }
+
+    /** How far, in dp, a finger takes the small card before it turns large, so it cannot flicker between the two. */
+    private const val LEAVE = 4f
+
     private const val FLICK = 200f
     private const val FAR = 40f
 
@@ -98,12 +120,17 @@ internal object LargePlayerLayout {
     class Room {
         var believed = Float.NaN
             private set
+
+        /** Whether [believed] was ever read twice running, rather than taken from the first look. */
+        var confirmed = false
+            private set
         private var last = Float.NaN
 
         /** Takes [next] as just measured; true while it is to be measured once more. */
         fun read(next: Float): Boolean {
             val still = abs(next - last) < TOLERANCE
             last = next
+            confirmed = confirmed || still
             if (believed.isNaN()) {
                 believed = next
                 return true

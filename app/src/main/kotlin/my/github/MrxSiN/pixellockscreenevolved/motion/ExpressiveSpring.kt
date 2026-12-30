@@ -113,6 +113,12 @@ class SpringFollower(private val spring: ExpressiveSpring) {
         speed = 0f
     }
 
+    /** Sets off from [from], already moving at [speed] a second. */
+    fun start(from: Float, speed: Float) {
+        value = from
+        this.speed = speed
+    }
+
     /** Moves on by [seconds]; a pause longer than a few frames counts as one, so it never jumps. */
     fun advance(seconds: Float) {
         var left = seconds.coerceIn(0f, LONGEST)

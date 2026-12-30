@@ -62,6 +62,9 @@ internal object NowPlayingArtStyleSetting :
 /** Whether the large player has this module's large controls ([LargePlayerControls]) or SystemUI's own; large until turned off. */
 internal object NowPlayingArtControlsSetting : SecureSwitch("pixel_lock_screen_evolved_now_playing_art_controls", onByDefault = true)
 
+/** Whether a tap on the notification icons under the large player makes it small, rather than opening the shade as Android has it. */
+internal object NowPlayingArtShelfSetting : SecureSwitch("pixel_lock_screen_evolved_now_playing_art_shelf")
+
 /**
  * The album art of what plays as the lock screen's wallpaper ([NowPlayingArt]), where the style asks for it: at the
  * back of the shade's window, so the clock, the media player, notifications and the lock icon all stand over it.
@@ -218,6 +221,7 @@ internal class NowPlayingBackdrop(
         style = NowPlayingArtStyleSetting.get(resolver)
         largePlayer = enabled && style.largePlayer
         largeControls = NowPlayingArtControlsSetting.isOn(resolver)
+        shelfShrinksPlayer = NowPlayingArtShelfSetting.isOn(resolver)
         onPlayerSettings?.invoke()
         // The sessions are followed only for the wallpaper; the large player is SystemUI's own.
         listen(enabled && style.wallpaper)
@@ -537,6 +541,11 @@ internal class NowPlayingBackdrop(
         /** Whether the large player is to have the large controls ([LargePlayerControls]). Main thread. */
         @JvmStatic
         var largeControls = true
+            private set
+
+        /** Whether a tap on the notification icons is to make the large player small ([LockScreenLargePlayer]). Main thread. */
+        @JvmStatic
+        var shelfShrinksPlayer = false
             private set
 
         /** Called on the main thread after [largePlayer] or [largeControls] may have changed. */
