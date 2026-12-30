@@ -9,6 +9,7 @@ import android.graphics.ColorFilter
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.PixelFormat
+import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.RenderNode
 import android.graphics.drawable.Animatable
@@ -623,6 +624,10 @@ internal class PlayPauseGlyph : GridGlyph() {
     private var pause = 0f
     private var morph: ValueAnimator? = null
 
+    /** What [path] was made for: the turning cookie under it is drawn every frame, the glyph mostly the same. */
+    private var madeAt = Float.NaN
+    private val madeIn = Rect()
+
     fun show(playing: Boolean, animate: Boolean) {
         if (this.playing == playing) return
         this.playing = playing
@@ -642,19 +647,25 @@ internal class PlayPauseGlyph : GridGlyph() {
     }
 
     override fun draw(canvas: Canvas) {
+        if (madeAt != pause || madeIn != bounds) make()
+        canvas.drawPath(path, paint)
+    }
+
+    private fun make() {
+        madeAt = pause
+        madeIn.set(bounds)
         val unit = bounds.width() / GRID
         paint.strokeWidth = 2f * unit
         path.rewind()
         for (half in 0 until PLAY.size / HALF) {
-            for (i in 0 until HALF step 2) {
-                val at = half * HALF + i
+            for (corner in 0 until HALF / 2) {
+                val at = half * HALF + 2 * corner
                 val x = bounds.left + unit * (PLAY[at] + (PAUSE[at] - PLAY[at]) * pause)
                 val y = bounds.top + unit * (PLAY[at + 1] + (PAUSE[at + 1] - PLAY[at + 1]) * pause)
-                if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+                if (corner == 0) path.moveTo(x, y) else path.lineTo(x, y)
             }
             path.close()
         }
-        canvas.drawPath(path, paint)
     }
 
     private companion object {

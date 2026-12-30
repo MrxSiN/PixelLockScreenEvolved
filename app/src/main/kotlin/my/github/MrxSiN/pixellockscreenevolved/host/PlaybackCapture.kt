@@ -202,7 +202,9 @@ internal class Spectrum(private val size: Int) {
         var half = 1
         while (half < size) {
             val turn = size / (2 * half)
-            for (start in 0 until size step 2 * half) {
+            // Not `until ... step`, which makes two objects a pass.
+            var start = 0
+            while (start < size) {
                 for (k in 0 until half) {
                     val c = cosines[k * turn]
                     val s = sines[k * turn]
@@ -215,6 +217,7 @@ internal class Spectrum(private val size: Int) {
                     re[a] += x
                     im[a] += y
                 }
+                start += 2 * half
             }
             half *= 2
         }

@@ -97,9 +97,9 @@ internal class LargePlayerSwap(
         controls.composeAgain()
     }
 
-    /** The lock screen carousels' pagers by view model, and each card's layer by its index in them. */
+    /** The lock screen carousels' pagers by view model, and each card's layer by its index in them, the small one's by that inverted. */
     private val pagers = WeakHashMap<Any, WeakReference<Any>>()
-    private val layers = WeakHashMap<Any, HashMap<Pair<Int, Boolean>, Any>>()
+    private val layers = WeakHashMap<Any, HashMap<Int, Any>>()
 
     /** How far the cards have let go of their edges: 0 at rest, 1 on the way, and a little under 0 as they land. */
     private val apart = SpringFollower(ExpressiveSpring.FAST_SPATIAL)
@@ -120,10 +120,10 @@ internal class LargePlayerSwap(
         if (pagers[viewModel]?.get() !== pager) pagers[viewModel] = WeakReference(pager)
     }
 
-    /** The lock screen carousel of [viewModel] is composing, [large] or not: where that is a change, hands over. */
+    /** The lock screen carousel of [viewModel] is composing, [large] or not: where that is a change, hands over, or is there at once with animations off. */
     fun changed(viewModel: Any, large: Boolean) {
         val was = wereLarge.put(viewModel, large)
-        if (was == null || was == large || broken) return
+        if (was == null || was == large || broken || SystemMotion.isReduced) return
         toLarge = large
         changedAt = System.nanoTime()
         compose.write(age.value, 0f)
@@ -185,7 +185,7 @@ internal class LargePlayerSwap(
     }
 
     /** One modifier for a card's presentation for good, so it compares equal from one composition to the next. */
-    private fun layer(viewModel: Any, index: Int, large: Boolean): Any = layers.getOrPut(viewModel, ::HashMap).getOrPut(index to large) {
+    private fun layer(viewModel: Any, index: Int, large: Boolean): Any = layers.getOrPut(viewModel, ::HashMap).getOrPut(if (large) index else index.inv()) {
         val owner = WeakReference(viewModel)
         layer { layer -> owner.get()?.let { draw(it, index, large, layer) } }
     }

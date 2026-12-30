@@ -440,10 +440,9 @@ internal class VisualizerRing(
         morphIcon(minimal * presence)
 
         val aodRadius = iconRadius() * ICON_SHARE
-        val badgeRadius = badge?.takeIf { !dozing && it.visibility == VISIBLE && it.width > 0 }
-            ?.let { min(it.width, it.height) / 2f * it.scaleX }
-        if (awake && badgeRadius != null && badgeRadius > 0f) awakeRadius = badgeRadius
-        val radius = badgeRadius ?: aodRadius
+        val circle = badge?.takeIf { !dozing && it.visibility == VISIBLE && it.width > 0 }
+        val radius = if (circle == null) aodRadius else min(circle.width, circle.height) / 2f * circle.scaleX
+        if (awake && circle != null && radius > 0f) awakeRadius = radius
         if (presence > 0f) {
             if (ambient > 0f) burnInShift(canvas, cx, cy, radius, ambient, rows = painter.layout == VisualizerLayout.HORIZONTAL)
             painter.room = charge.room

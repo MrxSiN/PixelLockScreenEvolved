@@ -89,6 +89,7 @@ internal class ChargePainter(context: Context) {
         strokeJoin = Paint.Join.ROUND
     }
     private val path = Path()
+    private val wave = Path()
     private val hole = Path()
 
     /** Each source's shape, and the one shown, which eases over as the source changes: a computer is told only once it has connected. */
@@ -151,7 +152,6 @@ internal class ChargePainter(context: Context) {
         liquid(canvas, x, cy, size, look, (if (past) max(state.over, LEAST_OVER) else state.fill) * pose.fill, pose.slosh, t, left)
         canvas.restore()
 
-        outline(x, cy, size, pose.spin)
         stroke(canvas, look.fill, OUTLINE_DP, 255 * left)
         if (pose.seal > 0f) {
             // Closes from the bottom, up both sides, to meet at the top.
@@ -180,7 +180,6 @@ internal class ChargePainter(context: Context) {
         // Past the limit, a second fill over the first.
         if (state.recalibrating) canvas.drawRect(x - size, cy + size - 2f * size * max(state.over, LEAST_OVER) * fill, x + size, cy + size, paint)
         canvas.restore()
-        outline(x, cy, size, spin)
         stroke(canvas, look.fill, REST_DP, REST_ALPHA * strength)
     }
 
@@ -255,17 +254,17 @@ internal class ChargePainter(context: Context) {
     }
 
     private fun surface(canvas: Canvas, cx: Float, cy: Float, size: Float, top: Float, height: Float, phase: Float, colour: Int, left: Float) {
-        path.rewind()
-        path.moveTo(cx - size, cy + size)
+        wave.rewind()
+        wave.moveTo(cx - size, cy + size)
         for (i in 0..WAVE_STEPS) {
             val along = i / WAVE_STEPS.toFloat()
-            path.lineTo(cx - size + 2f * size * along, top + height * sin(along * WAVES * Moments.TURN + phase))
+            wave.lineTo(cx - size + 2f * size * along, top + height * sin(along * WAVES * Moments.TURN + phase))
         }
-        path.lineTo(cx + size, cy + size)
-        path.close()
+        wave.lineTo(cx + size, cy + size)
+        wave.close()
         paint.style = Paint.Style.FILL
         paint.color = withAlpha(colour, 255 * left)
-        canvas.drawPath(path, paint)
+        canvas.drawPath(wave, paint)
     }
 
     /** The energy up to its [head] as it comes to the icon from [source], or gone round and [sink] of the way in behind it; run backwards, as it leaves. */

@@ -229,14 +229,20 @@ internal class VisualizerPainter(context: Context) {
         val swing = reach * WAVE_SWING
         val middle = inner + quiet + swing
         val waves = max(MIN_WAVES, (2 * PI.toFloat() * (ownInner + quiet + ownReach * WAVE_SWING) / (WAVELENGTH_DP * density)).roundToInt())
-        path.wavyArc(cx, cy, middle, waves, wavePhase, 0f, 2 * PI.toFloat()) { turn ->
-            // Mirrored about the top, as the bars are.
-            val from = (turn / PI.toFloat()).let { if (it <= 1f) it else 2f - it }
-            (quiet + swing * sample(source, from)) * reveal(from)
-        }
         lit(1f, gradientOrNull())
         paint.strokeWidth = stroke
-        canvas.drawPath(path, paint)
+        // By quarters, each within what the GPU takes (see [quarters]); translucent, their ends would show where they meet.
+        val pieces = if (paint.alpha == 255) 4 else 1
+        val sweep = Moments.TURN / pieces
+        for (piece in 0 until pieces) {
+            val start = sweep * piece
+            path.wavyArc(cx, cy, middle, waves, wavePhase, start, sweep) { run ->
+                // Mirrored about the top, as the bars are.
+                val from = ((start + run) / PI.toFloat()).let { if (it <= 1f) it else 2f - it }
+                (quiet + swing * sample(source, from)) * reveal(from)
+            }
+            canvas.drawPath(path, paint)
+        }
     }
 
     /**
@@ -246,6 +252,7 @@ internal class VisualizerPainter(context: Context) {
      */
     private fun ringBloom(canvas: Canvas) {
         val hole = inner - GAP_DP * density - 1f
+        val pieces = if (quarters()) 4 else 1
         for (k in BLOOM_LOBES.indices) {
             val level = bandPeak(source, BLOOM_BANDS[k], BLOOM_BANDS[k + 1])
             val rest = BLOOM_REST + (BLOOM_LOBES.size - 1 - k) * BLOOM_SPREAD[spacing]
@@ -253,22 +260,34 @@ internal class VisualizerPainter(context: Context) {
             val depth = reach * (BLOOM_LOBE_DEPTH + BLOOM_LOBE_DEEPEN * level) * BLOOM_DEPTH[k]
             val lobes = BLOOM_LOBES[k]
             val steps = lobes * LOBE_STEPS
-            path.rewind()
-            for (i in 0 until steps) {
-                val angle = Moments.TURN * i / steps
-                val along = min(angle, Moments.TURN - angle) / PI.toFloat()
-                val full = crest - depth * (1f - softLobe(lobes * (angle - BLOOM_TURNS[k] * drift)))
-                val r = lerp(hole, full, reveal(along))
-                val x = cx + r * sin(angle)
-                val y = cy - r * cos(angle)
-                if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+            for (piece in 0 until pieces) {
+                val first = steps * piece / pieces
+                path.rewind()
+                for (i in first..first + steps / pieces) {
+                    val angle = Moments.TURN * i / steps
+                    val along = min(angle, Moments.TURN - angle) / PI.toFloat()
+                    val full = crest - depth * (1f - softLobe(lobes * (angle - BLOOM_TURNS[k] * drift)))
+                    val r = lerp(hole, full, reveal(along))
+                    val x = cx + r * sin(angle)
+                    val y = cy - r * cos(angle)
+                    if (i == first) path.moveTo(x, y) else path.lineTo(x, y)
+                }
+                if (pieces > 1) path.arcTo(cx - hole, cy - hole, cx + hole, cy + hole, 90f * piece, -90f, false)
+                path.close()
+                outline(canvas, k)
+                if (pieces == 1 && ambient < 1f) path.addCircle(cx, cy, hole, Path.Direction.CW)
+                fill(canvas, k)
             }
-            path.close()
-            outline(canvas, k)
-            if (ambient < 1f) path.addCircle(cx, cy, hole, Path.Direction.CW)
-            fill(canvas, k)
         }
     }
+
+    /**
+     * Whether Bloom's fills are drawn in pieces cut through the icon's middle. The GPU takes a path of up to 1024 px a
+     * side and 256 x 256 px in all (Skia's path atlas); a larger one is drawn on the CPU and uploaded, every frame
+     * (MEASURED: a tenth of SystemUI's CPU time while music plays). Translucent pieces join unseen only where the cut
+     * falls between two pixels, so not on the way to the always-on display, which turns and scales the drawing.
+     */
+    private fun quarters() = ambient == 0f && cx % 1f == 0f && cy % 1f == 0f
 
     /** On the way to the always-on display, Bloom's back shape, as [path] stands, drawn as the one thin line left there. */
     private fun outline(canvas: Canvas, layer: Int) {
@@ -435,21 +454,21 @@ internal class VisualizerPainter(context: Context) {
         val tall = reach * lerp(ROW_REACH, AOD_ROW_REACH, ambient)
         val quiet = QUIET_DP * density
         val wavelength = WAVELENGTH_DP * density
-        val steps = (length / (WAVE_STEP_DP * density)).toInt().coerceAtLeast(2)
-        path.rewind()
-        for (side in SIDES) {
-            for (k in 0..steps) {
-                val along = k.toFloat() / steps
-                val out = length * along
-                val amplitude = (quiet + tall * sample(source, along)) * taper(along) * reveal(along)
-                val x = cx + side * (start + out)
-                val y = cy + amplitude * sin(2 * PI.toFloat() * out / wavelength - wavePhase)
-                if (k == 0) path.moveTo(x, y) else path.lineTo(x, y)
-            }
+        val steps = (length / (WAVE_STEP_DP * density)).toInt().coerceIn(2, lines.size - 1)
+        for (k in 0..steps) {
+            val along = k.toFloat() / steps
+            val amplitude = (quiet + tall * sample(source, along)) * taper(along) * reveal(along)
+            lines[k] = cy + amplitude * sin(2 * PI.toFloat() * length * along / wavelength - wavePhase)
         }
         lit(1f, rowShader)
         paint.strokeWidth = stroke
-        canvas.drawPath(path, paint)
+        // A path a side: one as wide as the screen is more than the GPU takes, and was drawn on the CPU every frame.
+        for (side in SIDES) {
+            path.rewind()
+            path.moveTo(cx + side * start, lines[0])
+            for (k in 1..steps) path.lineTo(cx + side * (start + length * k / steps), lines[k])
+            canvas.drawPath(path, paint)
+        }
     }
 
     /**
@@ -462,7 +481,10 @@ internal class VisualizerPainter(context: Context) {
         val tip = lerp(disc * ROW_TIP + thrown, inner, max(ambient, room))
         val length = span - tip
         val tall = (disc * HILL_ROOM + reach) * lerp(1f, AOD_HILL, ambient)
-        val steps = (length / (HILL_STEP_DP * density)).toInt().coerceAtLeast(2)
+        val steps = (length / (HILL_STEP_DP * density)).toInt().coerceIn(2, lines.size - 1)
+        // Each side in two, cut on a whole pixel.
+        val pieces = if (quarters()) 2 else 1
+        fun out(step: Int): Float = (tip + length * step / steps).let { if (pieces == 2 && step == steps / 2) it.roundToInt().toFloat() else it }
         for (k in BLOOM_LOBES.indices) {
             val from = BLOOM_BANDS[k]
             val until = BLOOM_BANDS[k + 1]
@@ -479,15 +501,18 @@ internal class VisualizerPainter(context: Context) {
                 return tall * (rest + HILL_SWELL * local) * (1f - (HILL_DEPTH + HILL_DEEPEN * local) * valley) *
                     smooth(out / (disc * HILL_RISE)) * taper(along) * reveal(along)
             }
-            path.rewind()
-            for (side in SIDES) {
-                path.moveTo(cx + side * tip, cy)
-                for (i in 1..steps) path.lineTo(cx + side * (tip + length * i / steps), cy - height(i))
-                for (i in steps - 1 downTo 1) path.lineTo(cx + side * (tip + length * i / steps), cy + height(i))
+            for (i in 0..steps) lines[i] = height(i)
+            for (side in SIDES) for (piece in 0 until pieces) {
+                val first = steps * piece / pieces
+                val last = steps * (piece + 1) / pieces
+                path.rewind()
+                path.moveTo(cx + side * out(first), cy - lines[first])
+                for (i in first + 1..last) path.lineTo(cx + side * out(i), cy - lines[i])
+                for (i in last downTo first) path.lineTo(cx + side * out(i), cy + lines[i])
                 path.close()
+                outline(canvas, k)
+                fill(canvas, k)
             }
-            outline(canvas, k)
-            fill(canvas, k)
         }
     }
 

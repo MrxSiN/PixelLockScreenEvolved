@@ -202,10 +202,18 @@ internal class WavySeekBar(context: Context, private val onFault: (Throwable) ->
             } else {
                 wave.rewind()
                 var x = inset
+                var from = x
                 wave.moveTo(x, y + amplitude * sin((x - phase) * TWO_PI / length))
                 while (x < stop) {
                     x = minOf(x + STEP * density, stop)
-                    wave.lineTo(x, y + amplitude * sin((x - phase) * TWO_PI / length))
+                    val up = y + amplitude * sin((x - phase) * TWO_PI / length)
+                    wave.lineTo(x, up)
+                    if (x - from > WIDEST_PX && x < stop) {
+                        canvas.drawPath(wave, line)
+                        wave.rewind()
+                        wave.moveTo(x, up)
+                        from = x
+                    }
                 }
                 canvas.drawPath(wave, line)
             }
@@ -269,6 +277,8 @@ internal class WavySeekBar(context: Context, private val onFault: (Throwable) ->
         const val THUMB_HEIGHT = 20f
         const val THUMB_DRAGGED = 32f
         const val THUMB_GAP = 7f
+        /** The longest piece the wave is drawn in: a path over 1024 px wide is more than the GPU takes, and is drawn on the CPU every frame. */
+        const val WIDEST_PX = 900f
         const val AMPLITUDE = 3f
         const val WAVELENGTH = 28f
         const val SPEED = 18f

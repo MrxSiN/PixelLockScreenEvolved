@@ -63,7 +63,7 @@ internal class PickerAlbumArtPage(private val rows: PickerRows) {
         private const val CONTROLS_TITLE = "Large controls"
         private const val CONTROLS_DESCRIPTION = "Bigger buttons and seek bar on the large player. Turn off for Android's own layout."
         private const val SHELF_TITLE = "Tap notification icons to shrink the player"
-        private const val SHELF_DESCRIPTION = "Makes room to read notifications on the lock screen. Turn off to open the notification shade instead."
+        private const val SHELF_DESCRIPTION = "Makes room to read notifications on the lock screen. When off, the tap opens the notification shade."
 
         /** What the Visualizer page says of the album art: its style, or that it is off. */
         fun summary(resolver: ContentResolver): String =

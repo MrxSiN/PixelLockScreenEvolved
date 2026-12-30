@@ -5571,6 +5571,14 @@ class com.android.systemui.keyguard.ui.viewmodel.KeyguardPreviewSmartspaceViewMo
 class com.android.systemui.keyguard.ui.viewmodel.KeyguardPreviewViewModel extends java.lang.Object
   field interactor
   method buildPreviewConfig()
+class com.android.systemui.media.remedia.ui.compose.Media extends java.lang.Object
+  field COMPACT_HEIGHT
+  field COMPRESSED_HEIGHT
+  field DEBUG
+  field DEFAULT_CORNER_RADIUS
+  field DEFAULT_HEIGHT
+  field Transitions
+  method fadeAll(com.android.compose.animation.scene.TransitionBuilderImpl)
 class com.android.systemui.media.remedia.ui.compose.Media$Location extends java.lang.Enum
   field $VALUES
   field COMMUNAL_HUB
@@ -6061,6 +6069,54 @@ class com.android.systemui.statusbar.LightRevealScrim extends android.view.View
   method setRevealGradientEndColorAlpha(float)
   method setVisibility(int)
   method updateScrimOpaque()
+class com.android.systemui.statusbar.LockscreenShadeTransitionController extends java.lang.Object
+  field activityStarter
+  field ambientState
+  field animationHandlerOnKeyguardDismiss
+  field callbacks
+  field centralSurfaces
+  field context
+  field depthController
+  field depthControllerTransitionDistance
+  field deviceEntryInteractor
+  field dragDownAmount
+  field dragDownAnimator
+  field falsingCollector
+  field forceApplyAmount
+  field fullTransitionDistance
+  field fullTransitionDistanceByTap
+  field isWakingToShadeLocked
+  field keyguardBypassController
+  field keyguardTransitionControllerFactory
+  field lockScreenUserManager
+  field logger
+  field nsslController
+  field pulseHeight
+  field pulseHeightAnimator
+  field shadeInteractor
+  field shadeLockscreenInteractorLazy
+  field shadeModeInteractor
+  field shadeRepository
+  field singleShadeOverScrollerFactory
+  field splitShadeOverScrollerFactory
+  field statusBarStateController
+  field statusBarTransitionDistance
+  field touchHelper
+  field udfpsTransitionDistance
+  method canDragDown$SystemUI_core__android_common(android.view.View)
+  method dump(java.io.PrintWriter,[Ljava.lang.String;)
+  method finishPulseAnimation(boolean)
+  method getDragDownAnimator$SystemUI_core__android_common$annotations()
+  method getFractionToShade()
+  method getPulseHeightAnimator$SystemUI_core__android_common$annotations()
+  method goToLockedShade(android.view.View,boolean)
+  method goToLockedShadeInternal(android.view.View,kotlin.jvm.functions.Function1,com.android.systemui.statusbar.LockscreenShadeTransitionController$onDraggedDown$cancelRunnable$1)
+  method isDragDownAnywhereEnabled$SystemUI_core__android_common()
+  method isLockdownShade()
+  method setDragDownAmount$SystemUI_core__android_common(float)
+  method setDragDownAmountAnimated(float,com.android.systemui.statusbar.LockscreenShadeTransitionController$$ExternalSyntheticLambda0)
+  method setPulseHeight(boolean,float)
+  method updateResources$5()
 class com.android.systemui.statusbar.NotificationListener extends com.android.systemui.statusbar.phone.NotificationListenerWithPlugins
   field mContext
   field mDispatchRankingUpdateRunnable
