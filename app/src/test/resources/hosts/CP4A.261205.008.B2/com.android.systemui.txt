@@ -5321,6 +5321,16 @@ class com.android.app.animation.Interpolators extends java.lang.Object
   field TOUCH_RESPONSE
   field ZOOM_OUT
   method clampToProgress(android.view.animation.Interpolator,float,float,float)
+class com.android.keyguard.CarrierTextController extends com.android.systemui.util.ViewController
+  field carrierTextCallback
+  field carrierTextManager
+  field displayListener
+  field displayManager
+  field visibility
+  field visibilityListener
+  method onViewAttached()
+  method onViewDetached()
+  method updateEllipsize()
 class com.android.systemui.classifier.BrightLineFalsingManager extends java.lang.Object
   field DEBUG
   field RECENT_INFO_LOG
@@ -6101,6 +6111,15 @@ class com.android.systemui.statusbar.phone.NotificationListenerWithPlugins exten
   method onPluginDisconnected(com.android.systemui.plugins.Plugin)
   method registerAsSystemService(android.content.Context,android.content.ComponentName,int)
   method unregisterAsSystemService()
+class com.android.systemui.util.ViewController extends java.lang.Object
+  field mInited
+  field mOnAttachStateListener
+  field mView
+  method init()
+  method onInit()
+  method onViewAttached()
+  method onViewDetached()
+  method start()
 class com.android.systemui.wallpapers.ImageWallpaper$CanvasEngine extends android.service.wallpaper.WallpaperService$Engine
   field MIN_SURFACE_HEIGHT
   field MIN_SURFACE_WIDTH

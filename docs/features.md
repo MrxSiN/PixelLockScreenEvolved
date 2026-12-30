@@ -327,6 +327,19 @@ card fades with the clock. Small clocks and Google's clocks keep the card.
 </details>
 
 <details open>
+<summary><b>📶 Carrier name</b></summary>
+<br>
+
+Wallpaper & style → Lock screen → **Carrier name**.
+
+Type a name to show at the top left of the lock screen in place of the
+carrier's, including in place of "No SIM - Emergency calls only". **Use
+carrier's**, or saving an empty field, brings System UI's own text back. The
+shade and Quick Settings keep the carrier's name. Changes apply at once.
+
+</details>
+
+<details open>
 <summary><b>🩺 Compatibility, diagnostics and Safe Mode</b></summary>
 <br>
 

@@ -42,6 +42,7 @@ import my.github.MrxSiN.pixellockscreenevolved.host.KeyguardAodPreview
 import my.github.MrxSiN.pixellockscreenevolved.host.KeyguardPreviewWallpapers
 import my.github.MrxSiN.pixellockscreenevolved.host.KeyguardSmartspacePlacement
 import my.github.MrxSiN.pixellockscreenevolved.host.LockIconVisualizer
+import my.github.MrxSiN.pixellockscreenevolved.host.LockScreenCarrierName
 import my.github.MrxSiN.pixellockscreenevolved.host.EdgePulse
 import my.github.MrxSiN.pixellockscreenevolved.host.LockScreenLargePlayer
 import my.github.MrxSiN.pixellockscreenevolved.host.NowPlayingArt
@@ -107,6 +108,9 @@ class PixelLockScreenEvolvedModule : XposedModule() {
         /** The feed of a home screen photo of its own, and the engine the replaced code saw draw it. */
         @Volatile var homeWallpaperFeed: LockWallpaperFeed? = null
         @Volatile var homeWallpaperEngine: Any? = null
+
+        /** The lock screen's chosen carrier name, taken off its views by a hot reload ([LockScreenCarrierName.retire]). */
+        var carrierName: LockScreenCarrierName? = null
     }
 
     private val loadedHosts = mutableMapOf<Host, LoadedHost>()
@@ -151,6 +155,7 @@ class PixelLockScreenEvolvedModule : XposedModule() {
         param.setSavedInstanceState(hosts)
         BeforeEachDraw.retire()
         loadedHosts.values.forEach { loaded -> loaded.parallaxes.forEach(ParallaxWallpaper::retire) }
+        loadedHosts.values.forEach { it.carrierName?.retire() }
         AndroidLogger.info("Hot reloading in ${hosts.map { it[KEY_HOST] }}")
         return true
     }
@@ -267,6 +272,8 @@ class PixelLockScreenEvolvedModule : XposedModule() {
                 val position = gate.allows(Feature.CLOCK_POSITION)
                 val clockLayout = KeyguardClockLayout(wallpaperFeed)
                 if (position && depth) depthEffect.addSubjectListener(clockLayout::onSubject)
+                val carrierName = LockScreenCarrierName(hooksFor(Feature.CARRIER_NAME), logger) { faults.record(Feature.CARRIER_NAME, it) }
+                loaded.carrierName = carrierName
                 listOfNotNull(
                     gate.gate(
                         Feature.CLOCK_STYLES,
@@ -298,6 +305,7 @@ class PixelLockScreenEvolvedModule : XposedModule() {
                     gate.gate(Feature.NOW_PLAYING_ART, NowPlayingArt({ faults.record(Feature.NOW_PLAYING_ART, it) }, logger)),
                     gate.gate(Feature.LARGE_MEDIA_PLAYER, LockScreenLargePlayer(hooksFor(Feature.LARGE_MEDIA_PLAYER), logger)),
                     gate.gate(Feature.EDGE_PULSE, EdgePulse(hooksFor(Feature.EDGE_PULSE), logger) { faults.record(Feature.EDGE_PULSE, it) }),
+                    gate.gate(Feature.CARRIER_NAME, carrierName),
                 )
             }
             Host.PICKER -> listOf(PickerClockPatches(hooks, hooksFor, styles, gate, moduleApplicationInfo, logger, onRegistry, reloadedRegistry))

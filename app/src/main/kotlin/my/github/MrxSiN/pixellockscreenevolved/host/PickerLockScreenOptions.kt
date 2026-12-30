@@ -23,6 +23,7 @@ import my.github.MrxSiN.pixellockscreenevolved.hook.HostPatch
  * - Depth effect, with its switch beside it, opening its page
  *   ([PickerDepthEffectPage]) for how it stands and to find the subject again;
  * - At a Glance, saying where it is hidden, opening its page ([PickerAtAGlancePage]);
+ * - Carrier name, saying what the lock screen shows as the carrier, asking for another ([PickerCarrierName]);
  * - Visualizer, saying which of its effects are on, opening its page ([PickerLockIconPage]) for the
  *   Music visualizer and Charging effects;
  * - Notification pulse, with its switch beside it, opening its page ([PickerEdgePulsePage]);
@@ -52,7 +53,7 @@ internal class PickerLockScreenOptions(
 ) : HostPatch {
 
     private val followedLists = Collections.newSetFromMap(WeakHashMap<View, Boolean>())
-    private val tags = listOf(DEPTH_TAG, GLANCE_TAG, LOCK_ICON_TAG, EDGE_PULSE_TAG, AOD_TAG, DOUBLE_TAP_TAG, DIAGNOSTICS_TAG)
+    private val tags = listOf(DEPTH_TAG, GLANCE_TAG, CARRIER_TAG, LOCK_ICON_TAG, EDGE_PULSE_TAG, AOD_TAG, DOUBLE_TAP_TAG, DIAGNOSTICS_TAG)
 
     override fun install(classLoader: ClassLoader) {
         val fillList = try {
@@ -95,6 +96,7 @@ internal class PickerLockScreenOptions(
         private lateinit var aod: PickerRows.Row
         private lateinit var lockIcon: PickerRows.Row
         private lateinit var glance: PickerRows.Row
+        private lateinit var carrier: PickerRows.Row
         private lateinit var pulse: PickerRows.Row
         private lateinit var pulseSwitch: android.widget.CompoundButton
         private lateinit var doubleTap: PickerRows.Row
@@ -113,6 +115,9 @@ internal class PickerLockScreenOptions(
             glance.view.setOnClickListener {
                 open { PickerAtAGlancePage(rows).show(context, availability().unavailableReason(Feature.SMARTSPACE_PLACEMENT), ::refresh) }
             }
+
+            carrier = append(CARRIER_TAG, PickerCarrierName.TITLE, "") ?: return
+            carrier.view.setOnClickListener { open { PickerCarrierName.edit(context, ::refresh) } }
 
             lockIcon = append(LOCK_ICON_TAG, PickerLockIconPage.TITLE, "") ?: return
             lockIcon.view.setOnClickListener {
@@ -158,6 +163,10 @@ internal class PickerLockScreenOptions(
             features.unavailableReason(Feature.SMARTSPACE_PLACEMENT).let { reason ->
                 rows.describe(glance, reason ?: PickerAtAGlancePage.summary(resolver))
                 rows.setEnabled(glance, reason == null)
+            }
+            features.unavailableReason(Feature.CARRIER_NAME).let { reason ->
+                rows.describe(carrier, reason ?: PickerCarrierName.summary(resolver))
+                rows.setEnabled(carrier, reason == null)
             }
             features.unavailableReason(Feature.EDGE_PULSE).let { reason ->
                 rows.describe(pulse, reason ?: PickerEdgePulsePage.DESCRIPTION)
@@ -239,6 +248,7 @@ internal class PickerLockScreenOptions(
         const val AOD_TAG = "pixel_lock_screen_evolved_always_on_display"
         const val LOCK_ICON_TAG = "pixel_lock_screen_evolved_lock_icon"
         const val GLANCE_TAG = "pixel_lock_screen_evolved_at_a_glance"
+        const val CARRIER_TAG = "pixel_lock_screen_evolved_carrier_name"
         const val EDGE_PULSE_TAG = "pixel_lock_screen_evolved_edge_pulse"
         const val DOUBLE_TAP_TAG = "pixel_lock_screen_evolved_double_tap_to_sleep"
         const val DIAGNOSTICS_TAG = "pixel_lock_screen_evolved_diagnostics"
